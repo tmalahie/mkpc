@@ -230,6 +230,7 @@
 	"admin_logs.warned_member": "a averti le membre ",
 	"admin_logs.unbanned_member": "a débanni le membre ",
 	"admin_logs.removed_warning_member": "a retiré l'avertissement du membre ",
+	"admin_logs.ip_ban_expired_member": "a levé le ban IP expiré du membre ",
 	"admin_logs.removed_sanction_members_infraction_log": "a retiré la sanction #$1 de l'historique des sanctions d'un membre",
 	"admin_logs.deleted_ban": "Ban supprimé",
 	"admin_logs.from_challenges": "pour les défis",

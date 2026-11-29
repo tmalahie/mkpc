@@ -83,6 +83,10 @@ $logMapping = array(
         'render' => t('admin_logs.unbanned_member') . $logTemplates['member']('$1'),
         'role' => 'moderator'
     ),
+    'IPUnban' => array(
+        'render' => t('admin_logs.ip_ban_expired_member') . $logTemplates['member']('$1'),
+        'role' => 'moderator'
+    ),
     'Unwarn' => array(
         'render' => t('admin_logs.removed_warning_member') . $logTemplates['member']('$1'),
         'role' => 'moderator'
