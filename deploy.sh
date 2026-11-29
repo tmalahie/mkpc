@@ -1,9 +1,14 @@
 #!/bin/sh
 # Deploys on the production server: pulls the current branch, then applies the new migrations.
-#   On the server:        ./deploy.sh
-#   From your machine:    ssh ovh /var/www/malahieude.net/mkpc/deploy.sh
 set -e
 cd "$(dirname "$0")"
+case "$(hostname)" in
+	vps-*) ;;
+	*)
+		echo "Not the production server, exit" >&2
+		exit 1
+		;;
+esac
 before=$(git rev-parse HEAD)
 git pull --ff-only
 git log --oneline "$before..HEAD"
