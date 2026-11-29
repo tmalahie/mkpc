@@ -74,6 +74,7 @@ CREATE TABLE `ip_bans` (
   `ip2` int(10) unsigned NOT NULL,
   `ip3` int(10) unsigned NOT NULL,
   `ip4` int(10) unsigned NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp() INVISIBLE,
   UNIQUE KEY `player` (`player`,`ip1`,`ip2`,`ip3`,`ip4`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -2241,3 +2242,4 @@ INSERT INTO mkgamecpu VALUES(0,0,1000000000);
 INSERT INTO mkrights VALUES(1, "admin");
 INSERT INTO mkidentifiants SET identifiant=0,disable_cooldown=1;
 INSERT INTO mkmigrations SET name="20261018-2354-challenge-publishers.sql";
+INSERT INTO mkmigrations SET name="20261129-1217-ip-ban-dates.sql";

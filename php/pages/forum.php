@@ -21,7 +21,7 @@ if (isset($_POST['pseudo']) && isset($_POST['code'])) {
 				global $id, $getId, $identifiants;
 				if (!$getId['banned'] && mysql_numrows(mysql_query('SELECT * FROM `ip_bans` WHERE ip1="'.$identifiants[0].'" AND ip2="'.$identifiants[1].'" AND ip3="'.$identifiants[2].'" AND ip4="'.$identifiants[3].'"'))) {
 					mysql_query('UPDATE `mkjoueurs` SET banned=2 WHERE id="'.$id.'"');
-					mysql_query('INSERT IGNORE INTO `ip_bans` VALUES('.$id.',"'.$identifiants[0].'","'.$identifiants[1].'","'.$identifiants[2].'","'.$identifiants[3].'")');
+					mysql_query('INSERT INTO `ip_bans` (player,ip1,ip2,ip3,ip4) VALUES('.$id.',"'.$identifiants[0].'","'.$identifiants[1].'","'.$identifiants[2].'","'.$identifiants[3].'") ON DUPLICATE KEY UPDATE created_at=CURRENT_TIMESTAMP');
 					mysql_query('INSERT IGNORE INTO `mkbans` VALUES('.$id.',"'. t('forum.auto_ban_ip') .'",NULL,NULL)');
 				}
 			}
