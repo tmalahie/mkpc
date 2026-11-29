@@ -239,6 +239,7 @@
 	"admin_logs.warned_member": "warned member ",
 	"admin_logs.unbanned_member": "unbanned member ",
 	"admin_logs.removed_warning_member": "removed the warning of member ",
+	"admin_logs.ip_ban_expired_member": "lifted the expired IP ban of member ",
 	"admin_logs.removed_sanction_members_infraction_log": "removed sanction #$1 from a member's infraction log",
 	"admin_logs.deleted_ban": "Deleted ban",
 	"admin_logs.from_challenges": "from challenges",

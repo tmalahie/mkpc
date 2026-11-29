@@ -18,6 +18,7 @@ if (!hasRight('moderator')) {
 	exit;
 }
 require_once('../includes/tokens.php');
+require_once('../includes/banUtils.php');
 assign_token();
 ?>
 <!DOCTYPE html>
@@ -89,6 +90,7 @@ if (isset($_GET['ip1'], $_GET['token']) && ($_GET['token'] === $_SESSION['csrf']
 	<tr id="titres">
 	<td><?php echo $language ? 'IP address':'Adresse IP'; ?></td>
 	<td><?php echo $language ? 'Members':'Membres'; ?></td>
+	<td><?php echo $language ? 'Expires on':'Expire le'; ?></td>
 	<td><?php echo $language ? 'Unban':'Débannir'; ?></td>
 	</tr>
 	<?php
@@ -98,12 +100,13 @@ if (isset($_GET['ip1'], $_GET['token']) && ($_GET['token'] === $_SESSION['csrf']
 			return substr($str,0,$maxLength-strlen($pts)).$pts;
 		return $str;
 	}
-	$bannished = mysql_query('SELECT i.*,GROUP_CONCAT(j.nom SEPARATOR ", ") AS members FROM `ip_bans` i LEFT JOIN `mkjoueurs` j ON id=player GROUP BY i.ip1,i.ip2,i.ip3,i.ip4');
+	$bannished = mysql_query('SELECT i.ip1,i.ip2,i.ip3,i.ip4,GROUP_CONCAT(j.nom SEPARATOR ", ") AS members,DATE(MAX(i.created_at)+INTERVAL '. IP_BAN_LIFETIME_MONTHS .' MONTH) AS expires_on FROM `ip_bans` i LEFT JOIN `mkjoueurs` j ON id=player GROUP BY i.ip1,i.ip2,i.ip3,i.ip4 ORDER BY expires_on DESC');
 	while ($joueur = mysql_fetch_array($bannished)) {
 		?>
 		<tr>
 		<td><?php echo toIp($joueur); ?></td>
 		<td><?php echo $joueur['members'] ?></td>
+		<td><?php echo date($language ? 'Y-m-d':'d/m/Y', strtotime($joueur['expires_on'])); ?></td>
 		<td><a href="?<?php
 		for ($i=1;$i<=4;$i++) {
 			if ($i>1) {

@@ -115,7 +115,7 @@ if ($ban) {
             addSanction($getId['id'], $id, $banEndDate ? 'tempban':'ban', $_POST['msg'], $banEndDate);
             if (isset($_POST['ip'])) {
                 $getIp = mysql_fetch_array(mysql_query('SELECT identifiant,identifiant2,identifiant3,identifiant4 FROM `mkprofiles` WHERE id="'.$getId['id'].'"'));
-                mysql_query('INSERT IGNORE INTO `ip_bans` VALUES('.$getId['id'].','.$getIp['identifiant'].','.$getIp['identifiant2'].','.$getIp['identifiant3'].','.$getIp['identifiant4'].')');
+                mysql_query('INSERT INTO `ip_bans` (player,ip1,ip2,ip3,ip4) VALUES('.$getId['id'].','.$getIp['identifiant'].','.$getIp['identifiant2'].','.$getIp['identifiant3'].','.$getIp['identifiant4'].') ON DUPLICATE KEY UPDATE created_at=CURRENT_TIMESTAMP');
             }
             if (isset($_POST['full_delete'])) {
                 mysql_query('DELETE m,t,r,p,h FROM mkmessages m

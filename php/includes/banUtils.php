@@ -1,4 +1,5 @@
 <?php
+const IP_BAN_LIFETIME_MONTHS = 12;
 function isPermanentlyBanned($player) {
 	$getBan = mysql_fetch_array(mysql_query('SELECT j.banned,b.end_date FROM `mkjoueurs` j LEFT JOIN `mkbans` b ON j.id=b.player WHERE j.id="'. $player .'"'));
 	return $getBan && $getBan['banned'] && !$getBan['end_date'];
