@@ -27,7 +27,7 @@ if ($hthumbnail) {
 <?php
 require_once('advent-topic.php');
 if ($adventEnabled)
-	echo '<link rel="stylesheet" href="styles/advent-calendar.css?reload=2026" />';
+	echo '<link rel="stylesheet" href="styles/advent-calendar.css" />';
 ?>
 <link rel="stylesheet" media="only screen and (max-width: 800px)" href="styles/mobile.css" />
 <link rel="stylesheet" media="only screen and (min-width: 800px)" href="styles/computer.css" />
