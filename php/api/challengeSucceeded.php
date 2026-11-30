@@ -27,6 +27,53 @@ if (isset($_POST['id'])) {
 					$res['pts_after'] = $getOldPts['pts_challenge']+$reward;
 					mysql_query('UPDATE `mkjoueurs` SET pts_challenge='.$res['pts_after'].' WHERE id='. $id);
 				}
+				require_once('../includes/advent-topic.php');
+				if ($adventDay && ($adventNow->format('Y') == $adventYear)) {
+					include('../includes/advent-selected-challenges.php');
+					$selectedDay = array_search($challengeId, $selectedChallenges);
+					$selectedGroup = null;
+					$challengeGroups = array(
+						//19 => array(31410,39318,40041,40386)
+					);
+					foreach ($challengeGroups as $challengeGroupDay => $challengeGroup) {
+						if (in_array($challengeId, $challengeGroup)) {
+							$selectedDay = $challengeGroupDay;
+							$selectedGroup = $challengeGroup;
+							break;
+						}
+					}
+					if ($selectedDay && ($selectedDay <= $adventDay)) {
+						$alreadyCompleted = mysql_fetch_array(mysql_query('SELECT date FROM mkadvent WHERE year="'. $adventYear .'" AND user="'. $id .'" AND day="'. $selectedDay .'"'));
+						if ($selectedGroup) {
+							$selectedGroupIds = implode(',', $selectedGroup);
+							if (mysql_fetch_array(mysql_query('SELECT c.id FROM mkchallenges c LEFT JOIN mkclwin w ON c.id=w.challenge AND w.player="'.$id.'" WHERE c.id IN ('.$selectedGroupIds.') AND w.id IS NULL LIMIT 1')))
+								$alreadyCompleted = true;
+						}
+						if (!$alreadyCompleted) {
+							mysql_query('INSERT INTO mkadvent SET year="'. $adventYear .'", user="'. $id .'", day="'. $selectedDay .'"');
+							require_once('../includes/challenge-consts.php');
+							$reward = getChallengeReward($challenge);
+							if ($selectedGroup) {
+								$otherChallenges = mysql_query('SELECT difficulty FROM mkchallenges WHERE id IN ('. $selectedGroupIds .') AND id!="'. $challengeId .'"');
+								while ($otherChallenge = mysql_fetch_array($otherChallenges))
+									$reward += getChallengeReward($otherChallenge);
+							}
+							$res['pts_advent'] = $reward;
+							$alreadyCompletedCount = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS nb FROM mkadvent WHERE year="'. $adventYear .'" AND user="'. $id .'"'));
+							$nbCompleted = $alreadyCompletedCount['nb'];
+							if (isset($adventChallengeRewardsByNb[$nbCompleted])) {
+								$extraReward = $adventChallengeRewardsByNb[$nbCompleted];
+								$res['pts_advent_extra'] = $extraReward;
+								$reward += $extraReward;
+							}
+							$getOldPts = mysql_fetch_array(mysql_query('SELECT pts_challenge FROM `mkjoueurs` WHERE id='.$id));
+							$res['pts_before_advent'] = $getOldPts['pts_challenge'];
+							if (!isset($res['pts_before'])) $res['pts_before'] = $res['pts_before_advent'];
+							$res['pts_after'] = $res['pts_before_advent'] + $reward;
+							mysql_query('UPDATE `mkjoueurs` SET pts_challenge='.$res['pts_after'].' WHERE id='. $id);
+						}
+					}
+				}
 				include('../includes/challengeMyRate.php');
 				$myRate = getMyRating($challenge);
 				if (!empty($myRate))

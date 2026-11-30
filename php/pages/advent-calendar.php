@@ -10,19 +10,15 @@ include('../includes/initdb.php');
 <?php
 $hdescription = $language ? "It's Christmas on Mario Kart PC! To celebrate, this unique event gives you access to 1 challenge per day! Win as many challenges as possible to earn up to 400+ challenge points!" : "C'est Noël sur Mario Kart PC ! Pour fêter ça, cet événement inédit vous donne accès à 1 défi par jour ! Remportez un maximum de défis pour gagner jusqu'à 400+ points défis !";
 include('../includes/heads.php');
-$year = isset($_GET['y']) ? $_GET['y'] : 2025;
+require_once('../includes/advent-topic.php');
+$year = isset($_GET['y']) ? $_GET['y'] : $adventYear;
 $over = false;
-date_default_timezone_set('Europe/Paris');
-if ($year < date('Y')) {
+if ($year < $adventNow->format('Y')) {
 	$day = 25;
 	$over = true;
 }
-else {
-	if (date('n') == 12)
-		$day = date('j');
-	else
-		$day = 0;
-}
+else
+	$day = $adventDay;
 $dayStr = $day;
 if ($language) {
 	if ($day == 1 || $day == 21)
@@ -336,7 +332,6 @@ include('../includes/menu.php');
 	<div class="advent-description">
 		<?php
 		$nbCompleted = 0;
-		require_once('../includes/advent-topic.php');
 		if ($id) {
 			if ($getNbCompleted = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS nb FROM mkadvent WHERE user='.$id.' AND year="'.$year.'" AND day<='.$day)))
 				$nbCompleted = $getNbCompleted['nb'];
