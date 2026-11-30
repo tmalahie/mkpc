@@ -367,11 +367,42 @@ case 2024:
 	$adventChallenges[9]['description'] = str_replace(', they just wanted to play😢,', '', $adventChallenges[9]['description']);
 	break;
 case 2025:
-	include('advent-selected-challenges.php');
+	$selectedChallenges = array(
+		1 => 77089,
+		2 => 63237,
+		3 => 48669,
+		4 => 50814,
+		5 => 74868,
+		6 => 26606,
+		7 => 65589,
+		8 => 77060,
+		9 => 65556,
+		10 => 75754,
+		11 => 76760,
+		12 => 72205,
+		13 => 74181,
+		14 => 61371,
+		15 => 72735,
+		16 => 67292,
+		17 => 60745,
+		18 => 48015,
+		19 => 72969,
+		20 => 70532,
+		21 => 74177,
+		22 => 61380,
+		23 => 74826,
+		24 => 77700
+	);
 	$adventChallenges = fetch_advent_challenges($selectedChallenges);
 	$adventChallenges[9]['description'] = '<a href="map.php?i=163694" target="_blank">'. ($language ? 'Mushroom Gorge' : 'Gorge Champignon') .'</a>' . ($language ? ': Destroy all mushrooms' : ' : Détruire tous les champignons');
 	if (!$language)
 		$adventChallenges[21]['description'] = str_replace('snowman', 'bonhomme de neige', $adventChallenges[21]['description']);
+	break;
+case 2026:
+	include('advent-selected-challenges.php');
+	$adventChallenges = fetch_advent_challenges($selectedChallenges);
+	if (isset($patchAdventChallenges))
+		$patchAdventChallenges($adventChallenges);
 	break;
 }
 function get_challenges_until($day) {
@@ -392,6 +423,8 @@ function fetch_advent_challenges($selectedChallenges) {
 		$challengeById[$challenge['id']] = $challenge;
 	$adventChallenges = array();
 	foreach ($selectedChallenges as $d => $challengeId) {
+		if (!isset($challengeById[$challengeId]))
+			continue;
 		$challenge = $challengeById[$challengeId];
 		$challengeParams = array(
 			'circuit' => true
