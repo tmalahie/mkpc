@@ -462,6 +462,54 @@ test('the online mode screen offers ranked to eligible players who have not turn
 	await login(page);
 });
 
+// Forum posts show their author's ranked MMR and rank next to their points, once they are in
+// the lounge - and nothing for someone who never played a mogi nor was placed.
+test('forum posts show the ranked MMR and rank of authors in the lounge', async ({ page }) => {
+	const placed = 'e2e-lounge-forum-placed';
+	const outsider = 'e2e-lounge-forum-outsider';
+	const placedId = await createEntryBot(placed, 999999);
+	const outsiderId = await createEntryBot(outsider, 999999);
+	await sql(`INSERT INTO mklounge_players (player, season, mmr, peak_mmr, placement, placed) VALUES (?, 1, 1270, 1270, 1270, 1)`, [placedId]);
+	await sql(
+		`INSERT IGNORE INTO mkprofiles (id, identifiant2, identifiant3, identifiant4, avatar, nick_color, nbmessages, email, country, description)
+		 VALUES (?, 0, 0, 0, '', '', 1, '', 0, ''), (?, 0, 0, 0, '', '', 1, '', 0, '')`, [placedId, outsiderId]);
+	const topic: any = await sql(`INSERT INTO mktopics (titre, category, language, private, locked, nbmsgs) VALUES ('e2e lounge forum', 1, 1, 0, 0, 2)`);
+	await sql(`INSERT INTO mkmessages (id, topic, auteur, message) VALUES (1, ?, ?, 'placed post'), (2, ?, ?, 'outsider post')`,
+		[topic.insertId, placedId, topic.insertId, outsiderId]);
+
+	await page.goto(`http://127.0.0.1:8080/topic.php?topic=${topic.insertId}`);
+	const authors = page.locator('.mAuteur');
+	await expect(authors.nth(0)).toContainText('1270 MMR');
+	await expect(authors.nth(0)).toContainText('Gold 1');
+	await expect(authors.nth(1)).not.toContainText('MMR');
+
+	// the rank opens the player's ladder row in a popup, and a link out of the lounge from there
+	// opens in a page of its own rather than in the popup
+	const [popup] = await Promise.all([
+		page.waitForEvent('popup'),
+		authors.nth(0).locator('.player-league-tier').click(),
+	]);
+	await popup.waitForLoadState('domcontentloaded');
+	expect(popup.url()).toContain(`lounge.php?season=1&tab=leaderboard&player=${placedId}`);
+	expect(page.url()).toContain(`topic.php?topic=${topic.insertId}`);
+	const outLink = popup.locator('a[href*="forum.php"]').first();
+	const [outPage] = await Promise.all([
+		popup.context().waitForEvent('page'),
+		outLink.click(),
+	]);
+	await outPage.waitForLoadState('domcontentloaded');
+	expect(outPage.url()).toContain('forum.php');
+	expect(popup.url()).toContain('lounge.php');
+	await outPage.close();
+	await popup.close();
+
+	await sql(`DELETE FROM mkmessages WHERE topic = ?`, [topic.insertId]);
+	await sql(`DELETE FROM mktopics WHERE id = ?`, [topic.insertId]);
+	await sql(`DELETE FROM mklounge_players WHERE player = ?`, [placedId]);
+	await sql(`DELETE FROM mkprofiles WHERE id IN (?, ?)`, [placedId, outsiderId]);
+	await sql(`DELETE FROM mkjoueurs WHERE nom IN (?, ?)`, [placed, outsider]);
+});
+
 // The lineup notification is only ever sent to a player who could enter ranked, so the switch
 // for it is only offered to one.
 test('the notification settings carry the ranked lineup alert, for eligible players only', async ({ page }) => {

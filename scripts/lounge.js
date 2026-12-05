@@ -1,4 +1,28 @@
 (function() {
+	// Opened from a forum post's rank, the lounge sits in a small popup: whatever leads out of it
+	// opens in a page of its own, and the popup stays on the lounge.
+	var inPopup = !!window.opener && (window.name === 'mkpc-lounge');
+	function isLoungeUrl(url) {
+		var a = document.createElement('a');
+		a.href = url;
+		return (a.host === location.host) && /\/lounge\.php$/.test(a.pathname);
+	}
+	function navigate(url) {
+		if (inPopup && !isLoungeUrl(url))
+			window.open(url, '_blank');
+		else
+			location.href = url;
+	}
+	if (inPopup) {
+		document.addEventListener('click', function(e) {
+			var link = e.target.closest ? e.target.closest('a[href]') : null;
+			if (!link || /^(#|javascript:)/.test(link.getAttribute('href'))) return;
+			if (link.target && (link.target !== '_top') && (link.target !== '_self')) return;
+			if (!isLoungeUrl(link.href))
+				link.target = '_blank';
+		}, true);
+	}
+
 	if (typeof mId !== 'number') return;
 
 	var lastErrorReport = 0;
@@ -65,7 +89,7 @@
 		function onTabClick() {
 			var target = this.getAttribute('data-tab');
 			if ((target === 'queueup') && !inGame && (view === 'tiers')) {
-				location.href = 'ranked.php';
+				navigate('ranked.php');
 				return;
 			}
 			activateLoungeTab(target);
@@ -399,7 +423,7 @@
 	function onMatchRowClick(e) {
 		// the link in the row does its own navigating, modifier clicks included
 		if (e.target.tagName.toLowerCase() === 'a') return;
-		location.href = this.getAttribute('data-href');
+		navigate(this.getAttribute('data-href'));
 	}
 
 	function topPlayersTable(players, me) {
@@ -2076,7 +2100,7 @@
 			if (window.parent && window.parent !== window) {
 				window.parent.location.href = url;
 			} else {
-				window.location.href = url;
+				navigate(url);
 			}
 		}, delay || 0);
 	}
@@ -2164,7 +2188,10 @@
 		back.textContent = toLanguage('Back to the lounge', 'Retour au lounge');
 		back.addEventListener('click', function() {
 			// re-enter through the ranked flow so the character gets picked again
-			(window.top || window).location.href = 'ranked.php';
+			if (window.top !== window.self)
+				window.top.location.href = 'ranked.php';
+			else
+				navigate('ranked.php');
 		});
 		actions.appendChild(back);
 
