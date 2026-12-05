@@ -6,8 +6,10 @@ include('../includes/initdb.php');
 // offered there to those who have already queued for it, or whom staff placed for the season:
 // it must not crowd out normal online for everyone else. The entry criteria still apply, so a
 // player who has since fallen short of them gets no button rather than one that turns them away.
+// Until 2026-12-19 it is also offered to every eligible player who has not dismissed the unlock
+// banner, since the Season 1 announcement points newcomers to this screen.
 require_once('../includes/lounge/common.php');
-$loungeRegular = lounge_is_eligible($id) && (lounge_has_ever_queued($id) || lounge_get_player_state($id)['placed']);
+$loungeRegular = lounge_is_eligible($id) && (lounge_has_ever_queued($id) || lounge_get_player_state($id)['placed'] || lounge_should_show_unlock_banner($id));
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">

@@ -6427,7 +6427,7 @@ function rankedUnlockBanner(target) {
 	);
 	message.querySelector("strong").style.color = primaryColor;
 	var help = document.createElement("a");
-	help.href = "topic.php?topic=15006";
+	help.href = "topic.php?topic=21202";
 	help.target = "_blank";
 	help.rel = "noopener";
 	help.style.color = "white";

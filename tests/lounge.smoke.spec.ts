@@ -396,18 +396,20 @@ test('the lounge will not close onto a dark screen while the player is in a line
 	await expect(close).toHaveAttribute('title', 'Close', { timeout: 20000 });
 });
 
-// The online mode screen is where most players pick how to play, so ranked is only offered
-// there to the ones who have already shown they want it - who queued before, or whom staff
-// placed for the season - and a player who has neither keeps the two modes they have always
-// had, and finds ranked through its own entry points.
-test('the online mode screen offers ranked to players who have queued before or been placed', async ({ page }) => {
+// The online mode screen offers ranked to players who queued before or whom staff placed, and,
+// for the Season 1 launch, to every eligible player until they dismiss the unlock banner. A
+// player who dismissed it or is short of the criteria keeps the two modes they have always had.
+test('the online mode screen offers ranked to eligible players who have not turned it down', async ({ page }) => {
 	test.setTimeout(60000);
 	const short = 'e2e-lounge-mode-short';
 	const fresh = 'e2e-lounge-mode-fresh';
 	const regular = 'e2e-lounge-mode-regular';
 	const placed = 'e2e-lounge-mode-placed';
+	const dismissed = 'e2e-lounge-mode-dismissed';
 	await createEntryBot(short, 500);
 	await createEntryBot(fresh, 999999);
+	const dismissedId = await createEntryBot(dismissed, 999999);
+	await sql(`INSERT INTO mklounge_players (player, season, mmr, peak_mmr, unlock_dismissed_at) VALUES (?, 1, 1000, 1000, NOW())`, [dismissedId]);
 	const regularId = await createEntryBot(regular, 999999);
 	// a season's reset clears every queue, so staff's placement is what still marks a regular
 	const placedId = await createEntryBot(placed, 999999);
@@ -439,12 +441,14 @@ test('the online mode screen offers ranked to players who have queued before or 
 	await page.locator('input[value="Ranked mode"]:visible').first().click();
 	await expect(page).toHaveURL(/online\.php\?mid=\d+&ranked$/);
 
-	await login(page, placed, LOUNGE_BOT_PASSWORD);
-	expect((await modes()).map(b => b.v)).toEqual(['VS mode', 'Battle mode', 'Ranked mode']);
+	for (const name of [placed, fresh]) {
+		await login(page, name, LOUNGE_BOT_PASSWORD);
+		expect((await modes()).map(b => b.v)).toEqual(['VS mode', 'Battle mode', 'Ranked mode']);
+	}
 
-	// eligible but never queued, and short of the criteria: the two original modes, in the
+	// turned the unlock banner down, or short of the criteria: the two original modes, in the
 	// places they have always had
-	for (const name of [fresh, short]) {
+	for (const name of [dismissed, short]) {
 		await login(page, name, LOUNGE_BOT_PASSWORD);
 		const without = await modes();
 		expect(without.map(b => b.v)).toEqual(['VS mode', 'Battle mode']);
@@ -453,8 +457,8 @@ test('the online mode screen offers ranked to players who have queued before or 
 
 	await sql(`DELETE FROM mklounge_queue_members WHERE queue = ?`, [past.insertId]);
 	await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [past.insertId]);
-	await sql(`DELETE FROM mklounge_players WHERE player = ?`, [placedId]);
-	await sql(`DELETE FROM mkjoueurs WHERE nom IN (?, ?, ?, ?)`, [short, fresh, regular, placed]);
+	await sql(`DELETE FROM mklounge_players WHERE player IN (?, ?)`, [placedId, dismissedId]);
+	await sql(`DELETE FROM mkjoueurs WHERE nom IN (?, ?, ?, ?, ?)`, [short, fresh, regular, placed, dismissed]);
 	await login(page);
 });
 
