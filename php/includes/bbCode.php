@@ -66,7 +66,7 @@ function print_lounge_league($playerId) {
 	echo '<img src="images/cups/cup2.png" alt="CT Lounge" class="mPtsIc" />';
 	echo $state['mmr'] .' MMR';
 	if ($state['rank'])
-		echo ' &#9733;&nbsp;<a href="lounge.php?season='. LOUNGE_CURRENT_SEASON .'&amp;tab=leaderboard&amp;player='. $playerId .'" onclick="return openLoungePopup(this)" class="player-league-tier" style="background-color:'. htmlspecialchars($state['rank']['color']) .';color:'. lounge_rank_ink($state['rank']['color']) .'">'. htmlspecialchars($state['rank']['label']) .'</a>';
+		echo ' &#9733;&nbsp;<a href="lounge.php?season='. LOUNGE_CURRENT_SEASON .'&amp;tab=leaderboard&amp;player='. $playerId .'" target="_blank" onclick="return (typeof openLoungePopup !== \'function\') || openLoungePopup(this)" class="player-league-tier" style="background-color:'. htmlspecialchars($state['rank']['color']) .';color:'. lounge_rank_ink($state['rank']['color']) .'">'. htmlspecialchars($state['rank']['label']) .'</a>';
 	echo '</div>';
 }
 require_once('trials.php');

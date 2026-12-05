@@ -8,10 +8,9 @@
 		return (a.host === location.host) && /\/lounge\.php$/.test(a.pathname);
 	}
 	function navigate(url) {
-		if (inPopup && !isLoungeUrl(url))
-			window.open(url, '_blank');
-		else
-			location.href = url;
+		if (inPopup && !isLoungeUrl(url) && window.open(url, '_blank'))
+			return;
+		location.href = url;
 	}
 	if (inPopup) {
 		document.addEventListener('click', function(e) {
