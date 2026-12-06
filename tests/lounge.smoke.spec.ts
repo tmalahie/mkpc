@@ -1867,8 +1867,8 @@ test('a lineup whose absent member has a substitute is at full strength', async 
 test('a member still parked in their previous mogi\'s room gets a substitute', async ({ page }) => {
 	await login(page);
 	await cleanupLoungeQueues();
-	const key = LOUNGE_KEY_MIN + 72;
-	const previousKey = LOUNGE_KEY_MIN + 73;
+	const key = LOUNGE_KEY_MIN + 74;
+	const previousKey = LOUNGE_KEY_MIN + 75;
 	const [{ id: playerId }]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
 	const [absent] = await createLoungeBots(1, 'parked');
 	const [{ nom: absentName }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [absent]);
