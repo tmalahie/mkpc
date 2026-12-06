@@ -487,6 +487,28 @@ function addConstraintRule(clClass, autoOpen) {
 		case 'game_mode_cup':
 			addConstraintSelector($form,ruleId, language?'Game mode:':'Mode de jeu :', getConstraintOptions(clClass,ruleId));
 			break;
+		case 'knockout':
+			var elimOptions = [{ label: "Auto", value: 0 }];
+			for (var i=1;i<=6;i++)
+				elimOptions.push({ label: i, value: i });
+			var lapOptions = [{ label: language ? "Track default" : "Par défaut", value: 0 }];
+			for (var i=2;i<=9;i++)
+				lapOptions.push({ label: i, value: i });
+			var intervalOptions = [{ label: language ? "Every lap" : "À chaque tour", value: 1 }];
+			for (var i=2;i<=4;i++)
+				intervalOptions.push({ label: language ? "Every "+ i +" laps" : "Tous les "+ i +" tours", value: i });
+			$form.html('<div>'+ (language ? 'Knockout Tour mode:':'Mode Survie :') +'</div>');
+			var knockoutSelectors = [
+				["laps", language?'Number of laps:':'Nombre de tours :', lapOptions],
+				["interval", language?'Eliminations:':'Éliminations :', intervalOptions],
+				["value", language?'Racers eliminated:':'Pilotes éliminés :', elimOptions]
+			];
+			for (var i=0;i<knockoutSelectors.length;i++) {
+				var $selectorDiv = $('<div></div>');
+				addCustomSelector($selectorDiv, "scope[knockout]["+ knockoutSelectors[i][0] +"]", knockoutSelectors[i][1], knockoutSelectors[i][2]);
+				$form.append($selectorDiv);
+			}
+			break;
 		case 'without_turning':
 			addConstraintSelector($form,ruleId, language ? 'Select:' : 'Option :', [{
 				label: language ? "Without turning" : "Sans tourner",
@@ -1528,6 +1550,12 @@ $(function() {
 							mainForm.elements["scope[avoid_zones][description_fr]"].value = constraint.description.fr;
 							mainForm.elements["scope[avoid_zones][description_en]"].value = constraint.description.en;
 						}
+						break;
+					case "knockout":
+						if (constraint.laps)
+							mainForm.elements["scope[knockout][laps]"].value = constraint.laps;
+						if (constraint.interval)
+							mainForm.elements["scope[knockout][interval]"].value = constraint.interval;
 						break;
 					case "extra_walls":
 						if (constraint.height)

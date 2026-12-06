@@ -21,6 +21,21 @@ var selectedNbTeams = localStorage.getItem("nbTeams") || "2";
 var selectedFriendlyFire = !!localStorage.getItem("friendlyFire");
 var selectedTeamOpts = 0;
 var selectedDoubleItems = (localStorage.getItem("doubleitems") != 0);
+var knockoutOptions = getStoredKnockoutOptions();
+var selectedKnockout = localStorage.getItem("knockout") ? knockoutOptions : null;
+if (typeof knockoutAvailable === 'undefined') {
+	var knockoutAvailable = false;
+}
+function getStoredKnockoutOptions() {
+	try {
+		var storedValue = JSON.parse(localStorage.getItem("knockoutOpts"));
+		if (storedValue)
+			return {elims: +storedValue.elims || 0, laps: +storedValue.laps || 0, interval: +storedValue.interval || 1};
+	}
+	catch (e) {
+	}
+	return {elims: 0, laps: 0, interval: 1};
+}
 if (typeof edittingCircuit === 'undefined') {
 	var edittingCircuit = false;
 }
@@ -1722,6 +1737,7 @@ var $speedometers = [], $speedometerVals = [];
 var assetKeys = ["oils","pivots","pointers", "flippers","bumpers","flowers"];
 function loadMap() {
 	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "loading", map: oMap.ref});
+	applyKnockoutLaps();
 	gameSettings = localStorage.getItem("settings");
 	gameSettings = gameSettings ? JSON.parse(gameSettings) : {};
 	ctrlSettings = localStorage.getItem("settings.ctrl");
@@ -3771,7 +3787,7 @@ function startEndMusic() {
 			}
 		}, 200);
 	}
-	if (iSfx && course != "BB") {
+	if (iSfx && course != "BB" && !(knockoutState && knockoutState.goalPlayed)) {
 		var goalSound = playSoundEffect("musics/events/goal.mp3");
 		goalSound.className = "";
 	}
@@ -4470,6 +4486,7 @@ function startGame() {
 	gameControls = getGameControls();
 	for (var i=0;i<oPlayers.length;i++)
 		previouslyPressedBtns[i] = new Array();
+	initKnockout();
 
 	challengesForCircuit = {
 		"end_game": [],
@@ -13135,7 +13152,8 @@ function direction(fDir, rotation) {
 	return Math[["sin","cos"][fDir]](rotation * Math.PI / 180)
 }
 function getItemDistributionRange(oKart) {
-	var a = (oKart.place-1)/aKarts.length, b = oKart.place/aKarts.length;
+	var nbRacingKarts = getNbRacingKarts();
+	var a = (oKart.place-1)/nbRacingKarts, b = oKart.place/nbRacingKarts;
 	if (course != "BB") {
 		var x, d;
 		if (oKart.place == 1) {
@@ -13923,9 +13941,13 @@ function renderRailState(oKart, tiltJitter) {
 
 function colKart(getId) {
 	var oKart = aKarts[getId];
+	if (oKart.knockedOut)
+		return;
 	var lap1 = getCurrentLapId(oKart);
 	for (var i=0;i<getId;i++) {
 		var kart = aKarts[i];
+		if (kart.knockedOut)
+			continue;
 		var lap2 = getCurrentLapId(kart);
 		if (lapInteractionsDisabled(lap1,lap2)) continue;
 		var protect1 = oKart.protect ? ((oKart.etoile||oKart.billball)?2:1) : 0;
@@ -15600,6 +15622,11 @@ var challengeRules = {
 			return !iTeamPlay;
 		}
 	},
+	"knockout": {
+		"success": function(scope) {
+			return !!knockoutState && (knockoutState.elims == (scope.value||0));
+		}
+	},
 	"participants": {
 		"success": function(scope) {
 			return (aKarts.length == scope.value);
@@ -16369,6 +16396,8 @@ function addCreationChallenges(type,cid) {
 			if (challenge.isOverride && (challenge !== clSelected))
 				continue;
 			var challengeData = challenge.data;
+			if (knockoutState && !hasChallengeRule(challengeData, "knockout"))
+				continue;
 			var challengeVerifType = challengeRules[challengeData.goal.type].verify;
 			challengesForCircuit[challengeVerifType].push(challenge);
 			var chRules = listChallengeRules(challengeData);
@@ -16386,6 +16415,14 @@ function addCreationChallenges(type,cid) {
 			}
 		}
 	}
+}
+function hasChallengeRule(challengeData, ruleType) {
+	var chRules = listChallengeRules(challengeData);
+	for (var i=0;i<chRules.length;i++) {
+		if (chRules[i].type === ruleType)
+			return true;
+	}
+	return false;
 }
 function listChallengeRules(challengeData) {
 	var res = challengeData.constraints.slice(0);
@@ -16502,7 +16539,7 @@ function challengeCheck(verifType, events) {
 		if (clLocalVars.isSetup && (challenge !== clSelected))
 			continue;
 		var chRules = listChallengeRules(challenge.data);
-		var status = challengeRulesSatisfied(challenge,chRules);
+		var status = (clLocalVars.knockedOut && (verifType === "end_game")) ? false : challengeRulesSatisfied(challenge,chRules);
 		if (status) {
 			var challengeGoal = challenge.data.goal;
 			var postSuccess = challengeRules[challengeGoal.type].post_success;
@@ -18222,8 +18259,312 @@ function railTrick(oKart) {
 	oKart.rail.shiftSince = 0;
 }
 
+var knockoutState = null;
+function getKnockoutSettings() {
+	if (!knockoutAvailable || isOnline || (course != "VS"))
+		return null;
+	if (clSelected)
+		return (clSelected.autoset && clSelected.autoset.knockoutSettings) || null;
+	return selectedKnockout;
+}
+function applyKnockoutLaps() {
+	if (oMap.trackTours === undefined)
+		oMap.trackTours = oMap.tours;
+	oMap.tours = oMap.trackTours;
+	var settings = getKnockoutSettings();
+	if (!settings || oMap.sections)
+		return;
+	if (settings.laps)
+		oMap.tours = settings.laps;
+	else if (oMap.tours < 2)
+		oMap.tours = 3;
+}
+function getKnockoutGateLaps(nbLaps, interval) {
+	var res = [];
+	for (var lap=interval;lap<nbLaps;lap+=interval)
+		res.push(lap);
+	return res;
+}
+function getKnockoutSchedule(nbKarts, nbGates, elimsPerLap) {
+	var res = [];
+	if ((nbGates < 1) || (nbKarts < 3))
+		return res;
+	if (elimsPerLap) {
+		var remaining = nbKarts;
+		for (var i=0;i<nbGates;i++) {
+			var elims = Math.max(0, Math.min(elimsPerLap, remaining-2));
+			res.push(elims);
+			remaining -= elims;
+		}
+		while (res.length && !res[res.length-1])
+			res.pop();
+	}
+	else {
+		var nbFinalists = Math.max(2, Math.round(nbKarts/(nbGates+1)));
+		var elimsLeft = nbKarts-nbFinalists;
+		for (var i=0;i<nbGates;i++) {
+			var elims = Math.ceil(elimsLeft/(nbGates-i));
+			res.push(elims);
+			elimsLeft -= elims;
+		}
+	}
+	return res;
+}
+function initKnockout() {
+	knockoutState = null;
+	removeKnockoutHud();
+	var settings = getKnockoutSettings();
+	if (!settings)
+		return;
+	var gateLaps = getKnockoutGateLaps(oMap.tours, settings.interval || 1);
+	var schedule = getKnockoutSchedule(aKarts.length, gateLaps.length, settings.elims);
+	gateLaps.length = schedule.length;
+	var totalElims = 0;
+	for (var i=0;i<schedule.length;i++)
+		totalElims += schedule[i];
+	if (!totalElims)
+		return;
+	var survivors = [], crossed = [];
+	var remaining = aKarts.length;
+	for (var i=0;i<schedule.length;i++) {
+		remaining -= schedule[i];
+		survivors.push(remaining);
+		crossed.push(0);
+	}
+	knockoutState = {
+		elims: settings.elims,
+		gateLaps: gateLaps,
+		survivors: survivors,
+		crossed: crossed,
+		pendingGates: [],
+		fadingKarts: [],
+		playersOut: [],
+		flashFrames: 0
+	};
+	for (var i=0;i<oPlayers.length;i++)
+		createKnockoutHud(i);
+}
+function getKnockoutCutoff(oKart) {
+	for (var i=0;i<knockoutState.gateLaps.length;i++) {
+		if (knockoutState.gateLaps[i] >= oKart.tours)
+			return knockoutState.survivors[i];
+	}
+	return null;
+}
+function knockoutGateCrossed(oKart) {
+	var gateId = knockoutState.gateLaps.indexOf(oKart.tours-1);
+	if (gateId == -1)
+		return;
+	knockoutState.crossed[gateId]++;
+	if (knockoutState.crossed[gateId] == knockoutState.survivors[gateId])
+		knockoutState.pendingGates.push(gateId);
+}
+function getNbRacingKarts() {
+	if (!knockoutState)
+		return aKarts.length;
+	var res = 0;
+	for (var i=0;i<aKarts.length;i++) {
+		if (!aKarts[i].knockedOut)
+			res++;
+	}
+	return res;
+}
+function isAnyScreenPlayerRacing() {
+	for (var i=0;i<oPlayers.length;i++) {
+		var oPlayer = oPlayers[i];
+		if (kartIsPlayer(oPlayer) && !oPlayer.loose && (oPlayer.tours <= oMap.tours))
+			return true;
+	}
+	return false;
+}
+function handleKnockout() {
+	if (!knockoutState)
+		return;
+	if (knockoutState.pendingGates.length && isAnyScreenPlayerRacing()) {
+		var aRankScores = getRankScores();
+		while (knockoutState.pendingGates.length) {
+			var gateId = knockoutState.pendingGates.shift();
+			var gateLap = knockoutState.gateLaps[gateId];
+			var eliminatedIds = [];
+			for (var i=0;i<aKarts.length;i++) {
+				if (!aKarts[i].loose && (aKarts[i].tours <= gateLap))
+					eliminatedIds.push(i);
+			}
+			eliminatedIds.sort(function(i,j) {
+				return aRankScores[j]-aRankScores[i];
+			});
+			var nbSurvivors = knockoutState.survivors[gateId];
+			for (var i=0;i<eliminatedIds.length;i++)
+				eliminateKart(eliminatedIds[i], nbSurvivors+i+1, nbSurvivors);
+			if (eliminatedIds.length) {
+				knockoutState.flashFrames = 25;
+				knockoutState.lastEliminated = eliminatedIds.length;
+				playKnockoutSound();
+			}
+		}
+	}
+	fadeKnockedOutKarts();
+	updateKnockoutHud();
+	for (var i=0;i<knockoutState.playersOut.length;i++) {
+		var playerOut = knockoutState.playersOut[i];
+		playerOut.frames--;
+		if (playerOut.frames <= 0) {
+			knockoutState.playersOut.splice(i,1);
+			i--;
+			removeKnockoutBanner(playerOut.getId);
+			if (!finishing)
+				handlePlayerFinish(playerOut.getId, playerOut.time, getCurrentLMap(getCurrentLapId(aKarts[playerOut.getId])));
+		}
+	}
+}
+function eliminateKart(getId, place, nbSurvivors) {
+	var oKart = aKarts[getId];
+	oKart.loose = true;
+	oKart.knockedOut = true;
+	oKart.koPlace = place;
+	oKart.place = place;
+	oKart.speed = 0;
+	oKart.speedinc = 0;
+	oKart.rotinc = 0;
+	oKart.rotincdir = 0;
+	if (kartIsPlayer(oKart)) {
+		var sID = getScreenPlayerIndex(getId);
+		if (strPlayer.length == 1)
+			clLocalVars.knockedOut = true;
+		stopDrifting(getId);
+		document.getElementById("infoPlace"+sID).innerHTML = place;
+		showKnockoutBanner(sID, nbSurvivors);
+		if (iSfx && !isAnyPlayerRacing()) {
+			var goalSound = playSoundEffect("musics/events/goal.mp3");
+			goalSound.className = "";
+			knockoutState.goalPlayed = true;
+		}
+		knockoutState.playersOut.push({getId: getId, time: Math.round(timer*SPF), frames: 60});
+	}
+	else
+		knockoutState.fadingKarts.push({kart: oKart, opacity: 1});
+}
+function fadeKnockedOutKarts() {
+	for (var i=0;i<knockoutState.fadingKarts.length;i++) {
+		var fading = knockoutState.fadingKarts[i];
+		var oKart = fading.kart;
+		fading.opacity -= 0.1;
+		var hidden = (fading.opacity <= 0);
+		for (var j=0;j<strPlayer.length;j++) {
+			oKart.sprite[j].div.style.opacity = hidden ? 0 : fading.opacity;
+			oKart.driftSprite[j].div.style.opacity = hidden ? 0 : fading.opacity;
+			if (hidden) {
+				oKart.sprite[j].img.style.display = "none";
+				oKart.driftSprite[j].img.style.display = "none";
+				if (oKart.marker)
+					oKart.marker.div[j].style.display = "none";
+			}
+		}
+		if (hidden) {
+			knockoutState.fadingKarts.splice(i,1);
+			i--;
+		}
+	}
+}
+function isAnyPlayerRacing() {
+	for (var i=0;i<oPlayers.length;i++) {
+		if (kartIsPlayer(oPlayers[i]) && !oPlayers[i].loose)
+			return true;
+	}
+	return false;
+}
+function playKnockoutSound() {
+	if (iSfx && !finishing && isAnyPlayerRacing())
+		playSoundEffect("musics/events/spin.mp3");
+}
+function createKnockoutHud(sID) {
+	var oCompteur = document.getElementById("compteur"+sID);
+	if (!oCompteur)
+		return;
+	var oHud = document.getElementById("knockoutHud"+sID);
+	if (!oHud) {
+		oHud = document.createElement("div");
+		oHud.id = "knockoutHud"+sID;
+		oHud.style.position = "absolute";
+		oHud.style.fontWeight = "bold";
+		oHud.style.whiteSpace = "nowrap";
+		var shadowShift = Math.max(1,Math.round(iScreenScale/6)) +"px";
+		oHud.style.textShadow = "-"+shadowShift+" 0 black, 0 "+shadowShift+" black, "+shadowShift+" 0 black, 0 -"+shadowShift+" black";
+		oCompteur.parentNode.appendChild(oHud);
+	}
+	oHud.style.left = oCompteur.style.left;
+	oHud.style.bottom = Math.round(iScreenScale*3) +"px";
+	oHud.style.fontSize = Math.round(iScreenScale*2.1) +"px";
+	oHud.style.display = "";
+	oHud.dataset.placeColor = document.getElementById("infoPlace"+sID).style.color;
+}
+function updateKnockoutHud() {
+	for (var i=0;i<oPlayers.length;i++) {
+		var oHud = document.getElementById("knockoutHud"+i);
+		if (!oHud)
+			continue;
+		var oKart = oPlayers[i];
+		var $infoPlace = document.getElementById("infoPlace"+i);
+		var cutoff = getKnockoutCutoff(oKart);
+		var html, color = "#FFF";
+		if (oKart.knockedOut)
+			html = "";
+		else if (knockoutState.flashFrames > 0) {
+			html = toLanguage(knockoutState.lastEliminated +" knocked out!", knockoutState.lastEliminated +" éliminé"+ (knockoutState.lastEliminated>1 ? "s":"") +" !");
+			color = "#F84";
+		}
+		else if (cutoff)
+			html = toLanguage("Be "+ toPlace(cutoff) +" or better!", "Visez le top "+ cutoff +" !");
+		else
+			html = toLanguage("Aim for first!", "Visez la 1<sup>re</sup> place !");
+		oHud.innerHTML = html;
+		oHud.style.color = color;
+		var inDanger = !oKart.knockedOut && cutoff && (oKart.place > cutoff);
+		$infoPlace.style.color = (inDanger || oKart.knockedOut) ? "#F33" : oHud.dataset.placeColor;
+	}
+	if (knockoutState.flashFrames > 0)
+		knockoutState.flashFrames--;
+}
+function showKnockoutBanner(sID, nbSurvivors) {
+	var oBanner = document.createElement("div");
+	oBanner.id = "knockoutBanner"+sID;
+	oBanner.style.position = "absolute";
+	oBanner.style.left = (sID*(iWidth*iScreenScale+2)) +"px";
+	oBanner.style.top = Math.round(iScreenScale*12) +"px";
+	oBanner.style.width = (iWidth*iScreenScale) +"px";
+	oBanner.style.textAlign = "center";
+	oBanner.style.zIndex = 20000;
+	var oTitle = document.createElement("div");
+	oTitle.style.fontSize = (iScreenScale*8) +"px";
+	oTitle.style.color = "#F80";
+	oTitle.innerHTML = toLanguage("FINISH!", "TERMIN&Eacute; !");
+	oBanner.appendChild(oTitle);
+	var oMessage = document.createElement("div");
+	oMessage.style.fontSize = Math.round(iScreenScale*4.5+10) +"px";
+	oMessage.style.color = "#FF0";
+	oMessage.innerHTML = toLanguage("You weren't in the top "+ nbSurvivors +".", "Vous n'étiez pas dans le top "+ nbSurvivors +".");
+	oBanner.appendChild(oMessage);
+	$mkScreen.appendChild(oBanner);
+}
+function removeKnockoutBanner(getId) {
+	var oBanner = document.getElementById("knockoutBanner"+getScreenPlayerIndex(getId));
+	if (oBanner)
+		oBanner.parentNode.removeChild(oBanner);
+}
+function removeKnockoutHud() {
+	for (var i=0;i<2;i++) {
+		var oHud = document.getElementById("knockoutHud"+i);
+		if (oHud)
+			oHud.parentNode.removeChild(oHud);
+		var oBanner = document.getElementById("knockoutBanner"+i);
+		if (oBanner)
+			oBanner.parentNode.removeChild(oBanner);
+	}
+}
 function getRankScore(oKart) {
 	if (course != "BB") {
+		if (oKart.knockedOut)
+			return -1e9-oKart.koPlace;
 		var lapId = getCurrentLapId(oKart);
 		var lMap = getCurrentLMap(lapId);
 		var dest = oKart.demitours+1;
@@ -19208,6 +19549,222 @@ function showTimer(timeMS) {
 		document.getElementById("temps"+i).innerHTML = tps;
 }
 
+function handlePlayerFinish(getId, lapTimer, lMap) {
+	var oKart = aKarts[getId];
+	var nbjoueurs = aKarts.length;
+	timerMS = lapTimer;
+	showTimer(timerMS * (oKart.autoplay ? 67 : 1));
+
+	if (course != "CM")
+		document.getElementById("infoPlace"+getId).innerHTML = oKart.place;
+	while (oKart.using.length) {
+		var aMusic = bMusic, aSfx = iSfx;
+		bMusic = false;
+		iSfx = false;
+		arme(getId);
+		bMusic = aMusic;
+		iSfx = aSfx;
+	}
+	oKart.arme = false;
+	stopDrifting(getId);
+	supprArme(getId);
+	resetWrongWay(oKart);
+	if (oKart.billball)
+		oKart.billball = 1;
+	oKart.cpu = true;
+	if ($speedometers[getId])
+		$speedometers[getId].style.display = "none";
+	oKart.aipoint = 0;
+	oKart.aipoints = lMap.aipoints[0];
+	oKart.lastAItime = 0;
+	oKart.maxspeed = 5.7;
+	oKart.maxspeed0 = oKart.maxspeed;
+	if (!oPlayers[1-getId] || oPlayers[1-getId].cpu) {
+		if (!isOnline) {
+			if (course != "CM") {
+				var aRankScores = getRankScores();
+				for (var i=0;i<nbjoueurs;i++)
+					places(i,aRankScores,true);
+				var cKarts = aKarts.slice(0);
+				cKarts.sort(function(k1,k2) {
+					return k1.place-k2.place;
+				});
+				for (var i=0;i<nbjoueurs;i++)
+					cKarts[i].place = i+1;
+				aPlaces = new Array();
+				for (var i=0;i<nbjoueurs;i++)
+					aPlaces[i] = aKarts[i].place;
+				var positions = '<tr style="font-size: '+ iScreenScale * 2 +'px; background-color: white; color: black;"><td>Places</td><td>'+ toLanguage('Player','Joueur') +'</td><td>Pts</td></tr>';
+				var maxPts = Math.round(aKarts.length*1.25);
+				var styleMore = "";
+				var styleMore2 = "";
+				if (iTeamPlay) {
+					styleMore = "; text-shadow: -1px 0 #603, 0 1px #603, 1px 0 #603, 0 -1px #603";
+					styleMore2 = ' style="padding: 0 '+ Math.round(iScreenScale/2) +'px"';
+				}
+				var itemDistrib = getPointDistribution();
+				for (var i=0;i<nbjoueurs;i++) {
+					for (var j=0;j<nbjoueurs;j++) {
+						var joueur = aKarts[j].personnage;
+						if (aKarts[j].place == i+1) {
+							var oTeam = aKarts[j].team;
+							if (oTeam === -1) oTeam = 0;
+							var ptsInc = itemDistrib[i];
+							positions += '<tr id="fJ'+i+'" style="background-color: '+ rankingColor(j) + styleMore +'"><td>'+ toPlace(i+1)+' </td><td id="j'+i+'"'+ styleMore2 +'>'+ toPerso(joueur) +'</td><td id="pts'+i+'"'+ styleMore2 +'>'+ aScores[j] +'<small>+'+ ptsInc +'</small></td></tr>';
+							aScores[j] += ptsInc;
+							j = nbjoueurs;
+						}
+					}
+				}
+
+
+				positions += '<tr><td colspan="3" id="continuer"></td></tr>';
+				document.getElementById("infos0").style.border = "solid 1px black";
+				document.getElementById("infos0").style.opacity = 0.7;
+				document.getElementById("infos0").style.fontSize = Math.round(iScreenScale*1.77-0.5) +"pt";
+				document.getElementById("infos0").style.fontFamily = "Courier";
+				document.getElementById("infos0").style.top = iScreenScale * 3 +"px";
+				document.getElementById("infos0").style.left = Math.round(iScreenScale*24+10 + (strPlayer.length-1)/2*(iWidth*iScreenScale+2)) +"px";
+				document.getElementById("infos0").style.backgroundColor = iTeamPlay ? "blue":"#063";
+				document.getElementById("infos0").style.color = primaryColor;
+				document.getElementById("infos0").innerHTML = positions;
+				handleRankingStyle();
+				var oContinue = document.createElement("input");
+				oContinue.type = "button";
+				oContinue.id = "octn";
+				oContinue.value = toLanguage("CONTINUE", "CONTINUER");
+				oContinue.style.width = "100%";
+				oContinue.style.height = "100%";
+				oContinue.style.fontSize = iScreenScale*3 +"pt";
+				oContinue.onclick = classement;
+				document.getElementById("continuer").appendChild(oContinue);
+				document.getElementById("infos0").style.display = "";
+				var aScroll = document.body.scrollTop;
+				oContinue.focus();
+				document.body.scrollTop = aScroll;
+			}
+			else {
+				document.getElementById("infos0").style.fontSize = (iScreenScale * 5) +"px";
+				document.getElementById("infos0").style.fontWeight = "bold";
+				document.getElementById("infos0").style.color = "white";
+				var sThickness = Math.ceil(iScreenScale/4) +"px";
+				var oShadow = "black";
+				sShadow = "-"+sThickness+" 0 "+oShadow+", 0 "+sThickness+" "+oShadow+", "+sThickness+" 0 "+oShadow+", 0 -"+sThickness+" "+oShadow;
+				var lapTimesHtml = '';
+				var minTimer = lapTimers[0];
+				for (var i=1;i<lapTimers.length;i++)
+					minTimer = Math.min(minTimer,lapTimers[i]);
+				for (var i=0;i<lapTimers.length;i++) {
+					sThickness = Math.ceil(iScreenScale/8) +"px";
+					oShadow = (lapTimers[i]==minTimer) ? "#e99c00":"black";
+					var lShadow = "-"+sThickness+" 0 "+oShadow+", 0 "+sThickness+" "+oShadow+", "+sThickness+" 0 "+oShadow+", 0 -"+sThickness+" "+oShadow;
+					lapTimesHtml += '<div style="color:'+((lapTimers[i]==minTimer) ? '#fffdbe':'#DDD')+';text-shadow:'+lShadow+'">'+(i+1)+'. ' + timeStr(lapTimers[i]) +'</div>';
+				}
+				document.getElementById("infos0").style.top = (iScreenScale*7 + 10) +"px";
+				document.getElementById("infos0").innerHTML = '<tr><td style="text-decoration: blink;font-family:Courier New;font-size:'+Math.round(iScreenScale*4)+'px;text-shadow:'+sShadow+'">'+ document.getElementById("temps0").innerHTML +'</td></tr><tr><td id="continuer"></td></tr><tr><td style="padding-top:'+(iScreenScale)+';font-size:'+Math.round(iScreenScale*2.5)+'px">'+lapTimesHtml+'</td></tr>';
+				document.getElementById("infos0").style.display = "";
+				var oContinue = document.createElement("input");
+				oContinue.type = "button";
+				oContinue.id = "octn";
+				oContinue.value = toLanguage("CONTINUE", "CONTINUER");
+				oContinue.style.width = "100%";
+				oContinue.style.height = "100%";
+				oContinue.style.fontSize = iScreenScale*3 +"pt";
+				oContinue.onclick = function() {
+					document.getElementById("infos0").style.display = "none";
+
+					var oForm = document.createElement("div");
+					oForm.style.color = "black";
+					oForm.style.position = "absolute";
+					oForm.style.left = (iScreenScale*5+10) +"px";
+					oForm.style.top = (iScreenScale*5+10) +"px";
+					oForm.style.fontSize = (iScreenScale*4) +"pt";
+					oForm.style.backgroundColor = "#FF6";
+					oForm.style.opacity = 0.8;
+					oForm.style.border = "double 4px black";
+					oForm.style.textAlign = "center";
+					oForm.style.width = (iScreenScale*70-10) +"px";
+					oForm.style.height = (iScreenScale*25-10) +"px";
+					oForm.style.zIndex = 20000;
+
+					var aPara1 = document.createElement("p");
+					aPara1.innerHTML = toLanguage('Save the time to the <a href="'+ rankingsLink(oMap) +'" target="_blank" style="color: orange">record list</a> ?', 'Enregistrer le temps dans la <a href="'+ rankingsLink(oMap) +'" target="_blank" style="color: orange">liste des records</a> ?');
+					aPara1.style.margin = iScreenScale +"px";
+					var aPara2 = aPara1.cloneNode(false);
+					var oSave = document.createElement("input");
+					oSave.type = "button";
+					oSave.value = "  "+ toLanguage("Yes", "Oui") +"  ";
+					oSave.style.marginRight = iScreenScale +"px";
+
+					oSave.style.fontSize = (iScreenScale*4) +"px";
+					oSave.onmouseover = function() {
+						this.style.fontSize = (iScreenScale*5) +"px";
+						oRetour.style.fontSize = (iScreenScale*4) +"px"
+					};
+					oSave.onclick = function() {
+						$mkScreen.removeChild(oForm);
+						continuer();
+						document.getElementById("enregistrer").getElementsByTagName("input")[0].onclick();
+					};
+					aPara2.appendChild(oSave);
+					var oRetour = document.createElement("input");
+					oRetour.type = "button";
+					oRetour.value = "  "+ toLanguage("No", "Non") +"  ";
+					oRetour.style.fontSize = (iScreenScale*4) +"px";
+					oRetour.style.marginLeft = iScreenScale +"px";
+					oRetour.onmouseover = function() {
+						this.style.fontSize = (iScreenScale*5) +"px";
+						oSave.style.fontSize = (iScreenScale*4) +"px"
+					};
+					oRetour.onclick = function() {
+						$mkScreen.removeChild(oForm);
+						document.getElementById("infos0").style.display = "";
+						continuer();
+					};
+					aPara2.appendChild(oRetour);
+
+					oForm.appendChild(aPara1);
+					oForm.appendChild(aPara2);
+					$mkScreen.appendChild(oForm);
+
+					if (timerMS >= gRecord)
+						oRetour.focus();
+					else
+						oSave.focus();
+				};
+				document.getElementById("continuer").appendChild(oContinue);
+				document.getElementById("infos0").style.display = "";
+				oContinue.focus();
+			}
+			handleEndRace();
+		}
+		else {
+			var infos0 = document.getElementById("infos0");
+			infos0.style.left = (iScreenScale*15) +"px";
+			infos0.innerHTML = "";
+			var oTr = document.createElement("tr");
+			var oTd = document.createElement("td");
+			oTd.style.fontSize = (iScreenScale*8) +"px";
+			oTd.style.color = "#F80";
+			oTd.innerHTML = toLanguage("&nbsp; &nbsp; FINISH!", "TERMIN&Eacute; !");
+			oTr.appendChild(oTd);
+			var oTr2 = document.createElement("tr");
+			var oTd2 = document.createElement("td");
+			oTd2.style.fontSize = Math.round(iScreenScale*4.5+10) +"px";
+			oTd2.style.color = "#FF0";
+			oTd2.innerHTML = toLanguage("&nbsp; &nbsp; &nbsp; Please wait...", "Veuillez patienter...");
+			oTr2.appendChild(oTd2);
+			infos0.appendChild(oTr);
+			infos0.appendChild(oTr2);
+			infos0.style.display = "";
+			document.getElementById("infoPlace0").style.visibility = "hidden";
+			finishing = true;
+		}
+		resetEvents();
+		window.onbeforeunload = logGameTime;
+	}
+}
+
 function move(getId, triggered) {
 	var oKart = aKarts[getId];
 	collisionTest = COL_KART;
@@ -19718,7 +20275,7 @@ function move(getId, triggered) {
 						forbiddenItems["carapacenoire"] = 1;
 					else if (nextBlueShellCooldown && (itemDistribution.blueshelldelay != 0))
 						forbiddenItems["carapacebleue"] = 1;
-					if (((itemDistribution.lightninglast != 0) && (oKart.place < aKarts.length)) || items.eclair.length)
+					if (((itemDistribution.lightninglast != 0) && (oKart.place < getNbRacingKarts())) || items.eclair.length)
 						forbiddenItems["eclair"] = 1;
 					if (items.bloops.length)
 						forbiddenItems["bloops"] = 1;
@@ -20258,6 +20815,8 @@ function move(getId, triggered) {
 			var prevLap = oKart.tours;
 			oKart.tours++;
 			collisionLap = handleCpChange(prevLap,prevCP, getId);
+			if (knockoutState)
+				knockoutGateCrossed(oKart);
 
 			var lastCp = lMap.checkpointCoords[0];
 			if (lMap.sections)
@@ -20290,217 +20849,7 @@ function move(getId, triggered) {
 				if (isOnline && !oKart.finaltime)
 					oKart.finaltime = timeTrialMode() ? lapTimer : (new Date().getTime() - tnCourse);
 				if (kartIsPlayer(oKart) && !finishing) {
-					timerMS = lapTimer;
-					showTimer(timerMS * (oKart.autoplay ? 67 : 1));
-
-					if (course != "CM")
-						document.getElementById("infoPlace"+getId).innerHTML = oKart.place;
-					while (oKart.using.length) {
-						var aMusic = bMusic, aSfx = iSfx;
-						bMusic = false;
-						iSfx = false;
-						arme(getId);
-						bMusic = aMusic;
-						iSfx = aSfx;
-					}
-					oKart.arme = false;
-					stopDrifting(getId);
-					supprArme(getId);
-					resetWrongWay(oKart);
-					if (oKart.billball)
-						oKart.billball = 1;
-					oKart.cpu = true;
-					if ($speedometers[getId])
-						$speedometers[getId].style.display = "none";
-					oKart.aipoint = 0;
-					oKart.aipoints = lMap.aipoints[0];
-					oKart.lastAItime = 0;
-					oKart.maxspeed = 5.7;
-					oKart.maxspeed0 = oKart.maxspeed;
-					if (!oPlayers[1-getId] || oPlayers[1-getId].cpu) {
-						if (!isOnline) {
-							if (course != "CM") {
-								var aRankScores = getRankScores();
-								for (var i=0;i<nbjoueurs;i++)
-									places(i,aRankScores,true);
-								var cKarts = aKarts.slice(0);
-								cKarts.sort(function(k1,k2) {
-									return k1.place-k2.place;
-								});
-								for (var i=0;i<nbjoueurs;i++)
-									cKarts[i].place = i+1;
-								aPlaces = new Array();
-								for (var i=0;i<nbjoueurs;i++)
-									aPlaces[i] = aKarts[i].place;
-								var positions = '<tr style="font-size: '+ iScreenScale * 2 +'px; background-color: white; color: black;"><td>Places</td><td>'+ toLanguage('Player','Joueur') +'</td><td>Pts</td></tr>';
-								var maxPts = Math.round(aKarts.length*1.25);
-								var styleMore = "";
-								var styleMore2 = "";
-								if (iTeamPlay) {
-									styleMore = "; text-shadow: -1px 0 #603, 0 1px #603, 1px 0 #603, 0 -1px #603";
-									styleMore2 = ' style="padding: 0 '+ Math.round(iScreenScale/2) +'px"';
-								}
-								var itemDistrib = getPointDistribution();
-								for (var i=0;i<nbjoueurs;i++) {
-									for (var j=0;j<nbjoueurs;j++) {
-										var joueur = aKarts[j].personnage;
-										if (aKarts[j].place == i+1) {
-											var oTeam = aKarts[j].team;
-											if (oTeam === -1) oTeam = 0;
-											var ptsInc = itemDistrib[i];
-											positions += '<tr id="fJ'+i+'" style="background-color: '+ rankingColor(j) + styleMore +'"><td>'+ toPlace(i+1)+' </td><td id="j'+i+'"'+ styleMore2 +'>'+ toPerso(joueur) +'</td><td id="pts'+i+'"'+ styleMore2 +'>'+ aScores[j] +'<small>+'+ ptsInc +'</small></td></tr>';
-											aScores[j] += ptsInc;
-											j = nbjoueurs;
-										}
-									}
-								}
-
-
-								positions += '<tr><td colspan="3" id="continuer"></td></tr>';
-								document.getElementById("infos0").style.border = "solid 1px black";
-								document.getElementById("infos0").style.opacity = 0.7;
-								document.getElementById("infos0").style.fontSize = Math.round(iScreenScale*1.77-0.5) +"pt";
-								document.getElementById("infos0").style.fontFamily = "Courier";
-								document.getElementById("infos0").style.top = iScreenScale * 3 +"px";
-								document.getElementById("infos0").style.left = Math.round(iScreenScale*24+10 + (strPlayer.length-1)/2*(iWidth*iScreenScale+2)) +"px";
-								document.getElementById("infos0").style.backgroundColor = iTeamPlay ? "blue":"#063";
-								document.getElementById("infos0").style.color = primaryColor;
-								document.getElementById("infos0").innerHTML = positions;
-								handleRankingStyle();
-								var oContinue = document.createElement("input");
-								oContinue.type = "button";
-								oContinue.id = "octn";
-								oContinue.value = toLanguage("CONTINUE", "CONTINUER");
-								oContinue.style.width = "100%";
-								oContinue.style.height = "100%";
-								oContinue.style.fontSize = iScreenScale*3 +"pt";
-								oContinue.onclick = classement;
-								document.getElementById("continuer").appendChild(oContinue);
-								document.getElementById("infos0").style.display = "";
-								var aScroll = document.body.scrollTop;
-								oContinue.focus();
-								document.body.scrollTop = aScroll;
-							}
-							else {
-								document.getElementById("infos0").style.fontSize = (iScreenScale * 5) +"px";
-								document.getElementById("infos0").style.fontWeight = "bold";
-								document.getElementById("infos0").style.color = "white";
-								var sThickness = Math.ceil(iScreenScale/4) +"px";
-								var oShadow = "black";
-								sShadow = "-"+sThickness+" 0 "+oShadow+", 0 "+sThickness+" "+oShadow+", "+sThickness+" 0 "+oShadow+", 0 -"+sThickness+" "+oShadow;
-								var lapTimesHtml = '';
-								var minTimer = lapTimers[0];
-								for (var i=1;i<lapTimers.length;i++)
-									minTimer = Math.min(minTimer,lapTimers[i]);
-								for (var i=0;i<lapTimers.length;i++) {
-									sThickness = Math.ceil(iScreenScale/8) +"px";
-									oShadow = (lapTimers[i]==minTimer) ? "#e99c00":"black";
-									var lShadow = "-"+sThickness+" 0 "+oShadow+", 0 "+sThickness+" "+oShadow+", "+sThickness+" 0 "+oShadow+", 0 -"+sThickness+" "+oShadow;
-									lapTimesHtml += '<div style="color:'+((lapTimers[i]==minTimer) ? '#fffdbe':'#DDD')+';text-shadow:'+lShadow+'">'+(i+1)+'. ' + timeStr(lapTimers[i]) +'</div>';
-								}
-								document.getElementById("infos0").style.top = (iScreenScale*7 + 10) +"px";
-								document.getElementById("infos0").innerHTML = '<tr><td style="text-decoration: blink;font-family:Courier New;font-size:'+Math.round(iScreenScale*4)+'px;text-shadow:'+sShadow+'">'+ document.getElementById("temps0").innerHTML +'</td></tr><tr><td id="continuer"></td></tr><tr><td style="padding-top:'+(iScreenScale)+';font-size:'+Math.round(iScreenScale*2.5)+'px">'+lapTimesHtml+'</td></tr>';
-								document.getElementById("infos0").style.display = "";
-								var oContinue = document.createElement("input");
-								oContinue.type = "button";
-								oContinue.id = "octn";
-								oContinue.value = toLanguage("CONTINUE", "CONTINUER");
-								oContinue.style.width = "100%";
-								oContinue.style.height = "100%";
-								oContinue.style.fontSize = iScreenScale*3 +"pt";
-								oContinue.onclick = function() {
-									document.getElementById("infos0").style.display = "none";
-
-									var oForm = document.createElement("div");
-									oForm.style.color = "black";
-									oForm.style.position = "absolute";
-									oForm.style.left = (iScreenScale*5+10) +"px";
-									oForm.style.top = (iScreenScale*5+10) +"px";
-									oForm.style.fontSize = (iScreenScale*4) +"pt";
-									oForm.style.backgroundColor = "#FF6";
-									oForm.style.opacity = 0.8;
-									oForm.style.border = "double 4px black";
-									oForm.style.textAlign = "center";
-									oForm.style.width = (iScreenScale*70-10) +"px";
-									oForm.style.height = (iScreenScale*25-10) +"px";
-									oForm.style.zIndex = 20000;
-
-									var aPara1 = document.createElement("p");
-									aPara1.innerHTML = toLanguage('Save the time to the <a href="'+ rankingsLink(oMap) +'" target="_blank" style="color: orange">record list</a> ?', 'Enregistrer le temps dans la <a href="'+ rankingsLink(oMap) +'" target="_blank" style="color: orange">liste des records</a> ?');
-									aPara1.style.margin = iScreenScale +"px";
-									var aPara2 = aPara1.cloneNode(false);
-									var oSave = document.createElement("input");
-									oSave.type = "button";
-									oSave.value = "  "+ toLanguage("Yes", "Oui") +"  ";
-									oSave.style.marginRight = iScreenScale +"px";
-
-									oSave.style.fontSize = (iScreenScale*4) +"px";
-									oSave.onmouseover = function() {
-										this.style.fontSize = (iScreenScale*5) +"px";
-										oRetour.style.fontSize = (iScreenScale*4) +"px"
-									};
-									oSave.onclick = function() {
-										$mkScreen.removeChild(oForm);
-										continuer();
-										document.getElementById("enregistrer").getElementsByTagName("input")[0].onclick();
-									};
-									aPara2.appendChild(oSave);
-									var oRetour = document.createElement("input");
-									oRetour.type = "button";
-									oRetour.value = "  "+ toLanguage("No", "Non") +"  ";
-									oRetour.style.fontSize = (iScreenScale*4) +"px";
-									oRetour.style.marginLeft = iScreenScale +"px";
-									oRetour.onmouseover = function() {
-										this.style.fontSize = (iScreenScale*5) +"px";
-										oSave.style.fontSize = (iScreenScale*4) +"px"
-									};
-									oRetour.onclick = function() {
-										$mkScreen.removeChild(oForm);
-										document.getElementById("infos0").style.display = "";
-										continuer();
-									};
-									aPara2.appendChild(oRetour);
-
-									oForm.appendChild(aPara1);
-									oForm.appendChild(aPara2);
-									$mkScreen.appendChild(oForm);
-
-									if (timerMS >= gRecord)
-										oRetour.focus();
-									else
-										oSave.focus();
-								};
-								document.getElementById("continuer").appendChild(oContinue);
-								document.getElementById("infos0").style.display = "";
-								oContinue.focus();
-							}
-							handleEndRace();
-						}
-						else {
-							var infos0 = document.getElementById("infos0");
-							infos0.style.left = (iScreenScale*15) +"px";
-							infos0.innerHTML = "";
-							var oTr = document.createElement("tr");
-							var oTd = document.createElement("td");
-							oTd.style.fontSize = (iScreenScale*8) +"px";
-							oTd.style.color = "#F80";
-							oTd.innerHTML = toLanguage("&nbsp; &nbsp; FINISH!", "TERMIN&Eacute; !");
-							oTr.appendChild(oTd);
-							var oTr2 = document.createElement("tr");
-							var oTd2 = document.createElement("td");
-							oTd2.style.fontSize = Math.round(iScreenScale*4.5+10) +"px";
-							oTd2.style.color = "#FF0";
-							oTd2.innerHTML = toLanguage("&nbsp; &nbsp; &nbsp; Please wait...", "Veuillez patienter...");
-							oTr2.appendChild(oTd2);
-							infos0.appendChild(oTr);
-							infos0.appendChild(oTr2);
-							infos0.style.display = "";
-							document.getElementById("infoPlace0").style.visibility = "hidden";
-							finishing = true;
-						}
-						resetEvents();
-						window.onbeforeunload = logGameTime;
-					}
+					handlePlayerFinish(getId, lapTimer, lMap);
 				}
 				else if (onlineSpectatorId && !finishing) {
 					if (sID < oPlayers.length)
@@ -22958,6 +23307,7 @@ function runOneFrame() {
 				}
 			}
 		}
+		handleKnockout();
 		if (course != "CM") {
 			var aRankScores = getRankScores();
 			for (var i=0;i<aKarts.length;i++)
@@ -26368,7 +26718,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 
 	var rotateHandler;
 	var jScreenScale = iScreenScale;
-	var oItemSelect, oPointSelect, oClassSelect, oDoubleItemCheckbox;
+	var oItemSelect, oPointSelect, oClassSelect, oDoubleItemCheckbox, oRaceModeSelect;
 	function tourner(kart) {
 		var size = Math.round(jScreenScale*5*(kart.naturalWidth/768));
 		var rotation = parseFloat(kart.style.left);
@@ -26493,6 +26843,17 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				}
 				else
 					oDoubleItemsEnabled = true;
+				if (oRaceModeSelect) {
+					localStorage.setItem("knockoutOpts", JSON.stringify(knockoutOptions));
+					if (oRaceModeSelect.value === "knockout") {
+						selectedKnockout = knockoutOptions;
+						localStorage.setItem("knockout", "1");
+					}
+					else {
+						selectedKnockout = null;
+						localStorage.removeItem("knockout");
+					}
+				}
 				if (oClassSelect) {
 					selectedCc = parseInt(oClassSelect.value);
 					selectedMirror = oClassSelect.value.endsWith("m");
@@ -26861,7 +27222,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 	}
 
 	var enableSpectatorMode = false;
-	var oTeamsDiv, oParticipantsDiv;
+	var oTeamsDiv, oParticipantsDiv, oNbPlayersSelect;
 	if (isOnline && !isCustomSel) {
 		if (additionalOptions && additionalOptions.enableSpectatorMode)
 			enableSpectatorMode = true;
@@ -27037,6 +27398,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			fInfos.nbPlayers = parseInt(this.value);
 		};
 		oParticipantsDiv.appendChild(oSelect);
+		oNbPlayersSelect = oSelect;
 		var oChoosePerso = document.createElement("a");
 		oChoosePerso.innerHTML = toLanguage("Choose characters...", "Choix des persos...");
 		oChoosePerso.href = "#null";
@@ -27105,6 +27467,21 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			moreOptions.style.color = "white";
 			moreOptions.innerHTML = toLanguage("More options...", "Plus d'options...");
 			moreOptions.style.marginLeft = (iScreenScale*1) +"px";
+			var oKnockoutBadge = document.createElement("span");
+			oKnockoutBadge.innerHTML = toLanguage("Knockout Tour", "Survie");
+			oKnockoutBadge.style.display = "none";
+			oKnockoutBadge.style.marginLeft = iScreenScale +"px";
+			oKnockoutBadge.style.padding = "0 "+ Math.round(iScreenScale*0.75) +"px";
+			oKnockoutBadge.style.borderRadius = Math.round(iScreenScale*0.5) +"px";
+			oKnockoutBadge.style.backgroundColor = "#F90";
+			oKnockoutBadge.style.color = "black";
+			oKnockoutBadge.style.fontSize = "0.85em";
+			oKnockoutBadge.style.fontWeight = "bold";
+			moreOptions.appendChild(oKnockoutBadge);
+			function updateMoreOptionsLabel() {
+				var isKnockout = oRaceModeSelect && (oRaceModeSelect.value === "knockout");
+				oKnockoutBadge.style.display = isKnockout ? "inline-block" : "none";
+			}
 			moreOptions.onclick = function(e) {
 				oMoreOptionsScreen.style.display = "block";
 				return false;
@@ -27155,9 +27532,9 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oLabel.setAttribute("for", "option-itemDistrib");
 
 			var oH1 = document.createElement("h1");
-			oH1.style.fontSize = (3*iScreenScale) +"px";
+			oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
 			oH1.innerHTML = toLanguage("Item distribution:", "Distribution des objets :");
-			oH1.style.marginTop = iScreenScale +"px";
+			oH1.style.marginTop = Math.round(0.75*iScreenScale) +"px";
 			oH1.style.marginBottom = "0px";
 			oLabel.appendChild(oH1);
 			tDiv.appendChild(oLabel);
@@ -27171,8 +27548,8 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oItemSelect.name = "option-itemDistrib";
 			oItemSelect.style.backgroundColor = "black";
 			oItemSelect.style.width = (iScreenScale*24) +"px";
-			oItemSelect.style.fontSize = Math.round(iScreenScale*2.5) +"px";
-			oItemSelect.style.marginTop = Math.round(iScreenScale*1.5) +"px";
+			oItemSelect.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+			oItemSelect.style.marginTop = iScreenScale +"px";
 			for (var i=0;i<modeItemDistributions.length;i++) {
 				var oItemOption = document.createElement("option");
 				oItemOption.value = i;
@@ -27213,7 +27590,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oItemCustomEdit.type = "button";
 			oItemCustomEdit.style.backgroundColor = "rgb(51, 160, 51)";
 			oItemCustomEdit.style.color = "white";
-			oItemCustomEdit.style.fontSize = Math.round(iScreenScale*2.5) +"px";
+			oItemCustomEdit.style.fontSize = Math.round(iScreenScale*2.2) +"px";
 			oItemCustomEdit.value = "\u270E";
 			oItemCustomEdit.onclick = function() {
 				selectItemScreen(oScr, function(newDistribution) {
@@ -27233,7 +27610,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oItemCustomDel.style.backgroundColor = "rgb(204, 51, 51)";
 			oItemCustomDel.style.color = "white";
 			oItemCustomDel.value = "\xD7";
-			oItemCustomDel.style.fontSize = Math.round(iScreenScale*2.5) +"px";
+			oItemCustomDel.style.fontSize = Math.round(iScreenScale*2.2) +"px";
 			oItemCustomDel.onclick = function() {
 				var itemSetName = modeItemDistributions[oItemSelect.value].name;
 				if (confirm(toLanguage('Delete item set "'+ itemSetName +'"?', 'Supprimer le set "'+ itemSetName +'" ?'))) {
@@ -27282,9 +27659,9 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oLabel.setAttribute("for", "option-ptDistrib");
 
 				var oH1 = document.createElement("h1");
-				oH1.style.fontSize = (3*iScreenScale) +"px";
+				oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
 				oH1.innerHTML = toLanguage("Point distribution:", "Distribution des points :");
-				oH1.style.marginTop = iScreenScale +"px";
+				oH1.style.marginTop = Math.round(0.75*iScreenScale) +"px";
 				oH1.style.marginBottom = "0px";
 				oLabel.appendChild(oH1);
 				tDiv.appendChild(oLabel);
@@ -27298,8 +27675,8 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oPointSelect.name = "option-ptDistrib";
 				oPointSelect.style.backgroundColor = "black";
 				oPointSelect.style.width = (iScreenScale*24) +"px";
-				oPointSelect.style.fontSize = Math.round(iScreenScale*2.5) +"px";
-				oPointSelect.style.marginTop = Math.round(iScreenScale*1.5) +"px";
+				oPointSelect.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+				oPointSelect.style.marginTop = iScreenScale +"px";
 				for (var i=0;i<modePtDistributions.length;i++) {
 					var oPtOption = document.createElement("option");
 					oPtOption.value = i;
@@ -27343,7 +27720,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oPtCustomEdit.type = "button";
 				oPtCustomEdit.style.backgroundColor = "rgb(51, 160, 51)";
 				oPtCustomEdit.style.color = "white";
-				oPtCustomEdit.style.fontSize = Math.round(iScreenScale*2.5) +"px";
+				oPtCustomEdit.style.fontSize = Math.round(iScreenScale*2.2) +"px";
 				oPtCustomEdit.value = "\u270E";
 				oPtCustomEdit.onclick = function() {
 					selectPtScreen(oScr, function(newDistribution) {
@@ -27363,7 +27740,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oPtCustomDel.style.backgroundColor = "rgb(204, 51, 51)";
 				oPtCustomDel.style.color = "white";
 				oPtCustomDel.value = "\xD7";
-				oPtCustomDel.style.fontSize = Math.round(iScreenScale*2.5) +"px";
+				oPtCustomDel.style.fontSize = Math.round(iScreenScale*2.2) +"px";
 				oPtCustomDel.onclick = function() {
 					var ptSetName = modePtDistributions[oPointSelect.value].name;
 					if (confirm(toLanguage('Delete point set "'+ ptSetName +'"?', 'Supprimer le set "'+ ptSetName +'" ?'))) {
@@ -27391,13 +27768,235 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oTable.appendChild(oTr);
 			}
 
+			if ((course == "VS") && !isOnline && knockoutAvailable) {
+				var oTr = document.createElement("tr");
+				var oTd = document.createElement("td");
+				oTd.setAttribute("colspan", 2);
+
+				var cDiv = document.createElement("div");
+				cDiv.style.display = "flex";
+				cDiv.style.flexDirection = "row";
+				cDiv.style.alignItems = "center";
+				var tDiv = document.createElement("div");
+				tDiv.style.paddingLeft = (iScreenScale*3) +"px";
+				tDiv.style.paddingRight = Math.round(iScreenScale*1.5) +"px";
+				var oLabel = document.createElement("label");
+				oLabel.style.cursor = "pointer";
+				oLabel.setAttribute("for", "option-raceMode");
+
+				var oH1 = document.createElement("h1");
+				oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
+				oH1.innerHTML = toLanguage("Race mode:", "Mode de course :");
+				oH1.style.marginTop = Math.round(0.75*iScreenScale) +"px";
+				oH1.style.marginBottom = "0px";
+				oLabel.appendChild(oH1);
+				tDiv.appendChild(oLabel);
+				tDiv.style.display = "flex";
+				tDiv.style.alignItems = "center";
+				var knockoutHelp = toLanguage(
+					"Knockout Tour: mode based on Mario Kart World - at the end of each lap, the racers at the back are eliminated. Stay ahead to reach the final lap and fight for first place!",
+					"Survie : mode inspiré de Mario Kart World - à la fin de chaque tour, les derniers joueurs sont éliminés. Restez devant pour atteindre le dernier tour et viser la 1re place !"
+				);
+				var oRaceModeHelp = document.createElement("a");
+				oRaceModeHelp.href = "#null";
+				oRaceModeHelp.innerHTML = "?";
+				oRaceModeHelp.title = knockoutHelp;
+				oRaceModeHelp.style.display = "inline-block";
+				oRaceModeHelp.style.width = oRaceModeHelp.style.height = oRaceModeHelp.style.lineHeight = Math.round(iScreenScale*2.4) +"px";
+				oRaceModeHelp.style.marginLeft = iScreenScale +"px";
+				oRaceModeHelp.style.marginTop = Math.round(0.75*iScreenScale) +"px";
+				oRaceModeHelp.style.borderRadius = "50%";
+				oRaceModeHelp.style.border = "solid 1px white";
+				oRaceModeHelp.style.color = "white";
+				oRaceModeHelp.style.textAlign = "center";
+				oRaceModeHelp.style.textDecoration = "none";
+				oRaceModeHelp.style.fontSize = Math.round(iScreenScale*1.8) +"px";
+				oRaceModeHelp.style.fontWeight = "bold";
+				oRaceModeHelp.onclick = function() {
+					alert(knockoutHelp);
+					return false;
+				};
+				tDiv.appendChild(oRaceModeHelp);
+				cDiv.appendChild(tDiv);
+
+				var tDiv = document.createElement("div");
+				tDiv.style.display = "flex";
+				tDiv.style.alignItems = "center";
+				oRaceModeSelect = document.createElement("select");
+				oRaceModeSelect.id = "option-raceMode";
+				oRaceModeSelect.name = "option-raceMode";
+				oRaceModeSelect.style.backgroundColor = "black";
+				oRaceModeSelect.style.width = (iScreenScale*14) +"px";
+				oRaceModeSelect.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+				oRaceModeSelect.style.marginTop = iScreenScale +"px";
+				var raceModes = [
+					["normal", toLanguage("Normal", "Normal")],
+					["knockout", toLanguage("Knockout Tour", "Survie"), knockoutHelp]
+				];
+				for (var i=0;i<raceModes.length;i++) {
+					var oRaceModeOption = document.createElement("option");
+					oRaceModeOption.value = raceModes[i][0];
+					oRaceModeOption.innerHTML = raceModes[i][1];
+					if (raceModes[i][2])
+						oRaceModeOption.title = raceModes[i][2];
+					oRaceModeSelect.appendChild(oRaceModeOption);
+				}
+				oRaceModeSelect.value = selectedKnockout ? "knockout" : "normal";
+				tDiv.appendChild(oRaceModeSelect);
+
+				var oKnockoutOptionsLink = document.createElement("a");
+				oKnockoutOptionsLink.href = "#null";
+				oKnockoutOptionsLink.style.color = "white";
+				oKnockoutOptionsLink.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+				oKnockoutOptionsLink.style.marginLeft = Math.round(iScreenScale*1.5) +"px";
+				oKnockoutOptionsLink.style.marginTop = iScreenScale +"px";
+				oKnockoutOptionsLink.innerHTML = toLanguage("Options...", "Options...");
+				oKnockoutOptionsLink.onclick = function() {
+					if (oKnockoutPlayersSelect)
+						setKnockoutPlayersValue(fInfos.nbPlayers);
+					oKnockoutOptionsScreen.style.display = "block";
+					return false;
+				};
+				tDiv.appendChild(oKnockoutOptionsLink);
+
+				oRaceModeSelect.onchange = function() {
+					oKnockoutOptionsLink.style.visibility = (this.value === "knockout") ? "visible" : "hidden";
+					updateMoreOptionsLabel();
+				};
+				oRaceModeSelect.onchange();
+
+				cDiv.appendChild(tDiv);
+				oTd.appendChild(cDiv);
+				oTr.appendChild(oTd);
+				oTable.appendChild(oTr);
+
+				var oKnockoutOptionsScreen = document.createElement("div");
+				oKnockoutOptionsScreen.style.position = "absolute";
+				oKnockoutOptionsScreen.style.width = "100%";
+				oKnockoutOptionsScreen.style.height = "100%";
+				oKnockoutOptionsScreen.style.left = "0px";
+				oKnockoutOptionsScreen.style.top = "0px";
+				oKnockoutOptionsScreen.style.backgroundColor = "#000";
+				oKnockoutOptionsScreen.style.display = "none";
+				oKnockoutOptionsScreen.style.zIndex = 4;
+				oKnockoutOptionsScreen.appendChild(toTitle(toLanguage("Knockout Tour", "Survie"), 2));
+
+				var oKnockoutTable = document.createElement("table");
+				oKnockoutTable.style.position = "absolute";
+				oKnockoutTable.style.left = "0px";
+				oKnockoutTable.style.right = "0px";
+				oKnockoutTable.style.top = (12*iScreenScale) +"px";
+				oKnockoutTable.style.marginLeft = "auto";
+				oKnockoutTable.style.marginRight = "auto";
+				oKnockoutTable.style.borderSpacing = Math.round(iScreenScale*1.5) +"px "+ iScreenScale +"px";
+				function addKnockoutOptionRow(id, label, options, value, onchange) {
+					var oTr = document.createElement("tr");
+					var oTd = document.createElement("td");
+					var oLabel = document.createElement("label");
+					oLabel.style.cursor = "pointer";
+					oLabel.setAttribute("for", id);
+					var oH1 = document.createElement("h1");
+					oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
+					oH1.style.margin = "0px";
+					oH1.innerHTML = label;
+					oLabel.appendChild(oH1);
+					oTd.appendChild(oLabel);
+					oTr.appendChild(oTd);
+					var oTd = document.createElement("td");
+					var oSelect = document.createElement("select");
+					oSelect.id = id;
+					oSelect.style.backgroundColor = "black";
+					oSelect.style.width = (iScreenScale*22) +"px";
+					oSelect.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+					for (var i=0;i<options.length;i++) {
+						var oOption = document.createElement("option");
+						oOption.value = options[i][0];
+						oOption.innerHTML = options[i][1];
+						oSelect.appendChild(oOption);
+					}
+					oSelect.value = value;
+					if (oSelect.selectedIndex == -1)
+						oSelect.selectedIndex = 0;
+					oSelect.onchange = onchange;
+					oTd.appendChild(oSelect);
+					oTr.appendChild(oTd);
+					oKnockoutTable.appendChild(oTr);
+					return oSelect;
+				}
+				function addKnockoutSettingRow(id, label, options, key) {
+					addKnockoutOptionRow(id, label, options, knockoutOptions[key], function() {
+						knockoutOptions[key] = +this.value;
+					});
+				}
+				var oKnockoutPlayersSelect;
+				function setKnockoutPlayersValue(nbPlayers) {
+					var oOptions = oKnockoutPlayersSelect.getElementsByTagName("option");
+					for (var i=0;i<oOptions.length;i++) {
+						if (+oOptions[i].value == nbPlayers)
+							break;
+						if (+oOptions[i].value > nbPlayers) {
+							var oOption = document.createElement("option");
+							oOption.value = nbPlayers;
+							oOption.innerHTML = nbPlayers;
+							oKnockoutPlayersSelect.insertBefore(oOption, oOptions[i]);
+							break;
+						}
+					}
+					if (i == oOptions.length) {
+						var oOption = document.createElement("option");
+						oOption.value = nbPlayers;
+						oOption.innerHTML = nbPlayers;
+						oKnockoutPlayersSelect.appendChild(oOption);
+					}
+					oKnockoutPlayersSelect.value = nbPlayers;
+				}
+				if (oNbPlayersSelect && (oParticipantsDiv.style.display != "none")) {
+					var playerOptions = [];
+					var playerCounts = [4,6,8,12,16,20,24];
+					for (var i=0;i<playerCounts.length;i++)
+						playerOptions.push([playerCounts[i], playerCounts[i]]);
+					oKnockoutPlayersSelect = addKnockoutOptionRow("option-knockoutPlayers", toLanguage("Number of participants:", "Nombre de participants :"), playerOptions, null, function() {
+						var nbPlayers = +this.value;
+						setCustomValue(oNbPlayersSelect, nbPlayers);
+						fInfos.nbPlayers = nbPlayers;
+					});
+					setKnockoutPlayersValue(fInfos.nbPlayers);
+				}
+				var lapOptions = [[0, toLanguage("Auto (track default)", "Auto (selon le circuit)")]];
+				for (var i=2;i<=9;i++)
+					lapOptions.push([i, i+" "+toLanguage("laps", "tours")]);
+				addKnockoutSettingRow("option-knockoutLaps", toLanguage("Number of laps:", "Nombre de tours :"), lapOptions, "laps");
+				var intervalOptions = [[1, toLanguage("Every lap", "À chaque tour")]];
+				for (var i=2;i<=4;i++)
+					intervalOptions.push([i, toLanguage("Every "+ i +" laps", "Tous les "+ i +" tours")]);
+				addKnockoutSettingRow("option-knockoutInterval", toLanguage("Elimination rate:", "Période d'élimination :"), intervalOptions, "interval");
+				var elimOptions = [[0, toLanguage("Auto", "Auto")]];
+				for (var i=1;i<=6;i++)
+					elimOptions.push([i, i]);
+				addKnockoutSettingRow("option-knockoutElims", toLanguage("N° eliminated players:", "Nb joueurs éliminés :"), elimOptions, "elims");
+				oKnockoutOptionsScreen.appendChild(oKnockoutTable);
+
+				var oKnockoutBack = document.createElement("input");
+				oKnockoutBack.type = "button";
+				oKnockoutBack.value = toLanguage("Back", "Retour");
+				oKnockoutBack.style.fontSize = (2*iScreenScale)+"px";
+				oKnockoutBack.style.position = "absolute";
+				oKnockoutBack.style.left = (4*iScreenScale)+"px";
+				oKnockoutBack.style.top = (32*iScreenScale)+"px";
+				oKnockoutBack.onclick = function() {
+					oKnockoutOptionsScreen.style.display = "none";
+				};
+				oKnockoutOptionsScreen.appendChild(oKnockoutBack);
+				oMoreOptionsScreen.appendChild(oKnockoutOptionsScreen);
+			}
+
 			var oTr = document.createElement("tr");
 			var oTd = document.createElement("td");
 			oTd.style.textAlign = "center";
-			oTd.style.width = (iScreenScale*8) +"px";
+			oTd.style.width = (iScreenScale*6) +"px";
 			oTd.style.paddingLeft = (iScreenScale*2) +"px";
 			var oDoubleItemCheckbox = document.createElement("input");
-			oDoubleItemCheckbox.style.transform = oDoubleItemCheckbox.style.WebkitTransform = oDoubleItemCheckbox.style.MozTransform = "scale("+ Math.round(iScreenScale/3) +")";
+			oDoubleItemCheckbox.style.transform = oDoubleItemCheckbox.style.WebkitTransform = oDoubleItemCheckbox.style.MozTransform = "scale("+ Math.round(iScreenScale/4) +")";
 			oDoubleItemCheckbox.id = "option-doubleItems";
 			oDoubleItemCheckbox.name = "option-doubleItems";
 			oDoubleItemCheckbox.type = "checkbox";
@@ -27410,12 +28009,12 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oLabel.style.cursor = "pointer";
 			oLabel.setAttribute("for", "option-doubleItems");
 			var oH1 = document.createElement("h1");
-			oH1.style.fontSize = (3*iScreenScale) +"px";
+			oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
 			oH1.style.margin = Math.round(0.5*iScreenScale) +"px auto";
 			oH1.innerHTML = toLanguage("Disable double items", "Désactiver les double objets");
 			oLabel.appendChild(oH1);
 			oTd.appendChild(oLabel);
-			oTd.style.padding = Math.round(iScreenScale*1.5) +"px 0";
+			oTd.style.padding = Math.round(iScreenScale*0.75) +"px 0";
 			oTr.appendChild(oTd);
 			oTable.appendChild(oTr);
 
