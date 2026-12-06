@@ -473,6 +473,18 @@ function lounge_rank_for_mmr($mmr) {
 	return null;
 }
 
+// The ladder marks a player who changed rank in a mogi with an arrow on the new rank. A first
+// mogi of the season starts from a placement, not from a rank the player held.
+function lounge_rank_move($row) {
+	if (is_null($row['mmr_before']) || is_null($row['mmr_after']) || $row['first_rated'])
+		return 0;
+	$before = lounge_rank_for_mmr(floatval($row['mmr_before']));
+	$after = lounge_rank_for_mmr(floatval($row['mmr_after']));
+	if (!$before || !$after || ($before['code'] === $after['code']))
+		return 0;
+	return (floatval($row['mmr_after']) > floatval($row['mmr_before'])) ? 1 : -1;
+}
+
 function lounge_get_player_state($playerId) {
 	$row = mysql_fetch_array(mysql_query(
 		'SELECT mmr, peak_mmr, games, wins, total_score, strikes, placed,
@@ -2193,7 +2205,8 @@ function lounge_match_payload($matchId) {
 			'gp_scores' => is_null($row['gp_scores']) ? null : array_map('intval', explode('|', $row['gp_scores'])),
 			'place_before' => is_null($row['place_before']) ? null : intval($row['place_before']),
 			'place_after' => is_null($row['place_after']) ? null : intval($row['place_after']),
-			'rank' => is_null($row['mmr_after']) ? null : lounge_rank_for_mmr(floatval($row['mmr_after']))
+			'rank' => is_null($row['mmr_after']) ? null : lounge_rank_for_mmr(floatval($row['mmr_after'])),
+			'rank_move' => lounge_rank_move($row)
 		);
 		if (is_null($team))
 			continue;
