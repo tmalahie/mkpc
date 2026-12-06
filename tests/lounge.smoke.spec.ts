@@ -1039,7 +1039,7 @@ test('a mogi with its races recorded shows what each run of four was worth', asy
 	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
 
 	expect(await page.locator('.lounge-results-table th').allTextContents())
-		.toEqual(['Place', 'Player', '1\u20134', '5\u20138', '9\u201312', 'Score', 'Races']);
+		.toEqual(['Place', 'Player', 'GP1', 'GP2', 'GP3', 'Score', 'Races']);
 	const bands = page.locator('.lounge-results-row').first().locator('.lounge-results-band');
 	await expect(bands).toHaveCount(3);
 	// four races at two points each, three times over, and the score they add up to
