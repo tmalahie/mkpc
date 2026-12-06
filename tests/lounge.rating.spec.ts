@@ -100,7 +100,8 @@ test('a finished FFA match rates every player', async ({ page }) => {
 	expect(Math.round(season[0].mmr)).toBe(641);
 	expect(Math.round(season[0].peak_mmr)).toBe(641);
 	expect(season.map(r => r.games)).toEqual([1, 1, 1, 1]);
-	expect(season.reduce((a, r) => a + r.wins, 0)).toBe(1);
+	// a win is a mogi the player's rating went up in, as on Lorenzi: second place counts too
+	expect(season.map(r => r.wins)).toEqual([1, 1, 0, 0]);
 
 	const [queueRow]: any = await sql(`SELECT status FROM mklounge_queues WHERE privgame_key = ?`, [PRIVGAME_KEY]);
 	expect(queueRow.status).toBe('finished');
@@ -532,6 +533,10 @@ test('editing a table recalculates every mogi played since', async ({ page }) =>
 		[first, rival]);
 	expect(fixed).toEqual({ final_score: 90, final_position: 1, gp_scores: '40|50' });
 	expect((await row(first, rival)).delta).toBeGreaterThan(0);
+	const wins = async (player: number) =>
+		Number((await sql(`SELECT wins FROM mklounge_players WHERE player = ? AND season = 1`, [player]) as any)[0].wins);
+	expect(await wins(rival)).toBe(2);
+	expect(await wins(newcomer)).toBe(0);
 
 	// a table played elsewhere - a Discord tournament - is added and rated like any other
 	const games = async (player: number) =>
