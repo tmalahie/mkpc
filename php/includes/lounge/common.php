@@ -1317,7 +1317,9 @@ function lounge_cpu_level($tierCode) {
 // flat penalty, applied by lounge_apply_mmr_locked().
 //
 // A member has one kart for the whole site, so one who is racing in another room is left out:
-// substituting them would pull that kart out of the game they are actually playing.
+// substituting them would pull that kart out of the game they are actually playing. A room
+// whose mogi has ended is not one: nothing takes its players out of it, so a member who
+// requeued from the results screen is still seated there until the cleanup cron closes it.
 function lounge_absent_members($privgameKey, $course) {
 	$members = array();
 	$res = mysql_query(
@@ -1325,15 +1327,22 @@ function lounge_absent_members($privgameKey, $course) {
 		FROM `mklounge_match_players` mp
 		INNER JOIN `mklounge_matches` m ON m.id=mp.`match` AND m.ended_at IS NULL
 			AND m.privgame_key="'. intval($privgameKey) .'"
-		INNER JOIN `mkjoueurs` j ON j.id=mp.player AND j.course=0
+		INNER JOIN `mkjoueurs` j ON j.id=mp.player
 		LEFT JOIN `mkplayers` gp ON gp.id=mp.player AND gp.course NOT IN (0,"'. intval($course) .'")
 		LEFT JOIN `mkgamerank` r ON r.game="'. intval($privgameKey) .'" AND r.player=mp.player
-		WHERE gp.id IS NULL
+		WHERE NOT '. lounge_sql_room_in_play('j.course') .'
+		AND NOT '. lounge_sql_room_in_play('gp.course') .'
 		ORDER BY mp.player'
 	);
 	while ($row = mysql_fetch_array($res))
 		$members[] = array('id' => intval($row['player']), 'pts' => intval($row['pts']));
 	return $members;
+}
+
+function lounge_sql_room_in_play($courseColumn) {
+	return 'EXISTS (SELECT 1 FROM `mariokart` room
+		LEFT JOIN `mklounge_matches` ended ON ended.privgame_key=room.link AND ended.ended_at IS NOT NULL
+		WHERE room.id='. $courseColumn .' AND ended.id IS NULL)';
 }
 
 // Who actually drove their own kart this race. reload.php can reach the end-of-race branch

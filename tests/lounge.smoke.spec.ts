@@ -1797,6 +1797,71 @@ test('a lineup whose absent member has a substitute is at full strength', async 
 	await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
 });
 
+// Nothing takes a member out of their room when a mogi ends: one who requeues from the results
+// screen still has their kart in the old room until the cleanup cron closes it, up to twenty
+// minutes later. Their next mogi must not read that as racing elsewhere, or a numbered CPU
+// takes their place and the points it scores belong to nobody.
+test('a member still parked in their previous mogi\'s room gets a substitute', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	const key = LOUNGE_KEY_MIN + 72;
+	const previousKey = LOUNGE_KEY_MIN + 73;
+	const [{ id: playerId }]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
+	const [absent] = await createLoungeBots(1, 'parked');
+	const [{ nom: absentName }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [absent]);
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+
+	const previousQueue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'finished', ?, NOW() - INTERVAL 40 MINUTE)`, [tier.id, previousKey]);
+	await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, started_at, ended_at)
+	           VALUES (?, 1, ?, ?, 'FFA', NOW() - INTERVAL 40 MINUTE, NOW() - INTERVAL 5 MINUTE)`,
+		[previousQueue.insertId, tier.id, previousKey]);
+	const previousRoom: any = await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000) - 300, previousKey]);
+	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 0 WHERE id = ?`, [previousRoom.insertId, absent]);
+	await sql(`INSERT INTO mkplayers (id, course, controller, place, connecte, finaltime, finalts) VALUES (?, ?, 0, 1, 0, 0, 0)
+	           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = 0, connecte = 0`, [absent, previousRoom.insertId]);
+
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [key]);
+	await sql(`INSERT INTO mkgameoptions (id, rules, public) VALUES (?, ?, 0)
+	           ON DUPLICATE KEY UPDATE rules = VALUES(rules)`,
+		[key, JSON.stringify({ friendly: 1, localScore: 1, minPlayers: 1, maxPlayers: 2, cpu: 1, cpuCount: 2, cpuLevel: -1, lounge: 1 })]);
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, key]);
+	await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode)
+	           VALUES (?, 1, ?, ?, 'FFA')`, [queue.insertId, tier.id, key]);
+	const [match]: any = await sql(`SELECT id FROM mklounge_matches WHERE privgame_key = ?`, [key]);
+	for (const player of [playerId, absent])
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [match.id, player]);
+
+	const room: any = await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000) + 3600, key]);
+	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 7, choice_rand = 0 WHERE id = ?`,
+		[room.insertId, playerId]);
+
+	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	const body = await res.text();
+	const karts: any[] = JSON.parse(body.slice(1, body.indexOf(']]') + 2));
+
+	expect(karts.length).toBe(2);
+	const sub = karts.find(k => k[5] === absentName);
+	expect(sub).toBeTruthy();
+	expect(sub[7]).toBe(playerId);
+	expect(body).not.toContain('CPU 1');
+	const [kart]: any = await sql(`SELECT course, controller FROM mkplayers WHERE id = ?`, [absent]);
+	expect(kart).toEqual({ course: room.insertId, controller: playerId });
+
+	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?, ?)`, [playerId, absent]);
+	await sql(`DELETE FROM mkplayers WHERE course IN (?, ?)`, [room.insertId, previousRoom.insertId]);
+	await sql(`DELETE FROM mariokart WHERE link IN (?, ?)`, [key, previousKey]);
+	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+	await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
+});
+
 // Adjusting a rating, lifting a ban or freeing a wedged queue all needed direct SQL before
 // this page existed.
 test('the lounge moderation page acts on a member and logs it', async ({ page, browser }) => {
