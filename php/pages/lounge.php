@@ -32,7 +32,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 </script>
 <script type="text/javascript" src="scripts/xhr.js"></script>
 <script type="text/javascript" src="scripts/notify.js?reload=1"></script>
-<script type="text/javascript" src="scripts/lounge.js?reload=14" defer></script>
+<script type="text/javascript" src="scripts/lounge.js?reload=15" defer></script>
 </head>
 <body>
 <?php if (!$id) { ?>
