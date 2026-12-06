@@ -165,7 +165,7 @@
 	function rankChip(rank, move) {
 		var chip = document.createElement('span');
 		chip.className = 'lounge-rank';
-		chip.textContent = ((move > 0) ? '\u25B2' : (move < 0) ? '\u25BC' : '') + rankLabel(rank);
+		chip.textContent = ((move > 0) ? '\u25B2\xA0' : (move < 0) ? '\u25BC\xA0' : '') + rankLabel(rank);
 		if (!rank || !rank.color) return chip;
 		chip.style.backgroundColor = rank.color;
 		var hex = rank.color.replace('#', '');
