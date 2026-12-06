@@ -978,6 +978,41 @@ test('the full standings carry every column but the two the staff struck out', a
 	await expect(cells.nth(13)).toHaveText('0');
 });
 
+// Lorenzi marks a player who changed rank in the mogi with an arrow on the new rank, up or
+// down; one whose first mogi it was started from a placement and gets none.
+test('a rank gained or lost in the mogi carries an arrow', async ({ page }) => {
+	await cleanupLoungeQueues();
+	const staged = await stageFinishedMatch(LOUNGE_KEY_MIN + 92, 'rankmove', 'FFA', [
+		{ score: 40, before: 1150, after: 1210, placeBefore: 5, placeAfter: 4 },
+		{ score: 30, before: 1210, after: 1190, placeBefore: 4, placeAfter: 5 },
+		{ score: 20, before: 1100, after: 1120, placeBefore: 6, placeAfter: 6 },
+		{ score: 10, before: 1250, after: 1100, placeBefore: 3, placeAfter: 7 },
+	]);
+	// every one of them but the last had a mogi before this one
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+	const earlier: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, ended_at)
+		 VALUES (0, 1, ?, ?, 'FFA', NOW() - INTERVAL 1 HOUR)`, [tier.id, LOUNGE_KEY_MIN + 93]);
+	for (const id of staged.ids.slice(0, 3))
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player, final_score, final_position, mmr_before, mmr_after, mmr_delta, races_played)
+		           VALUES (?, ?, 0, 1, 1000, 1000, 0, 12)`, [earlier.insertId, id]);
+
+	try {
+		await login(page);
+		await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
+		const rankOf = (i: number) => page.locator('.lounge-ratings-row').nth(i).locator('.lounge-ratings-rank .lounge-rank');
+		await expect(page.locator('.lounge-ratings-row')).toHaveCount(4);
+		await expect(rankOf(0)).toHaveText('\u25B2Gold 1');
+		await expect(rankOf(1)).toHaveText('\u25BCSilver 2');
+		await expect(rankOf(2)).toHaveText('Silver 2');
+		await expect(rankOf(3)).toHaveText('Silver 2');
+	}
+	finally {
+		await sql(`DELETE FROM mklounge_match_players WHERE \`match\` = ?`, [earlier.insertId]);
+		await sql(`DELETE FROM mklounge_matches WHERE id = ?`, [earlier.insertId]);
+	}
+});
+
 test('a mogi has a page of its own, saying what each rating moved from and to', async ({ page }) => {
 	await cleanupLoungeQueues();
 	const staged = await stageFinishedMatch(LOUNGE_KEY_MIN + 63, 'lbmatch', 'FFA', [

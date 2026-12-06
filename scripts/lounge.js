@@ -162,10 +162,10 @@
 	// The ladder's own rank colours run from near-black (Master) to near-white (Silver), so
 	// none of them can be ink on the page: the colour is the chip, and the label on it is
 	// black or white depending on how dark the chip is.
-	function rankChip(rank) {
+	function rankChip(rank, move) {
 		var chip = document.createElement('span');
 		chip.className = 'lounge-rank';
-		chip.textContent = rankLabel(rank);
+		chip.textContent = ((move > 0) ? '\u25B2' : (move < 0) ? '\u25BC' : '') + rankLabel(rank);
 		if (!rank || !rank.color) return chip;
 		chip.style.backgroundColor = rank.color;
 		var hex = rank.color.replace('#', '');
@@ -1322,7 +1322,7 @@
 					delta,
 					lbCell('td', 'lounge-ratings-arrow', arrowEl(p.mmr_delta)),
 					lbCell('td', 'lounge-ratings-after', p.mmr_after),
-					lbCell('td', 'lounge-ratings-rank', p.rank ? rankChip(p.rank) : null)
+					lbCell('td', 'lounge-ratings-rank', p.rank ? rankChip(p.rank, p.rank_move) : null)
 				]
 			));
 		}
