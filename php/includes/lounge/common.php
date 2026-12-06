@@ -198,6 +198,14 @@ function lounge_settings_schema() {
 			'help_en' => 'Changing this only affects new matches.',
 			'help_fr' => 'Ne change que les parties à venir.'
 		),
+		'locked_circuit' => array(
+			'default' => 0, 'min' => 0, 'max' => 999999999,
+			'group' => 'match', 'unit_en' => 'circuit id, 0 = none', 'unit_fr' => 'id du circuit, 0 = aucun',
+			'label_en' => 'Circuit that cannot be picked',
+			'label_fr' => 'Circuit qui ne peut pas être choisi',
+			'help_en' => 'Shown greyed out on the course selection, like a course already played. Applies to players entering a room after the change.',
+			'help_fr' => 'Affiché grisé au choix du circuit, comme un circuit déjà joué. S\'applique aux joueurs qui entrent dans une salle après le changement.'
+		),
 		'room_fill_seconds' => array(
 			'default' => LOUNGE_ROOM_FILL_SECONDS, 'min' => 10, 'max' => 600,
 			'group' => 'match', 'unit_en' => 'seconds', 'unit_fr' => 'secondes',
