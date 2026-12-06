@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { sql, holdLock } from './helpers/db';
-import { LOUNGE_KEY_MIN, createLoungeBots, loungeBotName, loungeBotPattern, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
+import { LOUNGE_KEY_MIN, createLoungeBots, sweepLoungeFixturesOnRetry, loungeBotName, loungeBotPattern, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 
 // lounge_tick() only runs for a logged-in caller, so the tick that finishes the match has
 // to come from a real session.
@@ -34,6 +34,7 @@ async function tick(page) {
 // caller's, so a tick fired by one of these tests finishes the others' matches too. Split
 // across files they run in parallel workers and finish each other's half-staged matches.
 test.describe.configure({ mode: 'serial' });
+sweepLoungeFixturesOnRetry();
 
 const PRIVGAME_KEY = LOUNGE_KEY_MIN;
 const BOTS = loungeBotPattern('mmr');

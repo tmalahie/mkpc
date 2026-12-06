@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
-import { cleanupLoungeQueues, createLoungeBots, loungeBotName, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
+import { cleanupLoungeQueues, createLoungeBots, sweepLoungeFixturesOnRetry, loungeBotName, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 
 // Real mogis, raced by one browser per member on the official tracks. Nobody drives:
 // mkDev.finishLap() (scripts/mk-dev.js) ends each player's laps, and each vote is cast with
 // the Random button. The game runs ten times faster (mkDevTimeScale), so the countdown, the
 // results screens and the track vote take a few seconds instead of a minute.
 test.describe.configure({ mode: 'serial' });
+sweepLoungeFixturesOnRetry();
 
 test.afterEach(async () => {
 	await sql(`DELETE FROM mklounge_settings`);
