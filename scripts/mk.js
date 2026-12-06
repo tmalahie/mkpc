@@ -30003,6 +30003,7 @@ function handleMatchmakingSuccess(reponse) {
 	// page once the mogi is over.
 	if (reponse.tracks)
 		aTracksHist = reponse.tracks.slice();
+	aLockedCircuits = reponse.lockedCircuits || [];
 	if (reponse.raceCount >= 0)
 		iRaceCount = reponse.raceCount;
 	selectMapScreen({ racecountdown: reponse.time-5 });
@@ -30077,6 +30078,15 @@ function chooseRandMap() {
 function noRepeatTracks() {
 	return isOnline && (typeof shareLink !== "undefined") && shareLink.options && !!shareLink.options.lounge;
 }
+var aLockedCircuits = [];
+function isTrackLocked(ref) {
+	if (!aLockedCircuits.length) return false;
+	var oMap = oMaps[aAvailableMaps[ref-1]];
+	return !!oMap && (aLockedCircuits.indexOf(+getMapId(oMap)) >= 0);
+}
+function isTrackUnavailable(ref) {
+	return noRepeatTracks() && ((aTracksHist.indexOf(ref) >= 0) || isTrackLocked(ref));
+}
 function chooseWithin(min,range) {
 	var max = min+range;
 	var availableTracks = {};
@@ -30084,6 +30094,12 @@ function chooseWithin(min,range) {
 		availableTracks[i] = 1;
 	for (var i=0;i<aTracksHist.length;i++)
 		delete availableTracks[aTracksHist[i]];
+	if (noRepeatTracks()) {
+		for (var i=min+1;i<=max;i++) {
+			if (isTrackLocked(i))
+				delete availableTracks[i];
+		}
+	}
 	availableTracks = Object.keys(availableTracks);
 	if (!availableTracks.length && aTracksHist.length && !noRepeatTracks()) {
 		aTracksHist = aTracksHist.slice(aTracksHist.length-Math.floor(range/2));
@@ -30739,11 +30755,13 @@ function selectRaceScreen(cup) {
 			}
 			mDiv.map = aAvailableMaps[i];
 			mDiv.ref = i+1;
-			var alreadyPlayed = noRepeatTracks() && (aTracksHist.indexOf(mDiv.ref) >= 0);
-			if (alreadyPlayed) {
+			if (isTrackUnavailable(mDiv.ref)) {
 				mDiv.style.cursor = "default";
 				mDiv.style.opacity = 0.35;
-				mDiv.title = toLanguage("Already played in this mogi", "Déjà jouée dans ce mogi");
+				if (isTrackLocked(mDiv.ref))
+					mDiv.title = toLanguage("Not available in ranked for now", "Pas disponible en classé pour le moment");
+				else
+					mDiv.title = toLanguage("Already played in this mogi", "Déjà jouée dans ce mogi");
 			}
 
 			var oPImg = new Image();
@@ -30786,7 +30804,7 @@ function selectRaceScreen(cup) {
 			}
 
 			mDiv.onclick = function() {
-				if (noRepeatTracks() && (aTracksHist.indexOf(this.ref) >= 0))
+				if (isTrackUnavailable(this.ref))
 					return;
 				forceClic4 = false;
 				hadInputDuringRace = true;
