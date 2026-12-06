@@ -103,9 +103,9 @@ if ($id) {
 			echo ',"raceCount":'. intval($courseState['raceCount']);
 			if (!empty($linkOptions->rules->lounge)) {
 				require_once(__DIR__ .'/../includes/lounge/common.php');
-				$lockedCircuit = lounge_setting('locked_circuit');
-				if ($lockedCircuit)
-					echo ',"lockedCircuits":['. intval($lockedCircuit) .']';
+				$lockedTracks = lounge_locked_tracks($nid);
+				if ($lockedTracks)
+					echo ',"lockedTracks":'. json_encode($lockedTracks);
 				global $id;
 				$room = mysql_fetch_array(mysql_query('SELECT course FROM `mkjoueurs` WHERE id="'. intval($id) .'"'));
 				lounge_log('room_joined', array('player' => $id, 'key' => $nlink), array(
