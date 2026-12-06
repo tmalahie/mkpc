@@ -1112,3 +1112,48 @@ test('a public race records the points it moved, against no game in particular',
 	await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id = ?`, [players[0]]);
 });
+
+// Staff keep Lorenzi's ladder alongside this one, and it drops the fraction of every rating:
+// shown the other way, a rating ending in .5 or more is a point higher here than there.
+test('ratings are shown with their fraction dropped, as Lorenzi shows them', async ({ page }) => {
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+	const key = LOUNGE_KEY_MIN + 72;
+	const [winner, loser] = await createLoungeBots(2, 'lorenziview');
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'finished', ?, NOW())`, [tier.id, key]);
+	const match: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, ended_at)
+		 VALUES (?, 1, ?, ?, 'FFA', NOW())`, [queue.insertId, tier.id, key]);
+	await sql(
+		`INSERT INTO mklounge_match_players (\`match\`, player, final_score, final_position, races_played, mmr_before, mmr_after, mmr_delta, mmr_penalty)
+		 VALUES (?, ?, 90, 1, 12, 812, 820.81, 8.81, 0), (?, ?, 30, 2, 4, 700, 651.73, -48.27, -25)`,
+		[match.insertId, winner, match.insertId, loser]);
+	await sql(`INSERT INTO mklounge_players (player, season, mmr, peak_mmr, games) VALUES (?, 1, 820.81, 820.81, 1), (?, 1, 651.73, 700, 1)
+		ON DUPLICATE KEY UPDATE mmr = VALUES(mmr), peak_mmr = VALUES(peak_mmr), games = VALUES(games)`, [winner, loser]);
+	try {
+		await login(page);
+		const payload = await (await page.request.post('http://127.0.0.1:8080/api/lounge/match.php', { form: { match: String(match.insertId) } })).json();
+		const row = (player: number) => payload.match.players.find((p: any) => p.id === player);
+		// the change is the difference of the two ratings shown, the penalty a part of it
+		expect(row(winner)).toMatchObject({ mmr_before: 812, mmr_after: 820, mmr_delta: 8 });
+		expect(row(loser)).toMatchObject({ mmr_before: 700, mmr_after: 651, mmr_delta: -49, mmr_penalty: -25 });
+
+		const ladder = await (await page.request.post('http://127.0.0.1:8080/api/lounge/leaderboard.php', { form: { limit: '500', full: '1' } })).json();
+		const entry = (player: number) => ladder.players.find((p: any) => p.id === player);
+		expect(entry(winner)).toMatchObject({ mmr: 820, peak_mmr: 820 });
+		expect(entry(winner).stats).toMatchObject({ max_mmr: 820, max_gain: 8 });
+		expect(entry(loser)).toMatchObject({ mmr: 651 });
+		expect(entry(loser).stats).toMatchObject({ min_mmr: 651, max_loss: -49 });
+
+		const profile = await (await page.request.post('http://127.0.0.1:8080/api/lounge/player.php', { form: { player: String(winner) } })).json();
+		expect(profile.player).toMatchObject({ mmr: 820, history: [812, 820] });
+		expect(profile.player.matches[0].players.find((p: any) => p.id === winner)).toMatchObject({ mmr_after: 820, mmr_delta: 8 });
+	}
+	finally {
+		await sql(`DELETE FROM mklounge_match_players WHERE \`match\` = ?`, [match.insertId]);
+		await sql(`DELETE FROM mklounge_matches WHERE id = ?`, [match.insertId]);
+		await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [queue.insertId]);
+		await sql(`DELETE FROM mklounge_players WHERE player IN (?, ?) AND season = 1`, [winner, loser]);
+	}
+});
