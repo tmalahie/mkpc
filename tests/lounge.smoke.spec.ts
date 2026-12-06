@@ -1860,6 +1860,56 @@ test('a lineup whose absent member has a substitute is at full strength', async 
 	await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
 });
 
+// A member who walked out still has their one kart racing the mogi, under a bot. Joining any
+// other room used to move that kart there, so the race it was in ended without it and its
+// points were lost. While the mogi runs, they are sent back to it instead.
+test('a member whose mogi is running is sent back to it from any other room', async ({ page }) => {
+	await cleanupLoungeQueues();
+	const key = LOUNGE_KEY_MIN + 76;
+	const [member, driver] = await createLoungeBots(2, 'backtomogi');
+	const [{ nom: memberName }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [member]);
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [key]);
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, key]);
+	const match: any = await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode)
+	           VALUES (?, 1, ?, ?, 'FFA')`, [queue.insertId, tier.id, key]);
+	for (const player of [member, driver])
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [match.insertId, player]);
+	const room: any = await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (0, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000), key]);
+	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id = ?`, [member]);
+	await sql(`INSERT INTO mkplayers (id, course, controller, place, finaltime, finalts) VALUES (?, ?, ?, 8, 0, 0)
+	           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = VALUES(controller)`,
+		[member, room.insertId, driver]);
+
+	try {
+		await login(page, memberName, LOUNGE_BOT_PASSWORD);
+
+		await page.goto('http://127.0.0.1:8080/online.php');
+		expect(page.url()).toMatch(new RegExp(`/online\\.php\\?mid=\\d+&ranked&key=${key}$`));
+
+		// a tab left open on a public room cannot seat them either
+		const res = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: {} });
+		expect(await res.text()).toBe('{"found":false}');
+		const [kart]: any = await sql(`SELECT course, controller FROM mkplayers WHERE id = ?`, [member]);
+		expect(kart).toEqual({ course: room.insertId, controller: driver });
+
+		// the ranked lobby is still theirs to open
+		await page.goto('http://127.0.0.1:8080/online.php?mid=1&ranked');
+		expect(page.url()).not.toContain('key=');
+	}
+	finally {
+		await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id = ?`, [match.insertId]);
+		await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id = ?`, [queue.insertId]);
+		await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);
+		await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
+	}
+});
+
 // Nothing takes a member out of their room when a mogi ends: one who requeues from the results
 // screen still has their kart in the old room until the cleanup cron closes it, up to twenty
 // minutes later. Their next mogi must not read that as racing elsewhere, or a numbered CPU

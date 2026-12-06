@@ -15,6 +15,17 @@ if ($id && ($getBan=mysql_fetch_array(mysql_query('SELECT banned FROM `mkjoueurs
 	exit;
 }
 require_once('../includes/getRights.php');
+// Back to their mogi: a member whose lineup is still racing has their kart on its grid, and
+// any other room would take it away. The ranked lobby itself is where they find it.
+if ($id && !(isset($_GET['ranked']) && !isset($_GET['key']))) {
+	require_once('../includes/lounge/common.php');
+	$liveMatchKey = lounge_player_live_match_key($id);
+	if ($liveMatchKey && (!isset($_GET['key']) || (intval($_GET['key']) != $liveMatchKey))) {
+		header('Location: online.php?mid='. lounge_get_season_multicup() .'&ranked&key='. $liveMatchKey);
+		mysql_close();
+		exit;
+	}
+}
 $isSingle = false;
 $isBattle = isset($_GET['battle']);
 if (isset($_GET['mid']))

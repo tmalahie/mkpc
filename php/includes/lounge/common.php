@@ -1662,6 +1662,23 @@ function lounge_is_lounge_link($privgameKey) {
 	));
 }
 
+// The mogi a member's lineup is racing right now, walked out of or not: their one kart is on
+// its grid - under a bot if they left - so any other room they sit in would pull it out of
+// the race and its points with it.
+function lounge_player_live_match_key($playerId) {
+	if (!$playerId)
+		return 0;
+	$row = mysql_fetch_array(mysql_query(
+		'SELECT m.privgame_key FROM `mklounge_match_players` mp
+		INNER JOIN `mklounge_matches` m ON m.id=mp.`match` AND m.ended_at IS NULL
+			AND m.cancelled_reason IS NULL
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status="launched"
+		WHERE mp.player="'. intval($playerId) .'"
+		ORDER BY m.id DESC LIMIT 1'
+	));
+	return $row ? intval($row['privgame_key']) : 0;
+}
+
 // Rule 2a: enough strikes closes ranked for a while, and serving it clears the counter. Kept
 // apart from lounge_add_strike() because strikes also arrive by hand from the moderation page,
 // and a count set there has to mean the same thing as a count earned.
