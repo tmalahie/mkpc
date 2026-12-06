@@ -293,9 +293,34 @@ function lounge_discord_mllu_text() {
 			$names[] = lounge_discord_player_link($member);
 		$lines[] = implode(', ', $names);
 	}
-	$lines[] = '';
-	$lines[] = '-# Last updated <t:'. time() .':R>';
-	return implode("\n", $lines);
+
+	$footer = array('', '-# Last updated <t:'. time() .':R>');
+	$live = lounge_discord_live_lines();
+	$hidden = 0;
+	while (count($live)) {
+		$extra = $hidden ? array('…and '. $hidden .' more on the site') : array();
+		$text = implode("\n", array_merge($lines, array('', 'In progress:'), $live, $extra, $footer));
+		if (strlen($text) <= LOUNGE_DISCORD_MAX_LENGTH)
+			return $text;
+		array_pop($live);
+		$hidden++;
+	}
+	return implode("\n", array_merge($lines, $footer));
+}
+
+function lounge_discord_live_lines() {
+	$matches = lounge_live_matches();
+	if (!count($matches))
+		return array();
+	$multicup = lounge_get_season_multicup();
+	$lines = array();
+	foreach ($matches as $match) {
+		$url = 'https://mkpc.malahieude.net/online.php?mid='. $multicup .'&ranked&key='. $match['key'];
+		$lines[] = '⁠CT Lounge⁠'. $match['tier_code'] .' ('. $match['tier_code'] .') - '. $match['mode']
+			.' - race '. min($match['race'] + 1, $match['races']) .'/'. $match['races']
+			.' - [Watch]('. $url .')';
+	}
+	return $lines;
 }
 
 function lounge_discord_self_id() {

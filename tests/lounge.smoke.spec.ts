@@ -2620,6 +2620,71 @@ test('a lost #mllu message is replaced exactly once', async ({ page }) => {
 	await sql(`DELETE FROM mklounge_state`);
 });
 
+// Staff read #mllu to know what is happening on the ladder, and a mogi being raced is no
+// longer a queue: it is listed apart, with the race it is on and a way to watch it.
+test('the #mllu summary lists the mogis being raced', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	const [tier]: any = await sql(`SELECT id, code FROM mklounge_tiers WHERE code = 'all'`);
+	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
+	const key = LOUNGE_KEY_MIN + 90;
+	const doneKey = LOUNGE_KEY_MIN + 91;
+	const ids = await createLoungeBots(4, 'mllulive');
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, key]);
+	const live: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, started_at)
+		 VALUES (?, 1, ?, ?, '2v2', NOW() - INTERVAL 5 MINUTE)`, [queue.insertId, tier.id, key]);
+	for (const player of ids)
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [live.insertId, player]);
+	await sql(`INSERT INTO mkgameoptions (id, rules, public) VALUES (?, ?, 0)`,
+		[key, JSON.stringify({ raceLimit: 12, lounge: 1 })]);
+	await sql(`INSERT INTO mkgamedata (game, aRaceCount, raceCount) VALUES (?, 9, 9)`, [key]);
+	// and its room: a tick takes a mogi with races behind it and no room for abandoned
+	await sql(`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (1, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000) + 3600, key]);
+	await stageFinishedMatch(doneKey, 'mllulivedone', 'FFA', [
+		{ score: 40, before: 1000, after: 1020, placeBefore: 5, placeAfter: 4 },
+		{ score: 30, before: 900, after: 880, placeBefore: 6, placeAfter: 6 },
+	]);
+	await sql(`DELETE FROM mklounge_discord_log`);
+	await sql(`DELETE FROM mklounge_state`);
+	await enableDiscord();
+
+	try {
+		await tick(page);
+		const [summary]: any = await sql(
+			`SELECT content FROM mklounge_discord_log WHERE action = 'post' ORDER BY id DESC LIMIT 1`);
+		const content: string = summary.content;
+		expect(content.split('\n')[0]).toMatch(/^There are \d+ active mogi and \d+ full mogi\.$/);
+		const watch = `https://mkpc.malahieude.net/online.php?mid=${season.multicup_id}&ranked&key=`;
+		expect(content).toContain('\nIn progress:\n');
+		expect(content).toContain(
+			`CT Lounge⁠${tier.code} (${tier.code}) - 2v2 - race 10/12 - [Watch](${watch}${key})`);
+		expect(content).not.toContain(`key=${doneKey})`);
+		expect(content.indexOf('In progress:')).toBeLessThan(content.indexOf('Last updated'));
+
+		// once it ends, the next rewrite drops it
+		await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id = ?`, [live.insertId]);
+		await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id = ?`, [queue.insertId]);
+		await sql(`DELETE FROM mklounge_discord_log`);
+		await sql(`UPDATE mklounge_state SET value = value - 3600 WHERE name = 'mllu_synced_at'`);
+		await tick(page);
+		const [after]: any = await sql(
+			`SELECT content FROM mklounge_discord_log WHERE action = 'edit' ORDER BY id DESC LIMIT 1`);
+		expect(after.content).not.toContain(`key=${key})`);
+	}
+	finally {
+		await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
+		await sql(`DELETE FROM mklounge_state`);
+		await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
+		await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+		await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
+	}
+});
+
 // Between the launch and the first race a lounge match has no supervision at all: everyone has
 // left the lounge page, so lounge_tick() never runs, and reload.php only reaches the lounge at
 // the end of a race. A lineup that never fully turned up hung there for ever.
