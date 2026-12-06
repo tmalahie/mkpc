@@ -20,6 +20,7 @@ define('LOUNGE_DISCORD_ENABLED', 0);
 define('LOUNGE_DISCORD_DRY_RUN', 0);
 define('LOUNGE_DISCORD_HERE_MINUTES', 30);
 define('LOUNGE_DISCORD_MLLU_SECONDS', 30);
+define('LOUNGE_DISCORD_MAX_LENGTH', 2000);
 // Rule 4i: how long a captain has to make each pick before it is made for them.
 define('LOUNGE_DRAFT_PICK_SECONDS', 45);
 // Every settled lineup is shown what it is about to play before the room takes the screen.
@@ -2049,7 +2050,7 @@ function lounge_live_matches() {
 	$matches = array();
 	$byId = array();
 	$res = mysql_query(
-		'SELECT m.id, m.mode, m.privgame_key, t.label AS tier_label,
+		'SELECT m.id, m.mode, m.privgame_key, t.label AS tier_label, t.code AS tier_code,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(m.started_at) AS started_ago
 		FROM `mklounge_matches` m
 		INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status="launched"
@@ -2064,6 +2065,7 @@ function lounge_live_matches() {
 			'id' => intval($row['id']),
 			'mode' => $row['mode'],
 			'tier_label' => $row['tier_label'],
+			'tier_code' => $row['tier_code'],
 			'started_ago' => intval($row['started_ago']),
 			'race' => lounge_match_race_count($key),
 			'races' => lounge_room_race_limit($key),
