@@ -765,6 +765,16 @@ test('leaderboard tab lists ranked players', async ({ page }) => {
 
 // A mogi that is over and rated, staged directly. The leaderboard views only read finished
 // matches, and playing one out through the API takes a lineup, a vote and twelve races.
+// The number a mogi is shown with: its place among the season's rated mogis, by when they ended.
+async function matchNumber(matchId: number) {
+	const [row]: any = await sql(
+		`SELECT COUNT(*) AS n FROM mklounge_matches m
+		 INNER JOIN mklounge_matches o ON o.season = m.season AND o.ended_at IS NOT NULL AND o.cancelled_reason IS NULL
+			AND (o.ended_at < m.ended_at OR (o.ended_at = m.ended_at AND o.id <= m.id))
+		 WHERE m.id = ?`, [matchId]);
+	return Number(row.n);
+}
+
 async function stageFinishedMatch(key: number, tag: string, mode: string, rows: any[]) {
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
 	const ids = await createLoungeBots(rows.length, tag);
@@ -826,7 +836,8 @@ test('the leaderboard opens on the top players beside the last mogis', async ({ 
 
 	// and the mogi just staged is the freshest one on the right, named by its mode and total
 	const latest = cards.nth(1).locator('.lounge-match-row').first();
-	await expect(latest.locator('.lounge-match-id')).toHaveText('#' + staged.matchId);
+	const number = await matchNumber(staged.matchId);
+	await expect(latest.locator('.lounge-match-id')).toHaveText('#' + number);
 	await expect(latest.locator('.lounge-matchchip-mode')).toHaveText('FFA');
 	await expect(latest.locator('.lounge-matchchip-score')).toHaveText('100');
 
@@ -842,7 +853,7 @@ test('the leaderboard opens on the top players beside the last mogis', async ({ 
 	// steps through the leaderboard rather than out of the lounge
 	await latest.click();
 	await expect(page).toHaveURL(new RegExp('match=' + staged.matchId + '$'));
-	await expect(page.locator('.lounge-profile-name')).toHaveText('Match #' + staged.matchId);
+	await expect(page.locator('.lounge-profile-name')).toHaveText('Match #' + number);
 	await page.goBack();
 	await expect(page.locator('.lounge-lb-split .lounge-lb-card')).toHaveCount(2);
 });
@@ -855,9 +866,10 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
 	const key = LOUNGE_KEY_MIN + 72;
 	const ids = await createLoungeBots(4, 'livemogi');
+	// launched just now: the page's own tick voids a lineup still out of the room past the join window
 	const queue: any = await sql(
 		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
-		 VALUES (1, ?, 'launched', ?, NOW() - INTERVAL 5 MINUTE)`, [tier.id, key]);
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, key]);
 	const live: any = await sql(
 		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, started_at)
 		 VALUES (?, 1, ?, ?, 'FFA', NOW() - INTERVAL 5 MINUTE)`, [queue.insertId, tier.id, key]);
@@ -867,7 +879,7 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 		[key, JSON.stringify({ raceLimit: 12, lounge: 1 })]);
 	await sql(`INSERT INTO mkgamedata (game, aRaceCount, raceCount) VALUES (?, 3, 3)`, [key]);
 	// a mogi already over is only in the recent list
-	const finished = await stageFinishedMatch(LOUNGE_KEY_MIN + 73, 'livedone', 'FFA', [
+	await stageFinishedMatch(LOUNGE_KEY_MIN + 73, 'livedone', 'FFA', [
 		{ score: 40, before: 1000, after: 1020, placeBefore: 5, placeAfter: 4 },
 		{ score: 30, before: 900, after: 880, placeBefore: 6, placeAfter: 6 },
 	]);
@@ -878,22 +890,22 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 
 		const liveCard = page.locator('.lounge-lb-live');
 		await expect(liveCard.locator('h3')).toHaveText('Live now');
-		const ownId = page.locator('.lounge-match-id', { hasText: new RegExp('^#' + live.insertId + '$') });
-		const row = liveCard.locator('.lounge-match-row', { has: ownId });
+		const watchOf = (gameKey: number) => page.locator(`.lounge-live-watch[href$="&key=${gameKey}"]`);
+		const row = liveCard.locator('.lounge-match-row', { has: watchOf(key) });
 		await expect(row).toHaveCount(1);
 		await expect(row.locator('.lounge-live-race')).toHaveText('Race 4/12');
 		await expect(row.locator('.lounge-lb-playerlink')).toHaveCount(4);
 		const watch = row.locator('.lounge-live-watch');
 		await expect(watch).toHaveText('Watch');
 		await expect(watch).toHaveAttribute('href', `online.php?mid=${season.multicup_id}&ranked&key=${key}`);
-		await expect(liveCard.locator('.lounge-match-id', { hasText: new RegExp('^#' + finished.matchId + '$') })).toHaveCount(0);
+		await expect(liveCard.locator('.lounge-match-row', { has: watchOf(LOUNGE_KEY_MIN + 73) })).toHaveCount(0);
 
 		// once it ends, it leaves the live list
 		await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id = ?`, [live.insertId]);
 		await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id = ?`, [queue.insertId]);
 		await page.reload();
 		await expect(page.locator('.lounge-lb-split .lounge-lb-card')).toHaveCount(2);
-		await expect(page.locator('.lounge-lb-live .lounge-match-row', { has: ownId })).toHaveCount(0);
+		await expect(page.locator('.lounge-lb-live .lounge-match-row', { has: watchOf(key) })).toHaveCount(0);
 	}
 	finally {
 		await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
@@ -970,7 +982,8 @@ test('a mogi has a page of its own, saying what each rating moved from and to', 
 	await login(page);
 	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
 
-	await expect(page.locator('.lounge-profile-name')).toHaveText('Match #' + staged.matchId);
+	const title = 'Match #' + await matchNumber(staged.matchId);
+	await expect(page.locator('.lounge-profile-name')).toHaveText(title);
 	// nothing recorded per race for this one, so the table stays as it was
 	expect(await page.locator('.lounge-results-table th').allTextContents())
 		.toEqual(['Place', 'Player', 'Score', 'Races']);
@@ -1006,9 +1019,9 @@ test('a mogi has a page of its own, saying what each rating moved from and to', 
 	await expect(steps.nth(1)).toHaveClass(/is-disabled/);
 	await steps.nth(0).click();
 	await expect(page).toHaveURL(/match=\d+$/);
-	await expect(page.locator('.lounge-profile-name')).not.toHaveText('Match #' + staged.matchId);
+	await expect(page.locator('.lounge-profile-name')).not.toHaveText(title);
 	await page.locator('.lounge-profile-head .lounge-lb-pagerbutton').nth(1).click();
-	await expect(page.locator('.lounge-profile-name')).toHaveText('Match #' + staged.matchId);
+	await expect(page.locator('.lounge-profile-name')).toHaveText(title);
 
 	// a name in the table is the way to that player's own page
 	await standings.nth(1).locator('.lounge-lb-playerlink').click();
@@ -1100,7 +1113,7 @@ test('a team mogi groups its table by side, the way it was raced', async ({ page
 
 	// the same mogi is one line on the recent list, named by its sides and not by a mode
 	await page.locator('.lounge-lb-back').click();
-	const line = page.locator('.lounge-match-row', { hasText: '#' + staged.matchId });
+	const line = page.locator('.lounge-match-row', { has: page.locator(`.lounge-match-link[href$="match=${staged.matchId}"]`) });
 	await expect(line.locator('.lounge-matchchip')).toHaveCount(2);
 	await expect(line.locator('.lounge-matchchip-score').first()).toHaveText('55');
 	await expect(line.locator('.lounge-matchchip-mode').first()).toHaveText('Team 1');

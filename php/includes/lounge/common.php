@@ -1938,6 +1938,17 @@ function lounge_leaderboard($limit = 0, $withStats = false) {
 
 // One row per match for the listings: who was in it and what the sides scored, which is all
 // a recent-matches line shows. The per-player detail is left to lounge_match_payload().
+// A mogi's number is its place among the season's rated mogis in the order they ended, the
+// way the ladder's table bot counts them: a voided mogi takes no number and leaves no gap,
+// and one still running has none yet.
+function lounge_match_number_sql($alias) {
+	return '(CASE WHEN '. $alias .'.ended_at IS NULL OR '. $alias .'.cancelled_reason IS NOT NULL THEN NULL
+		ELSE (SELECT COUNT(*) FROM `mklounge_matches` n
+			WHERE n.season='. $alias .'.season AND n.ended_at IS NOT NULL AND n.cancelled_reason IS NULL
+				AND (n.ended_at < '. $alias .'.ended_at OR (n.ended_at = '. $alias .'.ended_at AND n.id <= '. $alias .'.id)))
+		END)';
+}
+
 // The mogis either side of one, in the order the recent list shows them, for stepping through
 // them from a mogi's page.
 function lounge_match_neighbours($matchId, $endedAt) {
@@ -1965,7 +1976,7 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 	$matches = array();
 	$byId = array();
 	$res = mysql_query(
-		'SELECT m.id, m.mode, m.ended_at, t.label AS tier_label,
+		'SELECT m.id, '. lounge_match_number_sql('m') .' AS number, m.mode, m.ended_at, t.label AS tier_label,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(m.ended_at) AS ended_ago
 		FROM `mklounge_matches` m
 		INNER JOIN `mklounge_tiers` t ON t.id=m.tier
@@ -1978,6 +1989,7 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 	while ($row = mysql_fetch_array($res)) {
 		$matches[] = array(
 			'id' => intval($row['id']),
+			'number' => intval($row['number']),
 			'mode' => $row['mode'],
 			'tier_label' => $row['tier_label'],
 			'ended_at' => $row['ended_at'],
@@ -2117,7 +2129,7 @@ function lounge_race_points_for($points, $playerId) {
 // the rating move each player's row carries.
 function lounge_match_payload($matchId) {
 	$match = mysql_fetch_array(mysql_query(
-		'SELECT m.id, m.mode, m.mmr_mult, m.privgame_key, m.started_at, m.ended_at, m.cancelled_reason,
+		'SELECT m.id, '. lounge_match_number_sql('m') .' AS number, m.mode, m.mmr_mult, m.privgame_key, m.started_at, m.ended_at, m.cancelled_reason,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(m.ended_at) AS ended_ago,
 			t.label AS tier_label, m.tier, d.raceCount AS races_run
 		FROM `mklounge_matches` m
@@ -2191,6 +2203,7 @@ function lounge_match_payload($matchId) {
 
 	return array(
 		'id' => intval($match['id']),
+		'number' => is_null($match['number']) ? null : intval($match['number']),
 		'previous_id' => $previousId,
 		'next_id' => $nextId,
 		'mode' => $match['mode'],
