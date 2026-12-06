@@ -1119,8 +1119,8 @@
 		return toLanguage('Voided: the mogi was abandoned', 'Annulé : le mogi a été abandonné');
 	}
 
-	// How a mogi's races are grouped across the table: four to a column, the way the ladder
-	// reads them - 12 races become 27 | 33 | 26 beside the 86 they add up to.
+	// How a mogi's races are grouped across the table: a GP of four to a column, the way the
+	// ladder reads them - 12 races become 27 | 33 | 26 beside the 86 they add up to.
 	var LB_RACE_BAND = 4;
 
 	// A band per group of races, even a lone one: the staff read a table by its GPs. A mogi
@@ -1147,7 +1147,7 @@
 		if (!races) return [];
 		var bands = [];
 		for (var from = 0; from < races; from += LB_RACE_BAND)
-			bands.push({ from: from, to: Math.min(from + LB_RACE_BAND, races) });
+			bands.push({ from: from, to: Math.min(from + LB_RACE_BAND, races), label: 'GP' + (bands.length + 1) });
 		return bands;
 	}
 
@@ -1176,7 +1176,7 @@
 		for (var b = 0; b < bands.length; b++) {
 			headings.push({
 				className: 'lounge-results-band',
-				label: bands[b].label || ((bands[b].from + 1) + '–' + bands[b].to)
+				label: bands[b].label
 			});
 		}
 		headings.push({ className: 'lounge-results-score', label: toLanguage('Score', 'Score') });
