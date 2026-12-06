@@ -260,8 +260,8 @@ if ($id) {
     <?php
     include('../includes/heads.php');
     ?>
-    <link rel="stylesheet" type="text/css" href="styles/forum.css" />
-    <link rel="stylesheet" type="text/css" href="styles/profil.css" />
+    <link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+    <link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
     <style type="text/css">
         .fMessage .mBody {
             margin: 0.5em;

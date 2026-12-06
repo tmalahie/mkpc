@@ -91,9 +91,9 @@ if ($getFirstMessage=mysql_fetch_array(mysql_query('SELECT auteur,message FROM `
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=2" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
-<script type="text/javascript" src="scripts/topic.js?reload=1"></script>
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <?php
 include('../includes/o_online.php');
 ?>

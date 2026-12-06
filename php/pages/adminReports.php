@@ -24,8 +24,8 @@ if ($archivedFilter)
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=2" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/forms.css" />
 <style type="text/css">
     .report-title {
@@ -35,7 +35,7 @@ include('../includes/heads.php');
         margin-top: 0.2em;
     }
 </style>
-<script type="text/javascript" src="scripts/topic.js"></script>
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <script type="text/javascript" src="scripts/forum-search.js?reload=1"></script>
 <?php
 include('../includes/o_online.php');

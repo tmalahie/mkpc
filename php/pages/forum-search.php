@@ -24,8 +24,8 @@ if ($pageNum > $MAX_INDEXED_PAGE || $noFollow) {
 	<?php
 }
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/forms.css" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 <style type="text/css">
@@ -38,7 +38,7 @@ if ($pageNum > $MAX_INDEXED_PAGE || $noFollow) {
 	top: -0.1em;
 }
 </style>
-<script type="text/javascript" src="scripts/topic.js"></script>
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <script type="text/javascript" src="scripts/forum-search.js"></script>
 <?php
 include('../includes/o_online.php');

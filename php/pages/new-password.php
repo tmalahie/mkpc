@@ -40,7 +40,7 @@ if (isset($_GET['code'])) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <link rel="stylesheet" type="text/css" href="styles/forms.css" />
 <style type="text/css">
 #welcome-again {

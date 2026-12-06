@@ -15,7 +15,7 @@ if (isset($_GET['category'])) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <?php
 include('../includes/o_online.php');
 ?>

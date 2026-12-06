@@ -23,8 +23,8 @@ if ($getProfile = mysql_fetch_array(mysql_query('SELECT j.nom,j.banned,p.nick_co
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/forms.css" />
 <style type="text/css">
 .nick-edit-ctn .mInput textarea {
@@ -128,7 +128,7 @@ main #nMessage td {
 	margin-bottom: 10px;
 }
 </style>
-<script type="text/javascript" src="scripts/topic.js"></script>
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <?php
 include('../includes/o_online.php');
 ?>
