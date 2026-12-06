@@ -85,9 +85,18 @@ if ($course) {
 		mysql_query('UPDATE `mariokart` SET map='. $map .', time='.$time.' WHERE id='. $course);
 		if (!empty($courseRules->lounge) && $nbPlayers && !$loungeVoided) {
 			foreach (lounge_absent_members($getMap['link'], $course) as $sub) {
-				$subPlace = isset($leftPlaces[$sub['id']]) ? $leftPlaces[$sub['id']] : LOUNGE_SUB_UNKNOWN_PLACE;
-				$toUpate = 'course='.$course.',controller='.$playerIds[count($subIds)%$nbPlayers].',aPts='. $sub['pts'] .',place='. $subPlace .','.$toUpdate0;
-				mysql_query('INSERT INTO `mkplayers` SET id='. $sub['id'] .','.$toUpate.' ON DUPLICATE KEY UPDATE '.$toUpate);
+				$toUpate = 'course='.$course.',controller='.$playerIds[count($subIds)%$nbPlayers].',aPts='. $sub['pts'] .','.$toUpdate0;
+				if (isset($leftPlaces[$sub['id']])) {
+					$insertPlace = $leftPlaces[$sub['id']];
+					$updatePlace = $insertPlace;
+				}
+				else {
+					// another request starting this same race may already have put the place back:
+					// assigned before `course`, so it still sees the room the row was in
+					$insertPlace = LOUNGE_SUB_UNKNOWN_PLACE;
+					$updatePlace = 'IF(course='.$course.' AND place>0,place,'.LOUNGE_SUB_UNKNOWN_PLACE.')';
+				}
+				mysql_query('INSERT INTO `mkplayers` SET id='. $sub['id'] .',place='. $insertPlace .','.$toUpate.' ON DUPLICATE KEY UPDATE place='. $updatePlace .','.$toUpate);
 				$subIds[] = $sub['id'];
 				$i++;
 			}
