@@ -1886,6 +1886,16 @@ test('a member whose mogi is running is sent back to it from any other room', as
 	           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = VALUES(controller)`,
 		[member, room.insertId, driver]);
 
+	const otherKey = LOUNGE_KEY_MIN + 77;
+	const [otherRacer] = await createLoungeBots(1, 'backtomogi-other');
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [otherKey]);
+	const otherQueue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, otherKey]);
+	const otherMatch: any = await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode)
+	           VALUES (?, 1, ?, ?, 'FFA')`, [otherQueue.insertId, tier.id, otherKey]);
+	await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [otherMatch.insertId, otherRacer]);
+
 	try {
 		await login(page, memberName, LOUNGE_BOT_PASSWORD);
 
@@ -1901,10 +1911,18 @@ test('a member whose mogi is running is sent back to it from any other room', as
 		// the ranked lobby is still theirs to open
 		await page.goto('http://127.0.0.1:8080/online.php?mid=1&ranked');
 		expect(page.url()).not.toContain('key=');
+
+		// and so is another mogi, which only ever lets them watch
+		await page.goto(`http://127.0.0.1:8080/online.php?mid=1&ranked&key=${otherKey}`);
+		expect(page.url()).toContain(`key=${otherKey}`);
+		await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(otherKey) } });
+		const [stillRacing]: any = await sql(`SELECT course, controller FROM mkplayers WHERE id = ?`, [member]);
+		expect(stillRacing).toEqual({ course: room.insertId, controller: driver });
 	}
 	finally {
-		await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id = ?`, [match.insertId]);
-		await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id = ?`, [queue.insertId]);
+		await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id IN (?, ?)`, [match.insertId, otherMatch.insertId]);
+		await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id IN (?, ?)`, [queue.insertId, otherQueue.insertId]);
+		await sql(`DELETE FROM mkspectators WHERE player = ?`, [member]);
 		await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);
 		await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
 	}
