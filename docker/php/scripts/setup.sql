@@ -698,7 +698,8 @@ CREATE TABLE `mkdecors` (
   `type` varchar(255) NOT NULL,
   `extra_parent_id` int(11) DEFAULT NULL,
   `options` text NOT NULL DEFAULT '',
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `extra_parent_id` (`extra_parent_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -2452,3 +2453,4 @@ INSERT INTO mkmigrations SET name="20261123-1300-lounge-staff-placements.sql";
 INSERT INTO mkmigrations SET name="20261206-1200-lounge-season-1-reset.php";
 INSERT INTO mkmigrations SET name="20261206-2100-lounge-wins-from-rating.php";
 INSERT INTO mkmigrations SET name="20261206-2200-lounge-lost-substitute-points.php";
+INSERT INTO mkmigrations SET name="20261206-2330-mkdecors-extra-parent-index.sql";
