@@ -43,11 +43,19 @@ mysql_query(
 );
 lounge_log('vote_cast', array('player' => $id, 'queue' => $queue['id']), array('mode' => $mode));
 
+// As on the ladder, a mode that half the lineup voted for is picked there and then: nothing
+// the others could still vote would outnumber it.
+$leading = mysql_fetch_array(mysql_query(
+	'SELECT COUNT(*) AS n FROM `mklounge_queue_members`
+	WHERE queue="'. intval($queue['id']) .'" AND dropped_at IS NULL AND voted_mode="'. mysql_real_escape_string($mode) .'"'
+));
+$halfReached = ($mode !== LOUNGE_RANDOM_VOTE) && $leading && ((intval($leading['n']) * 2) >= $count);
+
 $missing = mysql_fetch_array(mysql_query(
 	'SELECT COUNT(*) AS n FROM `mklounge_queue_members`
 	WHERE queue="'. intval($queue['id']) .'" AND dropped_at IS NULL AND voted_mode IS NULL'
 ));
-if ($missing && intval($missing['n']) === 0) {
+if ($halfReached || ($missing && intval($missing['n']) === 0)) {
 	lounge_close_vote($queue['id']);
 }
 
