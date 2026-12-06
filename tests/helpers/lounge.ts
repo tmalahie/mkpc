@@ -1,3 +1,4 @@
+import { test } from '@playwright/test';
 import { sql } from './db';
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
@@ -111,10 +112,10 @@ export async function restoreLoungeSettings() {
   unlinkSync(SETTINGS_SNAPSHOT);
 }
 
-// Scoped by the bot prefix and the reserved key range rather than by what this run
-// created, so an interrupted run is repaired by the next one.
-export async function cleanupLoungeFixtures() {
-  const bots: any = await sql('SELECT id FROM mkjoueurs WHERE nom LIKE ?', [LOUNGE_BOT_PREFIX + '%']);
+// Every row a throwaway player leaves behind. createLoungeBots calls it too, so a spec that
+// is retried, or repeated, starts from fresh players rather than colliding with its last run's.
+async function deleteLoungeBots(where: string, params: any[]) {
+  const bots: any = await sql('SELECT id FROM mkjoueurs WHERE ' + where, params);
   const ids = bots.map((r: any) => r.id);
   if (ids.length) {
     await sql('DELETE FROM mklounge_match_players WHERE player IN (?)', [ids]);
@@ -126,8 +127,14 @@ export async function cleanupLoungeFixtures() {
     await sql('DELETE FROM mkmatches WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mklounge_events WHERE player IN (?) OR actor IN (?)', [ids, ids]);
     await sql('DELETE FROM mkjoueurs WHERE id IN (?)', [ids]);
+    await sql('DELETE FROM mkplayers WHERE id IN (?)', [ids]);
   }
-  if (ids.length) await sql('DELETE FROM mkplayers WHERE id IN (?)', [ids]);
+}
+
+// Scoped by the bot prefix and the reserved key range rather than by what this run
+// created, so an interrupted run is repaired by the next one.
+export async function cleanupLoungeFixtures() {
+  await deleteLoungeBots('nom LIKE ?', [LOUNGE_BOT_PREFIX + '%']);
   const range = [LOUNGE_KEY_MIN, LOUNGE_KEY_MAX];
   // the staged rooms and their rules, which the specs create to stand in for a live mogi
   await sql(
@@ -148,6 +155,18 @@ export async function cleanupLoungeFixtures() {
   await sql('DELETE FROM mkgamerank WHERE game BETWEEN ? AND ?', range);
   await sql('DELETE FROM mkmatches WHERE link BETWEEN ? AND ?', range);
   await sql('DELETE FROM mklounge_events WHERE privgame_key BETWEEN ? AND ?', range);
+}
+
+// A retry reruns a serial file from its first case, but without the global setup, so it would
+// meet every queue, room and player its failed attempt staged - and fail on those instead of
+// getting its second chance. CI runs one worker, so nothing else is using them by then.
+export function sweepLoungeFixturesOnRetry() {
+  test.beforeAll(async ({}, testInfo) => {
+    if (!testInfo.retry) return;
+    await cleanupLoungeQueues();
+    await cleanupLoungeFixtures();
+    await acceptLoungeRules();
+  });
 }
 
 // A fresh database - the one CI builds - is short of two things every lounge spec takes for
@@ -218,13 +237,15 @@ export async function acceptLoungeRules(namePattern: string = SEEDED_ACCOUNT) {
 // columns, so they are all spelled out. They are created past the entry criteria:
 // plenty of VS points, no mkprofiles row so no account age, and the rules accepted.
 export async function createLoungeBots(count: number, tag: string): Promise<number[]> {
+  const names = Array.from({ length: count }, (_, i) => loungeBotName(tag, i + 1));
+  await deleteLoungeBots('nom IN (?)', [names]);
   const ids: number[] = [];
-  for (let i = 1; i <= count; i++) {
+  for (const name of names) {
     const res: any = await sql(
       `INSERT INTO mkjoueurs
         (nom, course, code, joueur, choice_map, choice_rand, pts_vs, pts_battle, pts_challenge, online, deleted)
        VALUES (?, 0, ?, 'mario', 0, 0, 999999, 0, 0, 0, 0)`,
-      [LOUNGE_BOT_PREFIX + tag + '-' + i, LOUNGE_BOT_HASH]
+      [name, LOUNGE_BOT_HASH]
     );
     ids.push(res.insertId);
   }
