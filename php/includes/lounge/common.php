@@ -1341,7 +1341,7 @@ function lounge_absent_members($privgameKey, $course) {
 
 function lounge_sql_room_in_play($courseColumn) {
 	return 'EXISTS (SELECT 1 FROM `mariokart` room
-		LEFT JOIN `mklounge_matches` ended ON ended.privgame_key=room.link AND ended.ended_at IS NOT NULL
+		LEFT JOIN `mklounge_matches` ended ON room.link!=0 AND ended.privgame_key=room.link AND ended.ended_at IS NOT NULL
 		WHERE room.id='. $courseColumn .' AND ended.id IS NULL)';
 }
 

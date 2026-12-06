@@ -1588,6 +1588,13 @@ test('an absent member keeps their kart, under a bot, until they come back', asy
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [other.insertId, elsewhere]);
 	await sql(`INSERT INTO mkplayers (id, course, controller, place, finaltime, finalts) VALUES (?, ?, 0, 1, 0, 0)
 	           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = 0`, [elsewhere, other.insertId]);
+	// a public room has no link, and neither has a mogi staff entered from a table: that one
+	// having ended says nothing about the public room
+	const manualQueue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status) VALUES (1, ?, 'finished')`, [tier.id]);
+	const manualMatch: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, started_at, ended_at)
+		 VALUES (?, 1, ?, 0, 'FFA', NOW(), NOW())`, [manualQueue.insertId, tier.id]);
 
 	const room: any = await sql(
 		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`,
@@ -1597,6 +1604,8 @@ test('an absent member keeps their kart, under a bot, until they come back', asy
 
 	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
 	const body = await res.text();
+	await sql(`DELETE FROM mklounge_matches WHERE id = ?`, [manualMatch.insertId]);
+	await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [manualQueue.insertId]);
 
 	const [kart]: any = await sql(`SELECT controller, aPts FROM mkplayers WHERE id = ? AND course = ?`,
 		[absent, room.insertId]);
