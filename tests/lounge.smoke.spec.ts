@@ -3010,6 +3010,34 @@ async function draftState(page, tag: string, captainIndex: number) {
 	return (await res.json()).queue;
 }
 
+// MogiBot picks a mode as soon as half the lineup has voted for it - 4 of 8 - rather than
+// running the clock down while the rest make up their minds.
+test('a mode half the lineup voted for is picked without waiting for the others', async ({ page }) => {
+	await cleanupLoungeQueues();
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+	const bots = await createLoungeBots(4, 'votehalf');
+	const q: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, ready_at) VALUES (1, ?, 'voting', NOW())`, [tier.id]);
+	for (let i = 0; i < bots.length; i++)
+		await sql(`INSERT INTO mklounge_queue_members (queue, player, voted_mode) VALUES (?, ?, ?)`,
+			[q.insertId, bots[i], (i === 1) ? '2v2' : null]);
+
+	// one vote of four is not half: the vote stays open
+	await login(page, loungeBotName('votehalf', 3), LOUNGE_BOT_PASSWORD);
+	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: 'FFA' } });
+	let [queue]: any = await sql(`SELECT status, mode FROM mklounge_queues WHERE id = ?`, [q.insertId]);
+	expect(queue.status).toBe('voting');
+
+	// a second vote for 2v2 is half the lineup, with two players still to vote
+	await login(page, loungeBotName('votehalf', 1), LOUNGE_BOT_PASSWORD);
+	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: '2v2' } });
+	[queue] = await sql(`SELECT status, mode FROM mklounge_queues WHERE id = ?`, [q.insertId]);
+	expect(queue.status).not.toBe('voting');
+	expect(queue.mode).toBe('2v2');
+
+	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [q.insertId]);
+});
+
 test('a team-mode vote hands the lineup to the two highest-rated captains', async ({ page }) => {
 	const { queueId } = await stageDraftLineup(page, 'draft6', 6, '3v3');
 
