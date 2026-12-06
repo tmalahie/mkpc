@@ -30003,7 +30003,7 @@ function handleMatchmakingSuccess(reponse) {
 	// page once the mogi is over.
 	if (reponse.tracks)
 		aTracksHist = reponse.tracks.slice();
-	aLockedCircuits = reponse.lockedCircuits || [];
+	aLockedTracks = reponse.lockedTracks || [];
 	if (reponse.raceCount >= 0)
 		iRaceCount = reponse.raceCount;
 	selectMapScreen({ racecountdown: reponse.time-5 });
@@ -30078,11 +30078,9 @@ function chooseRandMap() {
 function noRepeatTracks() {
 	return isOnline && (typeof shareLink !== "undefined") && shareLink.options && !!shareLink.options.lounge;
 }
-var aLockedCircuits = [];
+var aLockedTracks = [];
 function isTrackLocked(ref) {
-	if (!aLockedCircuits.length) return false;
-	var oMap = oMaps[aAvailableMaps[ref-1]];
-	return !!oMap && (aLockedCircuits.indexOf(+getMapId(oMap)) >= 0);
+	return aLockedTracks.indexOf(+ref) >= 0;
 }
 function isTrackUnavailable(ref) {
 	return noRepeatTracks() && ((aTracksHist.indexOf(ref) >= 0) || isTrackLocked(ref));
