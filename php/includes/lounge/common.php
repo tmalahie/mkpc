@@ -1315,6 +1315,9 @@ function lounge_cpu_level($tierCode) {
 		: LOUNGE_CPU_LEVEL_EXTREME;
 }
 
+// mkplayers.place is a signed tinyint: the highest value it holds sorts behind every finisher.
+define('LOUNGE_SUB_UNKNOWN_PLACE', 127);
+
 // The substitute, "il est remplacé par un bot": a member who is not in the room when a race
 // starts does not leave a hole in the grid. Their own kart stays on it under AI control -
 // same account id, so the same name, the same character and the points they have already
