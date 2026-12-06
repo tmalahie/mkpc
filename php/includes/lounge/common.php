@@ -450,6 +450,16 @@ function lounge_rank_ink($color) {
 	return ($luma > 150) ? '#000' : '#fff';
 }
 
+// Shown the way Lorenzi's ladder shows it: whole points dropped, never rounded up, and a
+// change as the difference of the two ratings shown, so before + change = after on screen.
+function lounge_display_mmr($mmr) {
+	return (int) floor(floatval($mmr));
+}
+
+function lounge_display_mmr_delta($before, $after) {
+	return lounge_display_mmr($after) - lounge_display_mmr($before);
+}
+
 function lounge_rank_for_mmr($mmr) {
 	foreach (lounge_ranks() as $rank) {
 		if ($mmr >= $rank['min_mmr'])
@@ -472,8 +482,8 @@ function lounge_get_player_state($playerId) {
 	if ($row) {
 		$games = intval($row['games']);
 		return array(
-			'mmr' => (int) round($row['mmr']),
-			'peak_mmr' => (int) round($row['peak_mmr']),
+			'mmr' => lounge_display_mmr($row['mmr']),
+			'peak_mmr' => lounge_display_mmr($row['peak_mmr']),
 			'games' => $games,
 			'wins' => intval($row['wins']),
 			'total_score' => intval($row['total_score']),
@@ -677,7 +687,7 @@ function lounge_notify_queue_join($queueId, $joinerId) {
 	);
 	$targets = array();
 	while ($row = mysql_fetch_array($res)) {
-		if (!lounge_tier_eligible($queue, intval(round($row['mmr']))))
+		if (!lounge_tier_eligible($queue, lounge_display_mmr($row['mmr'])))
 			continue;
 		if (!lounge_is_eligible($row['player']))
 			continue;
@@ -1845,8 +1855,8 @@ function lounge_player_match_stats($playerIds = null) {
 			MAX(mp.place_after) AS worst_place,
 			GREATEST(MAX(mp.mmr_after), MAX(mp.mmr_before)) AS max_mmr,
 			LEAST(MIN(mp.mmr_after), MIN(mp.mmr_before)) AS min_mmr,
-			GREATEST(0, MAX(mp.mmr_delta)) AS max_gain,
-			LEAST(0, MIN(mp.mmr_delta)) AS max_loss,
+			GREATEST(0, MAX(FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before))) AS max_gain,
+			LEAST(0, MIN(FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before))) AS max_loss,
 			MAX(mp.final_score) AS max_score,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(MAX(m.started_at)) AS last_played_ago,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(MIN(m.started_at)) AS first_played_ago
@@ -1859,10 +1869,10 @@ function lounge_player_match_stats($playerIds = null) {
 		$stats[intval($row['player'])] = array(
 			'best_place' => is_null($row['best_place']) ? null : intval($row['best_place']),
 			'worst_place' => is_null($row['worst_place']) ? null : intval($row['worst_place']),
-			'max_mmr' => (int) round($row['max_mmr']),
-			'min_mmr' => (int) round($row['min_mmr']),
-			'max_gain' => (int) round($row['max_gain']),
-			'max_loss' => (int) round($row['max_loss']),
+			'max_mmr' => lounge_display_mmr($row['max_mmr']),
+			'min_mmr' => lounge_display_mmr($row['min_mmr']),
+			'max_gain' => intval($row['max_gain']),
+			'max_loss' => intval($row['max_loss']),
 			'max_score' => is_null($row['max_score']) ? null : intval($row['max_score']),
 			'last_played_ago' => intval($row['last_played_ago']),
 			'first_played_ago' => intval($row['first_played_ago'])
@@ -1889,8 +1899,8 @@ function lounge_leaderboard($limit = 0, $withStats = false) {
 			'place' => $row['place'],
 			'id' => $playerId,
 			'name' => $row['nom'],
-			'mmr' => (int) round($mmr),
-			'peak_mmr' => (int) round($row['peak_mmr']),
+			'mmr' => lounge_display_mmr($mmr),
+			'peak_mmr' => lounge_display_mmr($row['peak_mmr']),
 			'games' => $games,
 			'wins' => intval($row['wins']),
 			'total_score' => intval($row['total_score']),
@@ -1961,7 +1971,7 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 
 	$res = mysql_query(
 		'SELECT mp.`match`, mp.player, mp.team, mp.final_score, mp.final_position,
-			mp.mmr_delta, mp.mmr_after, mp.place_after, j.nom
+			mp.mmr_before, mp.mmr_delta, mp.mmr_after, mp.place_after, j.nom
 		FROM `mklounge_match_players` mp
 		INNER JOIN `mkjoueurs` j ON j.id=mp.player
 		WHERE mp.`match` IN ('. implode(',', array_keys($byId)) .')
@@ -1976,8 +1986,8 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 			'name' => $row['nom'],
 			'score' => $score,
 			'position' => is_null($row['final_position']) ? null : intval($row['final_position']),
-			'mmr_delta' => is_null($row['mmr_delta']) ? null : (int) round($row['mmr_delta']),
-			'mmr_after' => is_null($row['mmr_after']) ? null : (int) round($row['mmr_after']),
+			'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
+			'mmr_after' => is_null($row['mmr_after']) ? null : lounge_display_mmr($row['mmr_after']),
 			'place_after' => is_null($row['place_after']) ? null : intval($row['place_after'])
 		);
 		$team = (is_null($row['team']) || (intval($row['team']) < 0)) ? null : intval($row['team']);
@@ -1992,6 +2002,54 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 		$teams = array_values($match['teams']);
 		usort($teams, 'lounge_compare_team_score');
 		$matches[$i]['teams'] = $teams;
+	}
+	return $matches;
+}
+
+// Mogis being raced right now, with what it takes to watch one: anyone outside the lineup who
+// opens the room's link joins it as a spectator.
+function lounge_live_matches() {
+	$matches = array();
+	$byId = array();
+	$res = mysql_query(
+		'SELECT m.id, m.mode, m.privgame_key, t.label AS tier_label,
+			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(m.started_at) AS started_ago
+		FROM `mklounge_matches` m
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status="launched"
+		INNER JOIN `mklounge_tiers` t ON t.id=m.tier
+		WHERE m.season="'. LOUNGE_CURRENT_SEASON .'" AND m.ended_at IS NULL
+			AND m.cancelled_reason IS NULL AND m.privgame_key IS NOT NULL
+		ORDER BY m.started_at, m.id'
+	);
+	while ($row = mysql_fetch_array($res)) {
+		$key = intval($row['privgame_key']);
+		$matches[] = array(
+			'id' => intval($row['id']),
+			'mode' => $row['mode'],
+			'tier_label' => $row['tier_label'],
+			'started_ago' => intval($row['started_ago']),
+			'race' => lounge_match_race_count($key),
+			'races' => lounge_room_race_limit($key),
+			'key' => $key,
+			'players' => array()
+		);
+		$byId[intval($row['id'])] = count($matches) - 1;
+	}
+	if (!count($matches))
+		return $matches;
+	$res = mysql_query(
+		'SELECT mp.`match`, mp.player, mp.team, j.nom
+		FROM `mklounge_match_players` mp
+		INNER JOIN `mkjoueurs` j ON j.id=mp.player
+		WHERE mp.`match` IN ('. implode(',', array_keys($byId)) .')
+		ORDER BY mp.team, j.nom'
+	);
+	while ($row = mysql_fetch_array($res)) {
+		$matches[$byId[intval($row['match'])]]['players'][] = array(
+			'id' => intval($row['player']),
+			'name' => $row['nom'],
+			'team' => is_null($row['team']) ? null : intval($row['team'])
+		);
 	}
 	return $matches;
 }
@@ -2081,9 +2139,9 @@ function lounge_match_payload($matchId) {
 			'team' => $team,
 			'score' => $score,
 			'position' => is_null($row['final_position']) ? null : intval($row['final_position']),
-			'mmr_before' => is_null($row['mmr_before']) ? null : (int) round($row['mmr_before']),
-			'mmr_after' => is_null($row['mmr_after']) ? null : (int) round($row['mmr_after']),
-			'mmr_delta' => is_null($row['mmr_delta']) ? null : (int) round($row['mmr_delta']),
+			'mmr_before' => is_null($row['mmr_before']) ? null : lounge_display_mmr($row['mmr_before']),
+			'mmr_after' => is_null($row['mmr_after']) ? null : lounge_display_mmr($row['mmr_after']),
+			'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
 			'mmr_penalty' => is_null($row['mmr_penalty']) ? null : (int) round($row['mmr_penalty']),
 			'mmr_adjust' => is_null($row['mmr_adjust']) ? null : (int) round($row['mmr_adjust']),
 			// stopped by the floor, so the move is not the mogi's change plus its penalties
@@ -2177,14 +2235,14 @@ function lounge_player_profile($playerId, $matchLimit = 50) {
 	);
 	while ($point = mysql_fetch_array($res)) {
 		if (!count($history))
-			$history[] = (int) round($point['mmr_before']);
-		$history[] = (int) round($point['mmr_after']);
+			$history[] = lounge_display_mmr($point['mmr_before']);
+		$history[] = lounge_display_mmr($point['mmr_after']);
 	}
 
 	return array(
 		'id' => intval($row['player']),
 		'name' => $row['nom'],
-		'mmr' => (int) round($mmr),
+		'mmr' => lounge_display_mmr($mmr),
 		'rank' => lounge_rank_for_mmr($mmr),
 		'place' => isset($places[intval($playerId)]) ? $places[intval($playerId)] : null,
 		'ladder_size' => count($places),
@@ -2192,7 +2250,7 @@ function lounge_player_profile($playerId, $matchLimit = 50) {
 		'wins' => intval($row['wins']),
 		'total_score' => intval($row['total_score']),
 		'avg_score' => $games ? round(intval($row['total_score']) / $games, 1) : null,
-		'initial_mmr' => count($history) ? $history[0] : (int) round($mmr),
+		'initial_mmr' => count($history) ? $history[0] : lounge_display_mmr($mmr),
 		'stats' => isset($stats[intval($playerId)]) ? $stats[intval($playerId)] : null,
 		'history' => $history,
 		'matches' => lounge_recent_matches($matchLimit, 0, intval($playerId))

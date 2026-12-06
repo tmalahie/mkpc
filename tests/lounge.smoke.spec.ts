@@ -811,7 +811,7 @@ test('the leaderboard opens on the top players beside the last mogis', async ({ 
 	await login(page);
 	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard');
 
-	const cards = page.locator('.lounge-lb-card');
+	const cards = page.locator('.lounge-lb-split .lounge-lb-card');
 	await expect(cards).toHaveCount(2);
 	await expect(cards.nth(0).locator('h3')).toHaveText('Top players');
 	await expect(cards.nth(1).locator('h3')).toHaveText('Recent matches');
@@ -836,7 +836,7 @@ test('the leaderboard opens on the top players beside the last mogis', async ({ 
 	await expect(page.locator('#lounge-lb-bar')).toHaveText('Recent matches');
 	await expect(page.locator('.lounge-match-row').first()).toBeVisible();
 	await page.locator('.lounge-lb-back').click();
-	await expect(page.locator('.lounge-lb-card')).toHaveCount(2);
+	await expect(page.locator('.lounge-lb-split .lounge-lb-card')).toHaveCount(2);
 
 	// each view is an address, so a mogi can be linked to and the browser's Back button
 	// steps through the leaderboard rather than out of the lounge
@@ -844,7 +844,61 @@ test('the leaderboard opens on the top players beside the last mogis', async ({ 
 	await expect(page).toHaveURL(new RegExp('match=' + staged.matchId + '$'));
 	await expect(page.locator('.lounge-profile-name')).toHaveText('Match #' + staged.matchId);
 	await page.goBack();
-	await expect(page.locator('.lounge-lb-card')).toHaveCount(2);
+	await expect(page.locator('.lounge-lb-split .lounge-lb-card')).toHaveCount(2);
+});
+
+// Members asked to follow the mogis being played: the leaderboard lists them with a way in,
+// and the room's link seats anyone outside the lineup as a spectator.
+test('mogis being raced are listed live, each with a link to watch it', async ({ page }) => {
+	await cleanupLoungeQueues();
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
+	const key = LOUNGE_KEY_MIN + 72;
+	const ids = await createLoungeBots(4, 'livemogi');
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW() - INTERVAL 5 MINUTE)`, [tier.id, key]);
+	const live: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, started_at)
+		 VALUES (?, 1, ?, ?, 'FFA', NOW() - INTERVAL 5 MINUTE)`, [queue.insertId, tier.id, key]);
+	for (const player of ids)
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [live.insertId, player]);
+	await sql(`INSERT INTO mkgameoptions (id, rules, public) VALUES (?, ?, 0)`,
+		[key, JSON.stringify({ raceLimit: 12, lounge: 1 })]);
+	await sql(`INSERT INTO mkgamedata (game, aRaceCount, raceCount) VALUES (?, 3, 3)`, [key]);
+	// a mogi already over is only in the recent list
+	const finished = await stageFinishedMatch(LOUNGE_KEY_MIN + 73, 'livedone', 'FFA', [
+		{ score: 40, before: 1000, after: 1020, placeBefore: 5, placeAfter: 4 },
+		{ score: 30, before: 900, after: 880, placeBefore: 6, placeAfter: 6 },
+	]);
+
+	try {
+		await login(page);
+		await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard');
+
+		const liveCard = page.locator('.lounge-lb-live');
+		await expect(liveCard.locator('h3')).toHaveText('Live now');
+		const ownId = page.locator('.lounge-match-id', { hasText: new RegExp('^#' + live.insertId + '$') });
+		const row = liveCard.locator('.lounge-match-row', { has: ownId });
+		await expect(row).toHaveCount(1);
+		await expect(row.locator('.lounge-live-race')).toHaveText('Race 4/12');
+		await expect(row.locator('.lounge-lb-playerlink')).toHaveCount(4);
+		const watch = row.locator('.lounge-live-watch');
+		await expect(watch).toHaveText('Watch');
+		await expect(watch).toHaveAttribute('href', `online.php?mid=${season.multicup_id}&ranked&key=${key}`);
+		await expect(liveCard.locator('.lounge-match-id', { hasText: new RegExp('^#' + finished.matchId + '$') })).toHaveCount(0);
+
+		// once it ends, it leaves the live list
+		await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id = ?`, [live.insertId]);
+		await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id = ?`, [queue.insertId]);
+		await page.reload();
+		await expect(page.locator('.lounge-lb-split .lounge-lb-card')).toHaveCount(2);
+		await expect(page.locator('.lounge-lb-live .lounge-match-row', { has: ownId })).toHaveCount(0);
+	}
+	finally {
+		await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+		await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
+	}
 });
 
 test('the full standings carry every column but the two the staff struck out', async ({ page }) => {

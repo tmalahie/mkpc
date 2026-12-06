@@ -447,10 +447,56 @@
 		return table;
 	}
 
+	function liveMatchPlayers(match) {
+		var wrap = document.createElement('span');
+		wrap.className = 'lounge-live-players';
+		var team = undefined;
+		for (var i = 0; i < match.players.length; i++) {
+			var player = match.players[i];
+			if ((player.team !== null) && (player.team !== team)) {
+				team = player.team;
+				var teamEl = document.createElement('span');
+				teamEl.className = 'lounge-live-team';
+				teamEl.style.borderColor = LB_TEAM_COLORS[team % LB_TEAM_COLORS.length];
+				wrap.appendChild(teamEl);
+			}
+			var target = (player.team !== null) ? wrap.lastChild : wrap;
+			target.appendChild(playerLink(player));
+		}
+		return wrap;
+	}
+
+	function liveMatchListEl(matches, me, multicupId) {
+		var list = document.createElement('table');
+		list.className = 'lounge-matchlist lounge-livelist';
+		for (var i = 0; i < matches.length; i++) {
+			var match = matches[i];
+			var mine = false;
+			for (var j = 0; j < match.players.length; j++) {
+				if (match.players[j].id === me) mine = true;
+			}
+			var watch = lbLink('lounge-live-watch',
+				mine ? toLanguage('Back to it', 'Y retourner') : toLanguage('Watch', 'Regarder'),
+				'online.php?mid=' + multicupId + '&ranked&key=' + match.key);
+			watch.target = '_top';
+			var race = Math.min(match.race + 1, match.races);
+			list.appendChild(lbRow('lounge-match-row', [
+				lbCell('td', 'lounge-match-id', '#' + match.id),
+				lbCell('td', 'lounge-live-mode', match.tier_label + ' · ' + match.mode),
+				lbCell('td', 'lounge-live-race', toLanguage('Race ', 'Course ') + race + '/' + match.races),
+				lbCell('td', 'lounge-live-players-cell', liveMatchPlayers(match)),
+				lbCell('td', 'lounge-live-action', watch)
+			]));
+		}
+		return list;
+	}
+
 	function showLoungeOverview() {
 		var container = lbLoading();
 		if (!container) return;
 		lbBar('Season leaderboard', 'Classement de la saison');
+		var liveCard = lbCard('Live now', 'En cours');
+		liveCard.className += ' lounge-lb-live';
 		var split = document.createElement('div');
 		split.className = 'lounge-lb-split';
 		var playersCard = lbCard('Top players', 'Meilleurs joueurs', lbUrl({ view: 'players' }));
@@ -472,6 +518,10 @@
 		});
 		postJSON('lounge/matches.php', 'limit=' + LB_RECENT_MATCHES, function(data) {
 			if (!data || data.error || !data.matches) return;
+			if (data.live && data.live.length) {
+				liveCard.appendChild(liveMatchListEl(data.live, data.me, data.multicup_id));
+				container.insertBefore(liveCard, split);
+			}
 			if (data.can_edit)
 				matchesCard.firstChild.appendChild(editButton(toLanguage('Add a table', 'Ajouter un tableau'), function() {
 					location.href = lbUrl({ view: 'newtable' });
