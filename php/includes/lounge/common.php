@@ -361,6 +361,25 @@ function lounge_settings_schema() {
 	);
 }
 
+// The course selection numbers a multicup's courses 1, 2, 3... in cup order, and only knows a
+// circuit's id once it is loaded, so the locked circuit is handed over as its position.
+function lounge_locked_tracks($multicupId) {
+	$circuitId = lounge_setting('locked_circuit');
+	if (!$circuitId)
+		return array();
+	$tracks = array();
+	$ref = 0;
+	$cups = mysql_query('SELECT c.circuit0,c.circuit1,c.circuit2,c.circuit3 FROM `mkmcups_tracks` t INNER JOIN `mkcups` c ON t.cup=c.id WHERE t.mcup="'. intval($multicupId) .'" ORDER BY t.ordering');
+	while ($cup = mysql_fetch_array($cups)) {
+		for ($i=0;$i<4;$i++) {
+			$ref++;
+			if ($cup['circuit'.$i] == $circuitId)
+				$tracks[] = $ref;
+		}
+	}
+	return $tracks;
+}
+
 function lounge_setting($name) {
 	global $loungeSettingsCache;
 	$schema = lounge_settings_schema();
