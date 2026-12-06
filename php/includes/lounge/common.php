@@ -1327,7 +1327,9 @@ function lounge_cpu_level($tierCode) {
 // flat penalty, applied by lounge_apply_mmr_locked().
 //
 // A member has one kart for the whole site, so one who is racing in another room is left out:
-// substituting them would pull that kart out of the game they are actually playing.
+// substituting them would pull that kart out of the game they are actually playing. A room
+// whose mogi has ended is not one: nothing takes its players out of it, so a member who
+// requeued from the results screen is still seated there until the cleanup cron closes it.
 function lounge_absent_members($privgameKey, $course) {
 	$members = array();
 	$res = mysql_query(
@@ -1335,15 +1337,22 @@ function lounge_absent_members($privgameKey, $course) {
 		FROM `mklounge_match_players` mp
 		INNER JOIN `mklounge_matches` m ON m.id=mp.`match` AND m.ended_at IS NULL
 			AND m.privgame_key="'. intval($privgameKey) .'"
-		INNER JOIN `mkjoueurs` j ON j.id=mp.player AND j.course=0
+		INNER JOIN `mkjoueurs` j ON j.id=mp.player
 		LEFT JOIN `mkplayers` gp ON gp.id=mp.player AND gp.course NOT IN (0,"'. intval($course) .'")
 		LEFT JOIN `mkgamerank` r ON r.game="'. intval($privgameKey) .'" AND r.player=mp.player
-		WHERE gp.id IS NULL
+		WHERE NOT '. lounge_sql_room_in_play('j.course') .'
+		AND NOT '. lounge_sql_room_in_play('gp.course') .'
 		ORDER BY mp.player'
 	);
 	while ($row = mysql_fetch_array($res))
 		$members[] = array('id' => intval($row['player']), 'pts' => intval($row['pts']));
 	return $members;
+}
+
+function lounge_sql_room_in_play($courseColumn) {
+	return 'EXISTS (SELECT 1 FROM `mariokart` room
+		LEFT JOIN `mklounge_matches` ended ON room.link!=0 AND ended.privgame_key=room.link AND ended.ended_at IS NOT NULL
+		WHERE room.id='. $courseColumn .' AND ended.id IS NULL)';
 }
 
 // Who actually drove their own kart this race. reload.php can reach the end-of-race branch
@@ -1653,6 +1662,23 @@ function lounge_is_lounge_link($privgameKey) {
 	));
 }
 
+// The mogi a member's lineup is racing right now, walked out of or not: their one kart is on
+// its grid - under a bot if they left - so any other room they sit in would pull it out of
+// the race and its points with it.
+function lounge_player_live_match_key($playerId) {
+	if (!$playerId)
+		return 0;
+	$row = mysql_fetch_array(mysql_query(
+		'SELECT m.privgame_key FROM `mklounge_match_players` mp
+		INNER JOIN `mklounge_matches` m ON m.id=mp.`match` AND m.ended_at IS NULL
+			AND m.cancelled_reason IS NULL
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status="launched"
+		WHERE mp.player="'. intval($playerId) .'"
+		ORDER BY m.id DESC LIMIT 1'
+	));
+	return $row ? intval($row['privgame_key']) : 0;
+}
+
 // Rule 2a: enough strikes closes ranked for a while, and serving it clears the counter. Kept
 // apart from lounge_add_strike() because strikes also arrive by hand from the moderation page,
 // and a count set there has to mean the same thing as a count earned.
@@ -1756,18 +1782,23 @@ function lounge_finish_match($queueId) {
 			$position = $i + 1;
 			$previousPts = $standing['pts'];
 		}
-		$isWin = ($position === 1) ? 1 : 0;
 		mysql_query(
 			'UPDATE `mklounge_match_players`
 			SET final_score="'. $standing['pts'] .'", final_position="'. $position .'"
 			WHERE `match`="'. $matchId .'" AND player="'. $standing['player'] .'"'
 		);
 		lounge_upsert_player($standing['player'], array(
-			'games' => '1', 'wins' => '"'. $isWin .'"', 'total_score' => '"'. $standing['pts'] .'"'
-		), 'games=games+1, wins=wins+'. $isWin .', total_score=total_score+'. $standing['pts']);
+			'games' => '1', 'total_score' => '"'. $standing['pts'] .'"'
+		), 'games=games+1, total_score=total_score+'. $standing['pts']);
 	}
 
 	lounge_apply_mmr_locked($matchId);
+	mysql_query(
+		'UPDATE `mklounge_players` p
+		INNER JOIN `mklounge_match_players` mp ON mp.player=p.player AND mp.`match`="'. $matchId .'"
+		SET p.wins=p.wins+1
+		WHERE p.season="'. LOUNGE_CURRENT_SEASON .'" AND mp.final_score IS NOT NULL AND mp.mmr_after>mp.mmr_before'
+	);
 
 	mysql_query('UPDATE `mklounge_matches` SET ended_at=NOW() WHERE id="'. $matchId .'"');
 	lounge_unlock_ratings();
@@ -2684,7 +2715,6 @@ function lounge_recompute_season() {
 				if (!isset($counters[$playerId]))
 					$counters[$playerId] = array(0, 0, 0);
 				$counters[$playerId][0]++;
-				$counters[$playerId][1] += (intval($row['final_position']) === 1) ? 1 : 0;
 				$counters[$playerId][2] += intval($row['final_score']);
 			}
 		}
@@ -2717,6 +2747,8 @@ function lounge_recompute_season() {
 			// a table rates every player on it, including one with no opponent left to beat
 			if ($match['rated'] && !is_null($row['final_score']) && is_null($row['mmr_penalty']))
 				$row['mmr_penalty'] = 0;
+			if ($match['rated'] && !is_null($row['final_score']) && ($after > $before))
+				$counters[$playerId][1]++;
 			$ratings[$playerId] = $after;
 			$peaks[$playerId] = max($peaks[$playerId], $after);
 			$updates[$playerId] = array($row, $before, $after);

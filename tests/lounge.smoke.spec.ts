@@ -1642,6 +1642,13 @@ test('an absent member keeps their kart, under a bot, until they come back', asy
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [other.insertId, elsewhere]);
 	await sql(`INSERT INTO mkplayers (id, course, controller, place, finaltime, finalts) VALUES (?, ?, 0, 1, 0, 0)
 	           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = 0`, [elsewhere, other.insertId]);
+	// a public room has no link, and neither has a mogi staff entered from a table: that one
+	// having ended says nothing about the public room
+	const manualQueue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status) VALUES (1, ?, 'finished')`, [tier.id]);
+	const manualMatch: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, started_at, ended_at)
+		 VALUES (?, 1, ?, 0, 'FFA', NOW(), NOW())`, [manualQueue.insertId, tier.id]);
 
 	const room: any = await sql(
 		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`,
@@ -1651,6 +1658,8 @@ test('an absent member keeps their kart, under a bot, until they come back', asy
 
 	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
 	const body = await res.text();
+	await sql(`DELETE FROM mklounge_matches WHERE id = ?`, [manualMatch.insertId]);
+	await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [manualQueue.insertId]);
 
 	const [kart]: any = await sql(`SELECT controller, aPts FROM mkplayers WHERE id = ? AND course = ?`,
 		[absent, room.insertId]);
@@ -1847,6 +1856,139 @@ test('a lineup whose absent member has a substitute is at full strength', async 
 	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?, ?)`, [playerId, absent]);
 	await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);
 	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
+	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+	await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
+});
+
+// A member who walked out still has their one kart racing the mogi, under a bot. Joining any
+// other room used to move that kart there, so the race it was in ended without it and its
+// points were lost. While the mogi runs, they are sent back to it instead.
+test('a member whose mogi is running is sent back to it from any other room', async ({ page }) => {
+	await cleanupLoungeQueues();
+	const key = LOUNGE_KEY_MIN + 76;
+	const [member, driver] = await createLoungeBots(2, 'backtomogi');
+	const [{ nom: memberName }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [member]);
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [key]);
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, key]);
+	const match: any = await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode)
+	           VALUES (?, 1, ?, ?, 'FFA')`, [queue.insertId, tier.id, key]);
+	for (const player of [member, driver])
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [match.insertId, player]);
+	const room: any = await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (0, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000), key]);
+	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id = ?`, [member]);
+	await sql(`INSERT INTO mkplayers (id, course, controller, place, finaltime, finalts) VALUES (?, ?, ?, 8, 0, 0)
+	           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = VALUES(controller)`,
+		[member, room.insertId, driver]);
+
+	const otherKey = LOUNGE_KEY_MIN + 77;
+	const [otherRacer] = await createLoungeBots(1, 'backtomogi-other');
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [otherKey]);
+	const otherQueue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, otherKey]);
+	const otherMatch: any = await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode)
+	           VALUES (?, 1, ?, ?, 'FFA')`, [otherQueue.insertId, tier.id, otherKey]);
+	await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [otherMatch.insertId, otherRacer]);
+
+	try {
+		await login(page, memberName, LOUNGE_BOT_PASSWORD);
+
+		await page.goto('http://127.0.0.1:8080/online.php');
+		expect(page.url()).toMatch(new RegExp(`/online\\.php\\?mid=\\d+&ranked&key=${key}$`));
+
+		// a tab left open on a public room cannot seat them either
+		const res = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: {} });
+		expect(await res.text()).toBe('{"found":false}');
+		const [kart]: any = await sql(`SELECT course, controller FROM mkplayers WHERE id = ?`, [member]);
+		expect(kart).toEqual({ course: room.insertId, controller: driver });
+
+		// the ranked lobby is still theirs to open
+		await page.goto('http://127.0.0.1:8080/online.php?mid=1&ranked');
+		expect(page.url()).not.toContain('key=');
+
+		// and so is another mogi, which only ever lets them watch
+		await page.goto(`http://127.0.0.1:8080/online.php?mid=1&ranked&key=${otherKey}`);
+		expect(page.url()).toContain(`key=${otherKey}`);
+		await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(otherKey) } });
+		const [stillRacing]: any = await sql(`SELECT course, controller FROM mkplayers WHERE id = ?`, [member]);
+		expect(stillRacing).toEqual({ course: room.insertId, controller: driver });
+	}
+	finally {
+		await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id IN (?, ?)`, [match.insertId, otherMatch.insertId]);
+		await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id IN (?, ?)`, [queue.insertId, otherQueue.insertId]);
+		await sql(`DELETE FROM mkspectators WHERE player = ?`, [member]);
+		await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);
+		await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
+	}
+});
+
+// Nothing takes a member out of their room when a mogi ends: one who requeues from the results
+// screen still has their kart in the old room until the cleanup cron closes it, up to twenty
+// minutes later. Their next mogi must not read that as racing elsewhere, or a numbered CPU
+// takes their place and the points it scores belong to nobody.
+test('a member still parked in their previous mogi\'s room gets a substitute', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	const key = LOUNGE_KEY_MIN + 74;
+	const previousKey = LOUNGE_KEY_MIN + 75;
+	const [{ id: playerId }]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
+	const [absent] = await createLoungeBots(1, 'parked');
+	const [{ nom: absentName }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [absent]);
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+
+	const previousQueue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'finished', ?, NOW() - INTERVAL 40 MINUTE)`, [tier.id, previousKey]);
+	await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, started_at, ended_at)
+	           VALUES (?, 1, ?, ?, 'FFA', NOW() - INTERVAL 40 MINUTE, NOW() - INTERVAL 5 MINUTE)`,
+		[previousQueue.insertId, tier.id, previousKey]);
+	const previousRoom: any = await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000) - 300, previousKey]);
+	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 0 WHERE id = ?`, [previousRoom.insertId, absent]);
+	await sql(`INSERT INTO mkplayers (id, course, controller, place, connecte, finaltime, finalts) VALUES (?, ?, 0, 1, 0, 0, 0)
+	           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = 0, connecte = 0`, [absent, previousRoom.insertId]);
+
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [key]);
+	await sql(`INSERT INTO mkgameoptions (id, rules, public) VALUES (?, ?, 0)
+	           ON DUPLICATE KEY UPDATE rules = VALUES(rules)`,
+		[key, JSON.stringify({ friendly: 1, localScore: 1, minPlayers: 1, maxPlayers: 2, cpu: 1, cpuCount: 2, cpuLevel: -1, lounge: 1 })]);
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, key]);
+	await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode)
+	           VALUES (?, 1, ?, ?, 'FFA')`, [queue.insertId, tier.id, key]);
+	const [match]: any = await sql(`SELECT id FROM mklounge_matches WHERE privgame_key = ?`, [key]);
+	for (const player of [playerId, absent])
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [match.id, player]);
+
+	const room: any = await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000) + 3600, key]);
+	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 7, choice_rand = 0 WHERE id = ?`,
+		[room.insertId, playerId]);
+
+	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	const body = await res.text();
+	const karts: any[] = JSON.parse(body.slice(1, body.indexOf(']]') + 2));
+
+	expect(karts.length).toBe(2);
+	const sub = karts.find(k => k[5] === absentName);
+	expect(sub).toBeTruthy();
+	expect(sub[7]).toBe(playerId);
+	expect(body).not.toContain('CPU 1');
+	const [kart]: any = await sql(`SELECT course, controller FROM mkplayers WHERE id = ?`, [absent]);
+	expect(kart).toEqual({ course: room.insertId, controller: playerId });
+
+	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?, ?)`, [playerId, absent]);
+	await sql(`DELETE FROM mkplayers WHERE course IN (?, ?)`, [room.insertId, previousRoom.insertId]);
+	await sql(`DELETE FROM mariokart WHERE link IN (?, ?)`, [key, previousKey]);
 	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
 	await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
 });
