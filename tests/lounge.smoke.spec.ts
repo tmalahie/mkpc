@@ -1699,6 +1699,60 @@ test('an absent member keeps their kart, under a bot, until they come back', asy
 	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
 });
 
+// A substitute lines up where its member finished the last race - whether the member drove it
+// or a bot already stood in for them - rather than on pole, which is where a kart with no
+// place used to land. One that has never raced in the room starts from the back.
+test('a substitute starts from the place its member finished the last race in', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	const key = LOUNGE_KEY_MIN + 77;
+	const [{ id: playerId }]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
+	const [walkedOut, alreadySubbed, neverCame] = await createLoungeBots(3, 'gridsub');
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [key]);
+	await sql(`INSERT INTO mkgameoptions (id, rules, public) VALUES (?, ?, 0)
+	           ON DUPLICATE KEY UPDATE rules = VALUES(rules)`,
+		[key, JSON.stringify({ friendly: 1, localScore: 1, minPlayers: 1, maxPlayers: 4, cpu: 1, cpuLevel: -1, lounge: 1 })]);
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, key]);
+	await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode)
+	           VALUES (?, 1, ?, ?, 'FFA')`, [queue.insertId, tier.id, key]);
+	const [match]: any = await sql(`SELECT id FROM mklounge_matches WHERE privgame_key = ?`, [key]);
+	for (const player of [playerId, walkedOut, alreadySubbed, neverCame])
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [match.id, player]);
+
+	const room: any = await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000) + 3600, key]);
+	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 7, choice_rand = 0 WHERE id = ?`,
+		[room.insertId, playerId]);
+	// the last race's finish: the member who walked out since won it themselves, and the one
+	// already substituted came 2nd under their bot
+	for (const [id, controller, place] of [[walkedOut, 0, 1], [alreadySubbed, playerId, 2], [playerId, 0, 3]])
+		await sql(`INSERT INTO mkplayers (id, course, controller, place, finaltime, finalts) VALUES (?, ?, ?, ?, 0, 0)
+		           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = VALUES(controller), place = VALUES(place)`,
+			[id, room.insertId, controller, place]);
+
+	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	const body = await res.text();
+	const karts: any[] = JSON.parse(body.slice(1, body.indexOf(']]') + 2));
+	const gridPlace = (id: number) => karts.find(k => k[0] === id)[4];
+
+	expect(gridPlace(walkedOut)).toBe(1);
+	expect(gridPlace(alreadySubbed)).toBe(2);
+	expect(gridPlace(playerId)).toBe(3);
+	expect(gridPlace(neverCame)).toBe(4);
+
+	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?, ?, ?, ?)`,
+		[playerId, walkedOut, alreadySubbed, neverCame]);
+	await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);
+	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
+	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+	await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
+});
+
 // "au-delà de 2 bots on devrait pas pouvoir continuer le mogi": a race that would start
 // with a third bot does not start. The mogi is voided, the players still in the room are
 // told so on their way to the results, and only those who left pay for it.
