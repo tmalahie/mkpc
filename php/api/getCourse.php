@@ -88,7 +88,7 @@ if ($id) {
 		mysql_query('UPDATE `mkplayers` SET team=-1 WHERE id='. $id);
 	}
 	function return_success($remainingTtime) {
-		global $newSpectatorId, $newSpectatorState, $nlink, $linkOptions;
+		global $newSpectatorId, $newSpectatorState, $nlink, $nid, $linkOptions;
 		echo '{"found":true,"time":'.max($remainingTtime,12);
 		// The course history has to be here rather than only in setMap.php: the track
 		// selection screen comes first, so a player joining mid-game would otherwise pick
