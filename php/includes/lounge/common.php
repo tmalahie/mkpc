@@ -1782,18 +1782,23 @@ function lounge_finish_match($queueId) {
 			$position = $i + 1;
 			$previousPts = $standing['pts'];
 		}
-		$isWin = ($position === 1) ? 1 : 0;
 		mysql_query(
 			'UPDATE `mklounge_match_players`
 			SET final_score="'. $standing['pts'] .'", final_position="'. $position .'"
 			WHERE `match`="'. $matchId .'" AND player="'. $standing['player'] .'"'
 		);
 		lounge_upsert_player($standing['player'], array(
-			'games' => '1', 'wins' => '"'. $isWin .'"', 'total_score' => '"'. $standing['pts'] .'"'
-		), 'games=games+1, wins=wins+'. $isWin .', total_score=total_score+'. $standing['pts']);
+			'games' => '1', 'total_score' => '"'. $standing['pts'] .'"'
+		), 'games=games+1, total_score=total_score+'. $standing['pts']);
 	}
 
 	lounge_apply_mmr_locked($matchId);
+	mysql_query(
+		'UPDATE `mklounge_players` p
+		INNER JOIN `mklounge_match_players` mp ON mp.player=p.player AND mp.`match`="'. $matchId .'"
+		SET p.wins=p.wins+1
+		WHERE p.season="'. LOUNGE_CURRENT_SEASON .'" AND mp.final_score IS NOT NULL AND mp.mmr_after>mp.mmr_before'
+	);
 
 	mysql_query('UPDATE `mklounge_matches` SET ended_at=NOW() WHERE id="'. $matchId .'"');
 	lounge_unlock_ratings();
@@ -2710,7 +2715,6 @@ function lounge_recompute_season() {
 				if (!isset($counters[$playerId]))
 					$counters[$playerId] = array(0, 0, 0);
 				$counters[$playerId][0]++;
-				$counters[$playerId][1] += (intval($row['final_position']) === 1) ? 1 : 0;
 				$counters[$playerId][2] += intval($row['final_score']);
 			}
 		}
@@ -2743,6 +2747,8 @@ function lounge_recompute_season() {
 			// a table rates every player on it, including one with no opponent left to beat
 			if ($match['rated'] && !is_null($row['final_score']) && is_null($row['mmr_penalty']))
 				$row['mmr_penalty'] = 0;
+			if ($match['rated'] && !is_null($row['final_score']) && ($after > $before))
+				$counters[$playerId][1]++;
 			$ratings[$playerId] = $after;
 			$peaks[$playerId] = max($peaks[$playerId], $after);
 			$updates[$playerId] = array($row, $before, $after);
