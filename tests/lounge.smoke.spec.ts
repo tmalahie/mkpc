@@ -556,7 +556,12 @@ test('the home page Top 10 gains a Ranked view under VS, for eligible players on
 	const short = 'e2e-lounge-top10-short';
 	const met = 'e2e-lounge-top10-met';
 	const shortId = await createEntryBot(short, 500);
-	await createEntryBot(met, 999999);
+	const metId = await createEntryBot(met, 999999);
+	// the ladder this view lists, rather than whichever rated players an earlier spec left
+	await sql(
+		`INSERT INTO mklounge_players (player, season, mmr, peak_mmr, games) VALUES (?, 1, 2500, 2500, 1)
+		 ON DUPLICATE KEY UPDATE mmr = VALUES(mmr), peak_mmr = VALUES(peak_mmr), games = VALUES(games)`,
+		[metId]);
 	const tabs = () => page.locator('.ranking_tab');
 
 	await login(page, met, LOUNGE_BOT_PASSWORD);
@@ -653,6 +658,7 @@ test('the home page Top 10 gains a Ranked view under VS, for eligible players on
 
 	await sql(`DELETE FROM mklounge_queue_members WHERE queue = ?`, [queue.insertId]);
 	await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [queue.insertId]);
+	await sql(`DELETE FROM mklounge_players WHERE player = ?`, [metId]);
 	await sql(`DELETE FROM mkjoueurs WHERE nom IN (?, ?)`, [short, met]);
 	await login(page);
 });
