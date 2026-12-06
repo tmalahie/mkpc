@@ -49,6 +49,14 @@ if ($course) {
 			$toUpate = 'course='.$course.',controller=0,aPts='. $joueur['pts'] .','.$toUpdate0;
 			mysql_query('INSERT INTO `mkplayers` SET id='. $joueur['id'].','.$toUpate.',place=0 ON DUPLICATE KEY UPDATE '.$toUpate);
 		}
+		// A member who walked out still has the place they finished the last race in, whether
+		// they drove it or their substitute did: the substitute starts this race from there.
+		$leftPlaces = array();
+		if (!empty($courseRules->lounge)) {
+			$leftRows = mysql_query('SELECT p.id,p.place FROM `mkplayers` p INNER JOIN `mkjoueurs` j ON p.id=j.id WHERE p.course='.$course.' AND j.course!='.$course.' AND p.place>0');
+			while ($leftRow = mysql_fetch_array($leftRows))
+				$leftPlaces[intval($leftRow['id'])] = intval($leftRow['place']);
+		}
 		mysql_query('DELETE p FROM `mkplayers` p INNER JOIN `mkjoueurs` j ON p.id=j.id WHERE p.course='.$course.' AND j.course!='.$course);
 		$nbPlayers = $i;
 		// A ranked lineup is fixed at launch, so a member missing at the start of a race keeps
@@ -77,8 +85,9 @@ if ($course) {
 		mysql_query('UPDATE `mariokart` SET map='. $map .', time='.$time.' WHERE id='. $course);
 		if (!empty($courseRules->lounge) && $nbPlayers && !$loungeVoided) {
 			foreach (lounge_absent_members($getMap['link'], $course) as $sub) {
-				$toUpate = 'course='.$course.',controller='.$playerIds[count($subIds)%$nbPlayers].',aPts='. $sub['pts'] .','.$toUpdate0;
-				mysql_query('INSERT INTO `mkplayers` SET id='. $sub['id'] .','.$toUpate.',place=0 ON DUPLICATE KEY UPDATE '.$toUpate);
+				$subPlace = isset($leftPlaces[$sub['id']]) ? $leftPlaces[$sub['id']] : LOUNGE_SUB_UNKNOWN_PLACE;
+				$toUpate = 'course='.$course.',controller='.$playerIds[count($subIds)%$nbPlayers].',aPts='. $sub['pts'] .',place='. $subPlace .','.$toUpdate0;
+				mysql_query('INSERT INTO `mkplayers` SET id='. $sub['id'] .','.$toUpate.' ON DUPLICATE KEY UPDATE '.$toUpate);
 				$subIds[] = $sub['id'];
 				$i++;
 			}
