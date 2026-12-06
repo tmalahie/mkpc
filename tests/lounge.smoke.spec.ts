@@ -1,13 +1,14 @@
 import { test, expect } from '@playwright/test';
 import { login as uiLogin, createCircuits, createCup, createMulticup } from './helpers/mkpc';
 import { sql, holdLock } from './helpers/db';
-import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
+import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, sweepLoungeFixturesOnRetry, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
 
 // One file on purpose. join.php puts a player into the tier's existing open queue, so
 // every test here shares that queue whichever account it uses - and Playwright can only
 // serialise tests within a file. Split across files they run in parallel workers and
 // stand in each other's lineups.
 test.describe.configure({ mode: 'serial' });
+sweepLoungeFixturesOnRetry();
 
 // Owns the fixtures this file builds. The "e2e-" prefix is what cleanupCreations
 // sweeps by, so anything created without it would leak.
@@ -864,7 +865,7 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 	await cleanupLoungeQueues();
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
 	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
-	const key = LOUNGE_KEY_MIN + 72;
+	const key = LOUNGE_KEY_MIN + 78;
 	const ids = await createLoungeBots(4, 'livemogi');
 	// launched just now: the page's own tick voids a lineup still out of the room past the join window
 	const queue: any = await sql(
@@ -878,6 +879,10 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 	await sql(`INSERT INTO mkgameoptions (id, rules, public) VALUES (?, ?, 0)`,
 		[key, JSON.stringify({ raceLimit: 12, lounge: 1 })]);
 	await sql(`INSERT INTO mkgamedata (game, aRaceCount, raceCount) VALUES (?, 3, 3)`, [key]);
+	// and the room it is raced in: the same tick takes a mogi with races behind it and no room
+	// for abandoned
+	await sql(`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (1, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000) + 3600, key]);
 	// a mogi already over is only in the recent list
 	await stageFinishedMatch(LOUNGE_KEY_MIN + 73, 'livedone', 'FFA', [
 		{ score: 40, before: 1000, after: 1020, placeBefore: 5, placeAfter: 4 },
@@ -908,6 +913,7 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 		await expect(page.locator('.lounge-lb-live .lounge-match-row', { has: watchOf(key) })).toHaveCount(0);
 	}
 	finally {
+		await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
 		await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
 		await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
 	}
@@ -922,7 +928,8 @@ test('the full standings carry every column but the two the staff struck out', a
 
 	await login(page);
 	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard');
-	await page.locator('.lounge-lb-card').first().locator('.lounge-lb-viewall').click();
+	// scoped to the split: a mogi still being raced puts its "Live now" card ahead of it
+	await page.locator('.lounge-lb-split .lounge-lb-card').first().locator('.lounge-lb-viewall').click();
 	await expect(page.locator('#lounge-lb-bar')).toHaveText('Season standings');
 
 	const headers = await page.locator('.lounge-lb-stats th').allTextContents();
