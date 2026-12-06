@@ -16,6 +16,8 @@ require_once('../../includes/getRights.php');
 echo json_encode(array(
 	'me' => intval($id),
 	'can_edit' => hasRight('lounge'),
-	'matches' => lounge_recent_matches($limit)
+	'matches' => lounge_recent_matches($limit),
+	'live' => lounge_live_matches(),
+	'multicup_id' => lounge_get_season_multicup()
 ));
 mysql_close();
