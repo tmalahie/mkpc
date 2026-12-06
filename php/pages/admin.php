@@ -34,7 +34,7 @@ else {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <style type="text/css">
 h2 {
 	margin-bottom: 5px;

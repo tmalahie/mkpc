@@ -181,11 +181,11 @@ if (isset($profileId)) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <link rel="stylesheet" type="text/css" href="styles/challenge-creations.css?reload=1" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 
-<script type="text/javascript" src="scripts/topic.js"></script>
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <script type="text/javascript" src="scripts/profile.js"></script>
 <script type="text/javascript" src="scripts/posticons.js?reload=1"></script>
 

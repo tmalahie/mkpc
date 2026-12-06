@@ -39,7 +39,7 @@ if (isset($_POST['pseudo']) && isset($_POST['code'])) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=2" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <?php
 include('../includes/o_online.php');
 ?>

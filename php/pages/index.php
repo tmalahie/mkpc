@@ -1040,7 +1040,7 @@ var loadingMsg = "<?= t('home.loading') ?>";
 <script defer src="scripts/slider.js"></script>
 <script defer src="scripts/photoswipe.min.js"></script>
 <script defer src="scripts/init-diapos.js"></script>
-<script defer src="scripts/sidebars.js"></script>
+<script defer src="scripts/sidebars.js?reload=1"></script>
 <script type="text/javascript">
 var last_tz = '<?php echo isset($_COOKIE['tz']) ? addslashes($_COOKIE['tz']):''; ?>';
 </script>

@@ -40,7 +40,7 @@ include('../includes/advent-challenges.php');
 $adventChallengesUntil = get_challenges_until($day);
 ?>
 <script src="scripts/jquery.min.js"></script>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <style type="text/css">
 .advent-description {
 	margin-left: 20px;

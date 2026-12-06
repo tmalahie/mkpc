@@ -23,7 +23,7 @@ if ($hthumbnail) {
 	<?php
 }
 ?>
-<link rel="stylesheet" href="styles/main.css?reload=1" />
+<link rel="stylesheet" href="styles/main.css?reload=2" />
 <?php
 require_once('advent-topic.php');
 if ($adventEnabled)

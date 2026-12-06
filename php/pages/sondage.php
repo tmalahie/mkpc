@@ -43,7 +43,7 @@ if (isset($_GET['id'])) {
 include('../includes/heads.php');
 ?>
 <link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <style type="text/css">
 .reset_button {
 	display: inline-block;
