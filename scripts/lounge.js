@@ -390,6 +390,11 @@
 		return wrap;
 	}
 
+	function matchTitle(match) {
+		if (match.number) return toLanguage('Match #', 'Mogi n°') + match.number;
+		return match.cancelled_reason ? toLanguage('Voided mogi', 'Mogi annulé') : 'Mogi';
+	}
+
 	function matchListEl(matches, me, showMine) {
 		var list = document.createElement('table');
 		list.className = 'lounge-matchlist';
@@ -397,7 +402,7 @@
 			var match = matches[i];
 			var href = lbUrl({ match: match.id });
 			var cells = [
-				lbCell('td', 'lounge-match-id', lbLink('lounge-match-link', '#' + match.id, href)),
+				lbCell('td', 'lounge-match-id', lbLink('lounge-match-link', '#' + match.number, href)),
 				lbCell('td', 'lounge-match-chips', matchScoreChips(match))
 			];
 			if (showMine) {
@@ -481,7 +486,6 @@
 			watch.target = '_top';
 			var race = Math.min(match.race + 1, match.races);
 			list.appendChild(lbRow('lounge-match-row', [
-				lbCell('td', 'lounge-match-id', '#' + match.id),
 				lbCell('td', 'lounge-live-mode', match.tier_label + ' · ' + match.mode),
 				lbCell('td', 'lounge-live-race', toLanguage('Race ', 'Course ') + race + '/' + match.races),
 				lbCell('td', 'lounge-live-players-cell', liveMatchPlayers(match)),
@@ -804,7 +808,7 @@
 
 			var head = document.createElement('div');
 			head.className = 'lounge-profile-head';
-			head.appendChild(lbCell('h2', 'lounge-profile-name', toLanguage('Match #', 'Mogi n°') + match.id));
+			head.appendChild(lbCell('h2', 'lounge-profile-name', matchTitle(match)));
 			head.appendChild(matchStepsEl(match));
 			head.appendChild(lbCell('span', 'lounge-profile-when', timeAgo(match.ended_ago)));
 			container.appendChild(head);
@@ -898,8 +902,8 @@
 			if (!data || data.error) return;
 			var form = document.createElement('form');
 			form.className = 'lounge-table-editor';
-			form.appendChild(lbCell('h2', 'lounge-profile-name', matchId
-				? (toLanguage('Match #', 'Mogi n°') + matchId)
+			form.appendChild(lbCell('h2', 'lounge-profile-name', data.match
+				? matchTitle(data.match)
 				: toLanguage('New table', 'Nouveau tableau')));
 
 			var tier = null, playedAt = null;
@@ -997,8 +1001,8 @@
 				remove.textContent = toLanguage('Delete this mogi', 'Supprimer ce mogi');
 				remove.addEventListener('click', function() {
 					if (!confirm(toLanguage(
-						'Delete mogi #' + matchId + '? Every mogi played since is recalculated without it.',
-						'Supprimer le mogi n°' + matchId + ' ? Tous les mogis joués depuis sont recalculés sans lui.'))) return;
+						'Delete this mogi? Every mogi played since is recalculated without it.',
+						'Supprimer ce mogi ? Tous les mogis joués depuis sont recalculés sans lui.'))) return;
 					postJSON('lounge/edit-match.php', 'action=delete&match=' + matchId, function(res) {
 						if (!res) return;
 						showErrors(res.errors || []);
