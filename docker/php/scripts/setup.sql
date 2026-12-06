@@ -2450,5 +2450,5 @@ INSERT INTO mkmigrations SET name="20261122-2301-lounge-season-1-launch.php";
 INSERT INTO mkmigrations SET name="20261123-1200-lounge-season-1-tiers.sql";
 INSERT INTO mkmigrations SET name="20261123-1300-lounge-staff-placements.sql";
 INSERT INTO mkmigrations SET name="20261206-1200-lounge-season-1-reset.php";
-INSERT INTO mkmigrations SET name="20261206-2100-lounge-wins-from-rating.sql";
+INSERT INTO mkmigrations SET name="20261206-2100-lounge-wins-from-rating.php";
 INSERT INTO mkmigrations SET name="20261206-2200-lounge-lost-substitute-points.php";
