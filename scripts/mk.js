@@ -15626,7 +15626,7 @@ var challengeRules = {
 		"success": function(scope) {
 			if (!knockoutState || (knockoutState.elims != (scope.value||0)) || (knockoutState.interval != (scope.interval||1)))
 				return false;
-			return oMap.sections || (oMap.tours == getKnockoutLaps(scope.laps));
+			return !!oMap.sections || (oMap.tours == getKnockoutLaps(scope.laps));
 		}
 	},
 	"participants": {
