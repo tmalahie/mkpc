@@ -296,14 +296,12 @@ function lounge_discord_mllu_text() {
 
 	$footer = array('', '-# Last updated <t:'. time() .':R>');
 	$live = lounge_discord_live_lines();
-	$hidden = 0;
-	while (count($live)) {
+	for ($shown = count($live); count($live) && ($shown >= 0); $shown--) {
+		$hidden = count($live) - $shown;
 		$extra = $hidden ? array('…and '. $hidden .' more on the site') : array();
-		$text = implode("\n", array_merge($lines, array('', 'In progress:'), $live, $extra, $footer));
+		$text = implode("\n", array_merge($lines, array('', 'In progress:'), array_slice($live, 0, $shown), $extra, $footer));
 		if (strlen($text) <= LOUNGE_DISCORD_MAX_LENGTH)
 			return $text;
-		array_pop($live);
-		$hidden++;
 	}
 	return implode("\n", array_merge($lines, $footer));
 }
