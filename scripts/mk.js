@@ -15624,7 +15624,9 @@ var challengeRules = {
 	},
 	"knockout": {
 		"success": function(scope) {
-			return !!knockoutState && (knockoutState.elims == (scope.value||0));
+			if (!knockoutState || (knockoutState.elims != (scope.value||0)) || (knockoutState.interval != (scope.interval||1)))
+				return false;
+			return oMap.sections || (oMap.tours == getKnockoutLaps(scope.laps));
 		}
 	},
 	"participants": {
@@ -18274,10 +18276,12 @@ function applyKnockoutLaps() {
 	var settings = getKnockoutSettings();
 	if (!settings || oMap.sections)
 		return;
-	if (settings.laps)
-		oMap.tours = settings.laps;
-	else if (oMap.tours < 2)
-		oMap.tours = 3;
+	oMap.tours = getKnockoutLaps(settings.laps);
+}
+function getKnockoutLaps(laps) {
+	if (laps)
+		return laps;
+	return (oMap.trackTours < 2) ? 3 : oMap.trackTours;
 }
 function getKnockoutGateLaps(nbLaps, interval) {
 	var res = [];
@@ -18324,18 +18328,19 @@ function initKnockout() {
 		totalElims += schedule[i];
 	if (!totalElims)
 		return;
-	var survivors = [], crossed = [];
+	var survivors = [], qualified = [];
 	var remaining = aKarts.length;
 	for (var i=0;i<schedule.length;i++) {
 		remaining -= schedule[i];
 		survivors.push(remaining);
-		crossed.push(0);
+		qualified.push([]);
 	}
 	knockoutState = {
 		elims: settings.elims,
+		interval: settings.interval || 1,
 		gateLaps: gateLaps,
 		survivors: survivors,
-		crossed: crossed,
+		qualified: qualified,
 		pendingGates: [],
 		fadingKarts: [],
 		playersOut: [],
@@ -18355,8 +18360,11 @@ function knockoutGateCrossed(oKart) {
 	var gateId = knockoutState.gateLaps.indexOf(oKart.tours-1);
 	if (gateId == -1)
 		return;
-	knockoutState.crossed[gateId]++;
-	if (knockoutState.crossed[gateId] == knockoutState.survivors[gateId])
+	var gateQualified = knockoutState.qualified[gateId];
+	if (gateQualified.length >= knockoutState.survivors[gateId])
+		return;
+	gateQualified.push(oKart);
+	if (gateQualified.length == knockoutState.survivors[gateId])
 		knockoutState.pendingGates.push(gateId);
 }
 function getNbRacingKarts() {
@@ -18384,10 +18392,10 @@ function handleKnockout() {
 		var aRankScores = getRankScores();
 		while (knockoutState.pendingGates.length) {
 			var gateId = knockoutState.pendingGates.shift();
-			var gateLap = knockoutState.gateLaps[gateId];
+			var gateQualified = knockoutState.qualified[gateId];
 			var eliminatedIds = [];
 			for (var i=0;i<aKarts.length;i++) {
-				if (!aKarts[i].loose && (aKarts[i].tours <= gateLap))
+				if (!aKarts[i].loose && (gateQualified.indexOf(aKarts[i]) == -1))
 					eliminatedIds.push(i);
 			}
 			eliminatedIds.sort(function(i,j) {
