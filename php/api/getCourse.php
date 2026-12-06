@@ -17,6 +17,17 @@ if ($id) {
 		if (lounge_is_outsider($nlink, $id))
 			$noJoin = true;
 	}
+	// A member whose mogi is running only ever takes a seat in its room, even from a tab that was
+	// already open: sitting anywhere else would move their kart out of the mogi.
+	if (!$noJoin) {
+		require_once('../includes/lounge/common.php');
+		$liveMatchKey = lounge_player_live_match_key($id);
+		if ($liveMatchKey && ($nlink != $liveMatchKey)) {
+			echo '{"found":false}';
+			mysql_close();
+			exit;
+		}
+	}
 	if ($noJoin) $linkOptions->rules->maxPlayers += 1000; // hack to remove max player restriction if spectator mode enabled
 
 	function addLog($msg) {
