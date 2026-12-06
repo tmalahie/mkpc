@@ -1550,17 +1550,26 @@ function lounge_strike_dropouts($privgameKey, $course = 0) {
 		   AND gp.controller=0'
 		: 'LEFT JOIN (`mkplayers` gp INNER JOIN `mariokart` c ON c.id=gp.course
 		   AND c.link="'. intval($privgameKey) .'") ON gp.id=mp.player AND gp.controller=0';
-	$missing = mysql_query(
-		'SELECT mp.player FROM `mklounge_match_players` mp
+	$lineup = mysql_query(
+		'SELECT mp.player, mp.strike_reason, MAX(gp.id IS NOT NULL) AS in_room FROM `mklounge_match_players` mp
 		INNER JOIN `mklounge_matches` m ON m.id=mp.`match` AND m.privgame_key="'. intval($privgameKey) .'"
 		INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status="launched"
 			AND q.launched_at < (NOW() - INTERVAL '. intval(lounge_setting('join_timeout_seconds')) .' SECOND)
 		'. $inRoom .'
-		WHERE mp.strike_reason IS NULL AND gp.id IS NULL'
+		GROUP BY mp.player, mp.strike_reason'
 	);
 	$players = array();
-	while ($row = mysql_fetch_array($missing))
-		$players[] = intval($row['player']);
+	$anyoneInRoom = false;
+	while ($row = mysql_fetch_array($lineup)) {
+		if ($row['in_room'])
+			$anyoneInRoom = true;
+		elseif (is_null($row['strike_reason']))
+			$players[] = intval($row['player']);
+	}
+	// The room empties for everyone at once when the game restarts a race that nobody could
+	// finish; a walkout is one member missing while the others are still there.
+	if (!$anyoneInRoom)
+		return;
 
 	global $q;
 	foreach ($players as $playerId) {

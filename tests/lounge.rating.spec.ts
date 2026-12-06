@@ -264,6 +264,26 @@ test('a player who walks out mid-mogi is struck and replaced', async ({ page }) 
 	expect(again.strikes).toBe(1);
 });
 
+// A race nobody can finish makes the game restart it, which empties the room for everyone at
+// once. That is the room being reset, not the whole lineup walking out.
+test('a room emptied for everyone at once strikes nobody', async ({ page }) => {
+	await login(page);
+	const key = LOUNGE_KEY_MIN + 71;
+	const { players } = await stageLaunchedMatch('roomreset', key, 4, 4, 3);
+
+	await sql(`DELETE FROM mkplayers WHERE id IN (?)`, [players]);
+	await tick(page);
+
+	const struck: any = await sql(
+		`SELECT player FROM mklounge_players WHERE player IN (?) AND strikes > 0`, [players]);
+	expect(struck).toEqual([]);
+	const reasons: any = await sql(
+		`SELECT mp.strike_reason FROM mklounge_match_players mp
+		 JOIN mklounge_matches m ON m.id = mp.\`match\`
+		 WHERE m.privgame_key = ? AND mp.strike_reason IS NOT NULL`, [key]);
+	expect(reasons).toEqual([]);
+});
+
 // "si tu as rate plus de 4 courses tu prends -25, si tu as joue au moins 8 courses mais rate
 // au moins une tu prends -10". The bot races in the absentee's place, so they are rated on the
 // result it produced and the absence is charged on top of it - rather than going unrated,
