@@ -1987,6 +1987,54 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 	return $matches;
 }
 
+// Mogis being raced right now, with what it takes to watch one: anyone outside the lineup who
+// opens the room's link joins it as a spectator.
+function lounge_live_matches() {
+	$matches = array();
+	$byId = array();
+	$res = mysql_query(
+		'SELECT m.id, m.mode, m.privgame_key, t.label AS tier_label,
+			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(m.started_at) AS started_ago
+		FROM `mklounge_matches` m
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status="launched"
+		INNER JOIN `mklounge_tiers` t ON t.id=m.tier
+		WHERE m.season="'. LOUNGE_CURRENT_SEASON .'" AND m.ended_at IS NULL
+			AND m.cancelled_reason IS NULL AND m.privgame_key IS NOT NULL
+		ORDER BY m.started_at, m.id'
+	);
+	while ($row = mysql_fetch_array($res)) {
+		$key = intval($row['privgame_key']);
+		$matches[] = array(
+			'id' => intval($row['id']),
+			'mode' => $row['mode'],
+			'tier_label' => $row['tier_label'],
+			'started_ago' => intval($row['started_ago']),
+			'race' => lounge_match_race_count($key),
+			'races' => lounge_room_race_limit($key),
+			'key' => $key,
+			'players' => array()
+		);
+		$byId[intval($row['id'])] = count($matches) - 1;
+	}
+	if (!count($matches))
+		return $matches;
+	$res = mysql_query(
+		'SELECT mp.`match`, mp.player, mp.team, j.nom
+		FROM `mklounge_match_players` mp
+		INNER JOIN `mkjoueurs` j ON j.id=mp.player
+		WHERE mp.`match` IN ('. implode(',', array_keys($byId)) .')
+		ORDER BY mp.team, j.nom'
+	);
+	while ($row = mysql_fetch_array($res)) {
+		$matches[$byId[intval($row['match'])]]['players'][] = array(
+			'id' => intval($row['player']),
+			'name' => $row['nom'],
+			'team' => is_null($row['team']) ? null : intval($row['team'])
+		);
+	}
+	return $matches;
+}
+
 function lounge_compare_team_score($a, $b) {
 	if ($a['score'] === $b['score'])
 		return $a['team'] - $b['team'];

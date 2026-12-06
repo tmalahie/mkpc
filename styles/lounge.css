@@ -1275,6 +1275,64 @@ a.lounge-lb-pagerbutton {
 	font-size: 12px;
 }
 
+/* Mogis being raced right now, above the split: who is in each and a way in to watch. */
+.lounge-lb-live {
+	margin-bottom: 14px;
+}
+
+.lounge-livelist .lounge-match-row:hover td {
+	cursor: default;
+}
+
+.lounge-live-mode,
+.lounge-live-race {
+	white-space: nowrap;
+	color: var(--lounge-dim);
+	font-size: 12px;
+}
+
+.lounge-live-players {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 10px;
+	font-size: 12px;
+}
+
+.lounge-live-team {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 4px 8px;
+	padding: 1px 7px;
+	border: solid 1px var(--lounge-frame);
+	border-radius: 3px;
+}
+
+.lounge-live-action {
+	width: 1%;
+	text-align: right;
+}
+
+.lounge-live-watch {
+	display: inline-block;
+	background: var(--lounge-btn);
+	color: var(--lounge-hot);
+	border: outset 2px var(--lounge-frame);
+	border-radius: 5px;
+	font-size: 13px;
+	font-weight: bold;
+	padding: 3px 12px;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.lounge-live-watch:hover {
+	background: var(--lounge-btn-hover);
+}
+
+.lounge-live-watch:active {
+	border-style: inset;
+}
+
 .lounge-matchchips {
 	display: flex;
 	flex-wrap: wrap;
