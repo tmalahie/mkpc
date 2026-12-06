@@ -866,9 +866,10 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
 	const key = LOUNGE_KEY_MIN + 72;
 	const ids = await createLoungeBots(4, 'livemogi');
+	// launched just now: the page's own tick voids a lineup still out of the room past the join window
 	const queue: any = await sql(
 		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
-		 VALUES (1, ?, 'launched', ?, NOW() - INTERVAL 5 MINUTE)`, [tier.id, key]);
+		 VALUES (1, ?, 'launched', ?, NOW())`, [tier.id, key]);
 	const live: any = await sql(
 		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, started_at)
 		 VALUES (?, 1, ?, ?, 'FFA', NOW() - INTERVAL 5 MINUTE)`, [queue.insertId, tier.id, key]);

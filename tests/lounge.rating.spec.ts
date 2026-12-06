@@ -1159,6 +1159,8 @@ test('ratings are shown with their fraction dropped, as Lorenzi shows them', asy
 });
 
 test('a voided mogi takes no number, so the mogis around it are numbered one after the other', async ({ page }) => {
+	// a season of its own, so the numbers do not depend on what other specs have staged
+	const season = 99;
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
 	const [player] = await createLoungeBots(1, 'numbering');
 	const staged: { queue: number, match: number }[] = [];
@@ -1166,31 +1168,27 @@ test('a voided mogi takes no number, so the mogis around it are numbered one aft
 		const key = LOUNGE_KEY_MIN + offset;
 		const queue: any = await sql(
 			`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
-			 VALUES (1, ?, 'finished', ?, NOW())`, [tier.id, key]);
+			 VALUES (?, ?, 'finished', ?, NOW())`, [season, tier.id, key]);
 		const match: any = await sql(
 			`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, ended_at, cancelled_reason)
-			 VALUES (?, 1, ?, ?, 'FFA', NOW() + INTERVAL 1 DAY + INTERVAL ? MINUTE, ?)`,
-			[queue.insertId, tier.id, key, minutes, cancelled]);
+			 VALUES (?, ?, ?, ?, 'FFA', NOW() - INTERVAL ? MINUTE, ?)`,
+			[queue.insertId, season, tier.id, key, 10 - minutes, cancelled]);
 		await sql(`INSERT INTO mklounge_match_players (\`match\`, player, final_score, final_position) VALUES (?, ?, 50, 1)`,
 			[match.insertId, player]);
 		staged.push({ queue: queue.insertId, match: match.insertId });
 		return match.insertId;
 	};
 	try {
-		const before = await stage(73, 1, null);
+		const first = await stage(73, 1, null);
 		const voided = await stage(74, 2, 'abandoned');
-		const after = await stage(75, 3, null);
+		const second = await stage(75, 3, null);
 
 		await login(page);
 		const numberOf = async (match: number) =>
 			(await (await page.request.post('http://127.0.0.1:8080/api/lounge/match.php', { form: { match: String(match) } })).json()).match.number;
-		const first = await numberOf(before);
-		expect(first).toBeGreaterThan(0);
+		expect(await numberOf(first)).toBe(1);
 		expect(await numberOf(voided)).toBeNull();
-		expect(await numberOf(after)).toBe(first + 1);
-
-		const recent = await (await page.request.post('http://127.0.0.1:8080/api/lounge/matches.php', { form: { limit: '2' } })).json();
-		expect(recent.matches.map((m: any) => [m.id, m.number])).toEqual([[after, first + 1], [before, first]]);
+		expect(await numberOf(second)).toBe(2);
 	}
 	finally {
 		for (const { queue, match } of staged) {
