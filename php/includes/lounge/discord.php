@@ -141,6 +141,8 @@ function lounge_state_set($name, $value) {
 // "@here +3" means "three more needed": to reach the minimum while the lineup is still
 // gathering, and to fill it once the mogi is already going to happen. That is the reading of
 // Fways' worked examples, where 1/2/3 players ask for +3/+2/+1 and 4 players asks for +4.
+// The threshold pings therefore read +4 at the minimum and +1 one short of full; the
+// 30-minute reminder can still fire below the minimum.
 function lounge_discord_ping_line($playerCount, $minPlayers, $maxPlayers) {
 	$needed = ($playerCount < $minPlayers)
 		? ($minPlayers - $playerCount)
@@ -186,13 +188,33 @@ function lounge_discord_mogi_list($queue, $event = '', $ping = '') {
 	return implode("\n", $lines);
 }
 
-function lounge_discord_should_ping($queueId, $playerCount, $minPlayers, $wasBelowMin) {
-	// the first player to gather a lineup, and the moment it becomes a real mogi
-	if ($playerCount === 1)
-		return true;
-	if ($wasBelowMin && ($playerCount >= $minPlayers))
-		return true;
-	return false;
+// The lineup is called out twice: when it becomes a real mogi, and when one more player fills
+// it. Pinging the first player too let anyone spam the channel by joining and dropping an empty
+// queue in a loop. Each call-out is claimed on the queue, so a lineup that dips under a
+// threshold and climbs back over it does not ping again.
+function lounge_discord_ping_thresholds($minPlayers, $maxPlayers) {
+	$thresholds = array($minPlayers);
+	if (($maxPlayers - 1) > $minPlayers)
+		$thresholds[] = $maxPlayers - 1;
+	return $thresholds;
+}
+
+function lounge_discord_claim_threshold_ping($queueId, $playerCount) {
+	$thresholds = lounge_discord_ping_thresholds(
+		lounge_queue_min_players($queueId), lounge_setting('ready_threshold')
+	);
+	$reached = 0;
+	foreach ($thresholds as $threshold) {
+		if ($playerCount >= $threshold)
+			$reached = $threshold;
+	}
+	if (!$reached)
+		return false;
+	mysql_query(
+		'UPDATE `mklounge_queues` SET discord_ping_players="'. intval($reached) .'"
+		WHERE id="'. intval($queueId) .'" AND IFNULL(discord_ping_players,0) < '. intval($reached)
+	);
+	return mysql_affected_rows() > 0;
 }
 
 function lounge_discord_mark_ping($queueId) {

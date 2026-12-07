@@ -95,7 +95,6 @@ mysql_query('SELECT RELEASE_LOCK("mkpc-lounge-join-'. intval($id) .'")');
 
 $count = lounge_active_member_count($queueId);
 lounge_log('queue_joined', array('player' => $id, 'queue' => $queueId), array('tier' => $tierId, 'players' => $count, 'mmr' => $playerState['mmr']));
-$wasBelowMin = ($count - 1) < lounge_queue_min_players($queueId);
 lounge_update_queue_status($queueId);
 
 lounge_notify_queue_join($queueId, $id);
@@ -105,7 +104,7 @@ $name = mysql_fetch_array(mysql_query('SELECT nom FROM `mkjoueurs` WHERE id="'. 
 lounge_discord_announce(
 	$queueId,
 	$name['nom'] .' has joined the mogi -- '. $count .' player'. (($count === 1) ? '' : 's'),
-	lounge_discord_should_ping($queueId, $count, lounge_queue_min_players($queueId), $wasBelowMin)
+	lounge_discord_claim_threshold_ping($queueId, $count)
 );
 
 echo json_encode(array('queue' => lounge_queue_state($queueId, $id)));
