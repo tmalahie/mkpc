@@ -193,6 +193,9 @@ test('a member races the character they queued with on the stats they gave it', 
 		}
 	}
 	finally {
+		// selecting it also put it first in the device's recent characters
+		await sql(`UPDATE mkpersosel SET perso1 = perso2, perso2 = -1 WHERE perso1 = ?`, [charId]);
+		await sql(`UPDATE mkpersosel SET perso2 = -1 WHERE perso2 = ?`, [charId]);
 		await sql(`DELETE FROM mkchisto WHERE id = ?`, [charId]);
 		await sql(`DELETE FROM mkchars WHERE id = ?`, [charId]);
 	}
