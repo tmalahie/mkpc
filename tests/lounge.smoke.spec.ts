@@ -130,8 +130,13 @@ test('joining a tier transitions to the waiting screen and dropping returns', as
 	await expect(waiting.locator('.lounge-member')).toHaveCount(1);
 	await expect(waiting.locator('.lounge-member.is-self')).toHaveCount(1);
 
+	// rule 3a holds the drop back for a while; aged past it, the next poll releases it
 	const drop = waiting.locator('.lounge-drop');
-	await expect(drop).toBeVisible();
+	await expect(drop).toBeDisabled();
+	await expect(drop).toHaveText(/^Drop \(\d+s\)$/);
+	await ageJoins();
+	await expect(drop).toBeEnabled();
+	await expect(drop).toHaveText('Drop');
 	await drop.click();
 
 	await expect(page.locator('#lounge-tiers')).toBeVisible();
@@ -1446,6 +1451,8 @@ test('leaving the page while queued is guarded, and released on drop', async ({ 
 	expect(guardedWhileQueued).toBe(true);
 
 	// dropping releases it, so a player who left the queue is not nagged
+	await ageJoins();
+	await expect(page.locator('.lounge-drop')).toBeEnabled();
 	await page.locator('.lounge-drop').click();
 	await expect(page.locator('.lounge-tier').first()).toBeVisible();
 	const guardedAfterDrop = await page.evaluate(() => {
@@ -2928,6 +2935,55 @@ test('a link that ended up with two rooms seats its whole lineup in the older on
 	await login(page);
 	await cleanupLoungeQueues(loungeBotPattern('tworooms'));
 });
+
+// Mogi #27: a member came straight from an earlier game, whose kart row was still there with its
+// last heartbeat. A waiting player only counts while that heartbeat is fresh or blank, so the
+// rest of the lineup never saw them, and even relaxed to the six who came the room waited three
+// minutes for the seventh. They come in either by joining the link's room, or by turning their
+// old room into it when they are first.
+async function giveStaleKart(player: number, course: number) {
+	const tenMinutesAgo = Math.round((Date.now() - 600000) / 67);
+	await sql(`INSERT INTO mkplayers (id, course, controller, connecte, place, finaltime, finalts) VALUES (?, ?, 0, ?, 3, 0, 0)
+	           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = 0, connecte = VALUES(connecte)`,
+		[player, course, tenMinutesAgo]);
+}
+
+for (const firstIn of ['the others open', 'they open'] as const) {
+	test(`a member with a kart left over from an earlier game counts toward the start when ${firstIn} the link first`, async ({ page }) => {
+		await login(page);
+		await cleanupLoungeQueues();
+		await quietLadder();
+		const tag = firstIn === 'the others open' ? 'stalejoin' : 'staleopen';
+		const key = LOUNGE_KEY_MIN + (firstIn === 'the others open' ? 104 : 105);
+		const { bots } = await stageLaunchedMogi(tag, key, 2);
+		const [fresh, stale] = bots;
+		const oldRoom = (await sql(
+			`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (0, UNIX_TIMESTAMP(NOW())-600, 0, 0, 0)`
+		)).insertId;
+		await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [oldRoom, stale]);
+		await giveStaleKart(stale, oldRoom);
+
+		const open = async (player: number) => {
+			await login(page, loungeBotName(tag, bots.indexOf(player) + 1), LOUNGE_BOT_PASSWORD);
+			const res = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+			return JSON.parse(await res.text()).found;
+		};
+		try {
+			const order = firstIn === 'the others open' ? [fresh, stale] : [stale, fresh];
+			await open(order[0]);
+			await open(order[1]);
+			expect(await open(fresh)).toBe(true);
+			expect(await open(stale)).toBe(true);
+		}
+		finally {
+			await sql(`DELETE FROM mkplayers WHERE id IN (?)`, [bots]);
+			await sql(`DELETE FROM mariokart WHERE id = ? OR link = ?`, [oldRoom, key]);
+			await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
+			await login(page);
+			await cleanupLoungeQueues(loungeBotPattern(tag));
+		}
+	});
+}
 
 // What mogi #24's lineup was charged for: all five sat on the link for the whole join window,
 // matchmaking never seated them, and the timeout took an empty room for a lineup that never came
