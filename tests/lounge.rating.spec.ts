@@ -236,12 +236,13 @@ test('a partial lineup still plays, and only the absentee is struck', async ({ p
 
 // "si un joueur est déconnecté durant la partie [...] il est remplacé par un bot et le
 // joueur reçoit un strike" - the mogi carries on without the player who walked out.
+// Past race 4, that is: before it, staff's grace applies (see the next test).
 test('a player who walks out mid-mogi is struck and replaced', async ({ page }) => {
 	await login(page);
 	const key = LOUNGE_KEY_MIN + 23;
-	const { queueId, players } = await stageLaunchedMatch('walkout', key, 4, 4, 3);
+	const { queueId, players } = await stageLaunchedMatch('walkout', key, 4, 4, 5);
 
-	// one of them leaves the room three races in
+	// one of them leaves the room five races in
 	await sql(`DELETE FROM mkplayers WHERE id = ?`, [players[3]]);
 	await tick(page);
 
@@ -264,6 +265,38 @@ test('a player who walks out mid-mogi is struck and replaced', async ({ page }) 
 	await tick(page);
 	const [again]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ?`, [players[3]]);
 	expect(again.strikes).toBe(1);
+});
+
+// Before race 4 a walkout is only pending: it waits for race 4 to start to know whether the
+// player came back. A mogi abandoned before then rates nobody, and strikes nobody either.
+test('a walkout before race 4 is pending, and an abandoned mogi clears it', async ({ page }) => {
+	await login(page);
+	const key = LOUNGE_KEY_MIN + 118;
+	const { queueId, matchId, players } = await stageLaunchedMatch('gracewalk', key, 4, 4, 2);
+
+	await sql(`DELETE FROM mkplayers WHERE id = ?`, [players[3]]);
+	await tick(page);
+
+	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
+	expect(queue.status).toBe('launched');
+	const [pending]: any = await sql(
+		`SELECT strike_reason FROM mklounge_match_players WHERE \`match\` = ? AND player = ?`, [matchId, players[3]]);
+	expect(pending.strike_reason).toBe('pending:disconnect');
+	const struck: any = await sql(`SELECT player FROM mklounge_players WHERE player = ? AND strikes > 0`, [players[3]]);
+	expect(struck).toEqual([]);
+
+	// the room is gone, so the mogi is abandoned before race 4 ever starts
+	await sql(`DELETE FROM mkplayers WHERE id IN (?)`, [players]);
+	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
+	await tick(page);
+
+	const [abandoned]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
+	expect(abandoned.status).toBe('cancelled');
+	const [cleared]: any = await sql(
+		`SELECT strike_reason FROM mklounge_match_players WHERE \`match\` = ? AND player = ?`, [matchId, players[3]]);
+	expect(cleared.strike_reason).toBeNull();
+	const stillStruck: any = await sql(`SELECT player FROM mklounge_players WHERE player = ? AND strikes > 0`, [players[3]]);
+	expect(stillStruck).toEqual([]);
 });
 
 // A race nobody can finish makes the game restart it, which empties the room for everyone at

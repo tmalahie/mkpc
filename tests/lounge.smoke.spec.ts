@@ -1881,10 +1881,113 @@ test('a mogi that would need a third bot is voided at the next race', async ({ p
 	await expect(page.locator('.lounge-results-sub')).toContainText('too many players left');
 	await expect(page.locator('.lounge-ratings-row')).toHaveCount(3);
 
+	// the two who never came back before the void are struck for it, as is the one who just left
+	const reasons: any = await sql(
+		`SELECT mp.player, mp.strike_reason, p.strikes FROM mklounge_match_players mp
+		 LEFT JOIN mklounge_players p ON p.player = mp.player AND p.season = 1
+		 WHERE mp.\`match\` = ?`, [match.id]);
+	for (const leaver of leavers) {
+		const row = reasons.find((r: any) => r.player === leaver);
+		expect(row.strike_reason).toBe('disconnect');
+		expect(row.strikes).toBe(1);
+	}
+	expect(reasons.find((r: any) => r.player === playerId).strike_reason).toBeNull();
+
 	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?)`, [[playerId, ...leavers]]);
 	await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);
 	await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
 	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+});
+
+// Staff's rule of 7 Dec 2026: a member subbed out - usually a tab left in the background
+// through the track vote - is not struck if they are back before race 4 starts. The race-4
+// start strikes whoever is still away, and from then on a walkout is struck at once.
+test('a member subbed out is only struck if still away when race 4 starts', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	const key = LOUNGE_KEY_MIN + 117;
+	const [{ id: playerId }]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
+	const [returner, stayer, late] = await createLoungeBots(3, 'gracerace');
+	const lineup = [playerId, returner, stayer, late];
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [key]);
+	await sql(`INSERT INTO mkgameoptions (id, rules, public) VALUES (?, ?, 0)
+	           ON DUPLICATE KEY UPDATE rules = VALUES(rules)`,
+		[key, JSON.stringify({ friendly: 1, localScore: 1, minPlayers: 1, maxPlayers: 4, cpu: 1, cpuLevel: -1, raceLimit: 12, lounge: 1 })]);
+	const queue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+		 VALUES (1, ?, 'launched', ?, NOW() - INTERVAL 10 MINUTE)`, [tier.id, key]);
+	await sql(`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode)
+	           VALUES (?, 1, ?, ?, 'FFA')`, [queue.insertId, tier.id, key]);
+	const [match]: any = await sql(`SELECT id FROM mklounge_matches WHERE privgame_key = ?`, [key]);
+	for (const player of lineup) {
+		await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [queue.insertId, player]);
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [match.id, player]);
+	}
+	await sql(`INSERT INTO mkgamedata (game, aRaceCount, raceCount) VALUES (?, 1, 1)`, [key]);
+	const room: any = await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`,
+		[Math.floor(Date.now() / 1000) + 3600, key]);
+	const startRace = async (racesDone: number) => {
+		await sql(`UPDATE mkgamedata SET aRaceCount = ?, raceCount = ? WHERE game = ?`, [racesDone, racesDone, key]);
+		await sql(`UPDATE mariokart SET map = -1, time = ? WHERE id = ?`, [Math.floor(Date.now() / 1000) + 3600, room.insertId]);
+		await sql(`UPDATE mkjoueurs SET choice_map = 7, choice_rand = 0 WHERE course = ?`, [room.insertId]);
+		const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+		return res.text();
+	};
+	const leave = async (player: number) => {
+		await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id = ?`, [player]);
+		await sql(`DELETE FROM mkplayers WHERE id = ?`, [player]);
+	};
+	const state = async (player: number) => {
+		const [row]: any = await sql(
+			`SELECT mp.strike_reason, IFNULL(p.strikes, 0) AS strikes FROM mklounge_match_players mp
+			 LEFT JOIN mklounge_players p ON p.player = mp.player AND p.season = 1
+			 WHERE mp.\`match\` = ? AND mp.player = ?`, [match.id, player]);
+		return { reason: row.strike_reason, strikes: Number(row.strikes) };
+	};
+	await sql(`UPDATE mkjoueurs SET course = ? WHERE id IN (?)`, [room.insertId, lineup]);
+	expect(await startRace(1)).not.toContain('loungeVoided');
+
+	// two of them are subbed out during race 2: pending, not struck
+	await leave(returner);
+	await leave(stayer);
+	await tick(page);
+	expect(await state(returner)).toEqual({ reason: 'pending:disconnect', strikes: 0 });
+	expect(await state(stayer)).toEqual({ reason: 'pending:disconnect', strikes: 0 });
+
+	// race 3 starts without them, and nothing is settled yet
+	expect(await startRace(2)).not.toContain('loungeVoided');
+	expect(await state(stayer)).toEqual({ reason: 'pending:disconnect', strikes: 0 });
+
+	// one of them is back in the room when race 4 starts, the other is not
+	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [room.insertId, returner]);
+	expect(await startRace(3)).not.toContain('loungeVoided');
+	expect(await state(returner)).toEqual({ reason: null, strikes: 0 });
+	expect(await state(stayer)).toEqual({ reason: 'disconnect', strikes: 1 });
+	const [graced]: any = await sql(`SELECT disconnect_grace_ended_at FROM mklounge_matches WHERE id = ?`, [match.id]);
+	expect(graced.disconnect_grace_ended_at).not.toBeNull();
+	const [excused]: any = await sql(
+		`SELECT data FROM mklounge_events WHERE event = 'strike_excused' AND player = ? AND privgame_key = ?`, [returner, key]);
+	expect(JSON.parse(excused.data)).toMatchObject({ match: match.id, back: true });
+
+	// a race-4 start seen again settles nothing twice
+	expect(await startRace(3)).not.toContain('loungeVoided');
+	expect(await state(stayer)).toEqual({ reason: 'disconnect', strikes: 1 });
+
+	// past race 4, walking out is struck straight away
+	await leave(late);
+	await tick(page);
+	expect(await state(late)).toEqual({ reason: 'disconnect', strikes: 1 });
+	expect(await state(returner)).toEqual({ reason: null, strikes: 0 });
+
+	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?)`, [lineup]);
+	await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);
+	await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
+	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [queue.insertId]);
+	await sql(`UPDATE mklounge_matches SET ended_at = NOW(), cancelled_reason = 'abandoned' WHERE id = ?`, [match.id]);
 });
 
 // A ranked room is the lineup's. Anyone else with the link can watch but never race - not
