@@ -1464,7 +1464,7 @@ function lounge_cancellation_charge($row) {
 
 function lounge_cancelled_row($matchId, $playerId) {
 	return mysql_fetch_array(mysql_query(
-		'SELECT m.id, m.cancelled_reason, mp.player, mp.mmr_after, mp.mmr_penalty, mp.mmr_adjust, mp.strike_reason
+		'SELECT m.id, m.cancelled_reason, m.ended_at, mp.player, mp.mmr_after, mp.mmr_penalty, mp.mmr_adjust, mp.strike_reason
 		FROM `mklounge_matches` m
 		INNER JOIN `mklounge_match_players` mp ON mp.`match`=m.id AND mp.player="'. intval($playerId) .'"
 		WHERE m.id="'. intval($matchId) .'" AND m.season="'. LOUNGE_CURRENT_SEASON .'"
@@ -1472,11 +1472,29 @@ function lounge_cancelled_row($matchId, $playerId) {
 	));
 }
 
+// The strike counter is cleared by a ban and by staff, and the strike a void gave is not in it
+// any more after that: taking one off then would take off a newer one.
+function lounge_strikes_reset_since($playerId, $since) {
+	$banned = mysql_fetch_array(mysql_query(
+		'SELECT 1 AS ok FROM `mklounge_events`
+		WHERE player="'. intval($playerId) .'" AND event="banned" AND created_at >= "'. mysql_real_escape_string($since) .'"
+		LIMIT 1'
+	));
+	if ($banned)
+		return true;
+	return (bool) mysql_fetch_array(mysql_query(
+		'SELECT 1 AS ok FROM `mklogs`
+		WHERE (log="LoungeUnban '. intval($playerId) .'" OR log LIKE "LoungeStrikes '. intval($playerId) .' %")
+			AND date >= "'. mysql_real_escape_string($since) .'"
+		LIMIT 1'
+	));
+}
+
 // Staff giving back what a void charged a player who was not to blame. The rating goes
 // through the season's replay like any other staff adjustment, so the mogis played since
 // are rated again from the refunded rating, and the player's placement is left alone.
-// The strike is taken off the counter at most once; a ban it already triggered stays for
-// the unban action to lift.
+// The strike is taken off the counter at most once, and only while it is still in it; a ban it
+// already triggered stays for the unban action to lift.
 function lounge_waive_cancellation($matchId, $playerId, $waiveStrike) {
 	lounge_lock_ratings();
 	$row = lounge_cancelled_row($matchId, $playerId);
@@ -1496,10 +1514,12 @@ function lounge_waive_cancellation($matchId, $playerId, $waiveStrike) {
 			'UPDATE `mklounge_match_players` SET strike_reason=CONCAT("'. LOUNGE_STRIKE_WAIVED_PREFIX .'", strike_reason)
 			WHERE `match`="'. intval($matchId) .'" AND player="'. intval($playerId) .'"'
 		);
-		mysql_query(
-			'UPDATE `mklounge_players` SET strikes=strikes-1
-			WHERE player="'. intval($playerId) .'" AND season="'. LOUNGE_CURRENT_SEASON .'" AND strikes>0'
-		);
+		if (!lounge_strikes_reset_since($playerId, $row['ended_at'])) {
+			mysql_query(
+				'UPDATE `mklounge_players` SET strikes=strikes-1
+				WHERE player="'. intval($playerId) .'" AND season="'. LOUNGE_CURRENT_SEASON .'" AND strikes>0'
+			);
+		}
 	}
 	if ($refund)
 		lounge_edit_ratings_locked($matchId, array(intval($playerId) => -floatval($row['mmr_penalty'])), array());

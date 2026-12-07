@@ -1333,6 +1333,35 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 	await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [laterQueue.insertId]);
 });
 
+// A ban clears the strike counter, so the void's strike is no longer in it: lifting it then
+// must not take off a strike earned since.
+test('lifting a void\'s strike after the counter was reset leaves newer strikes alone', async ({ page }) => {
+	await login(page);
+	const key = LOUNGE_KEY_MIN + 103;
+	const { matchId, players } = await stageLaunchedMatch('strikereset', key, 4, 1, 0);
+	await tick(page);
+	const absentee = players[1];
+	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [absentee]);
+	await sql(`UPDATE mklounge_matches SET ended_at = NOW() - INTERVAL 10 MINUTE WHERE id = ?`, [matchId]);
+	const [me]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
+	const unban: any = await sql(`INSERT INTO mklogs (date, auteur, log) VALUES (NOW() - INTERVAL 5 MINUTE, ?, ?)`, [me.id, `LoungeUnban ${absentee}`]);
+	// struck again since the reset
+	await sql(`UPDATE mklounge_players SET strikes = 1 WHERE player = ? AND season = 1`, [absentee]);
+	try {
+		await page.request.post('/admin-lounge.php', {
+			form: { player: nom, action: 'waive', match: String(matchId), waive_strike: '1' }
+		});
+		const [row]: any = await sql(`SELECT strike_reason, mmr_adjust FROM mklounge_match_players WHERE \`match\` = ? AND player = ?`, [matchId, absentee]);
+		expect(row.strike_reason).toBe('waived:no_show');
+		expect(Number(row.mmr_adjust)).toBe(50);
+		const [after]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ? AND season = 1`, [absentee]);
+		expect(after.strikes).toBe(1);
+	}
+	finally {
+		await sql(`DELETE FROM mklogs WHERE id = ?`, [unban.insertId]);
+	}
+});
+
 // A lineup left waiting in the room for players who never come used to stay on "waiting for
 // players" for good: the redirect to the void's page only came from the track choice, which
 // a room short of its lineup never reaches.
