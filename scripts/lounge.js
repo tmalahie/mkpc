@@ -1197,6 +1197,9 @@
 	function voidedLabel(reason) {
 		if (reason === 'no_show')
 			return toLanguage('Voided: the lineup never turned up', 'Annulé : l\'effectif ne s\'est pas présenté');
+		if (reason === 'room_failed')
+			return toLanguage('Voided: the room never started, nobody who turned up is penalised',
+				'Annulé : la salle n\'a jamais démarré, personne parmi ceux présents n\'est pénalisé');
 		if (reason === 'too_many_bots')
 			return toLanguage('Voided: too many players left, only those who left lose MMR',
 				'Annulé : trop de joueurs sont partis, seuls ceux qui sont partis perdent du MMR');

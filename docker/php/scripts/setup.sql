@@ -1055,6 +1055,7 @@ CREATE TABLE `mklounge_match_players` (
   `place_before` smallint(5) unsigned DEFAULT NULL,
   `place_after` smallint(5) unsigned DEFAULT NULL,
   `strike_reason` varchar(32) DEFAULT NULL,
+  `arrived_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`match`,`player`),
   KEY `player` (`player`,`match`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -2454,3 +2455,4 @@ INSERT INTO mkmigrations SET name="20261206-1200-lounge-season-1-reset.php";
 INSERT INTO mkmigrations SET name="20261206-2100-lounge-wins-from-rating.php";
 INSERT INTO mkmigrations SET name="20261206-2200-lounge-lost-substitute-points.php";
 INSERT INTO mkmigrations SET name="20261206-2330-mkdecors-extra-parent-index.sql";
+INSERT INTO mkmigrations SET name="20261207-1900-lounge-match-players-arrived.sql";
