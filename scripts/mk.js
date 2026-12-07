@@ -729,6 +729,23 @@ function fadeOutMusic(embed, volume, ratio, remove, vSnd) {
 var oMusicHandler;
 var muteOnBlur, unmuteOnResume;
 var loungeVoteMusicOn = false;
+var loungeVotePausedMusic = null;
+function setLoungeVoteMusic(on) {
+	if (on === loungeVoteMusicOn) return;
+	loungeVoteMusicOn = on;
+	if (on) {
+		if (oMusicEmbed && !oMusicEmbed.paused) {
+			clearTimeout(oMusicHandler);
+			oMusicEmbed.pause();
+			loungeVotePausedMusic = oMusicEmbed;
+		}
+	}
+	else {
+		if (loungeVotePausedMusic && (loungeVotePausedMusic === oMusicEmbed) && bMusic)
+			loungeVotePausedMusic.play();
+		loungeVotePausedMusic = null;
+	}
+}
 function updateMenuMusic(menu, forceUpdate) {
 	if ((menu != gameMenu) || forceUpdate) {
 		gameMenu = menu;
@@ -25959,11 +25976,7 @@ function openLoungeOverlay(opts) {
 		oLoungeState = e.data;
 		syncCloseButton();
 		// the lounge plays its own music through the mode vote
-		loungeVoteMusicOn = !!oLoungeState.voteMusic;
-		if (loungeVoteMusicOn && oMusicEmbed) {
-			clearTimeout(oMusicHandler);
-			oMusicEmbed.pause();
-		}
+		setLoungeVoteMusic(!!oLoungeState.voteMusic);
 		// dropped out, or the mogi ended, while the overlay was shut
 		if (!oLoungeState.queued && isLoungeOverlayHidden())
 			destroyLoungeOverlay();
@@ -25971,6 +25984,7 @@ function openLoungeOverlay(opts) {
 			showLoungeQueuedChip(oLoungeState, function() { openLoungeOverlay(); });
 	}
 	function destroyLoungeOverlay() {
+		setLoungeVoteMusic(false);
 		document.removeEventListener("keydown", onKey);
 		window.removeEventListener("message", onLoungeMessage);
 		hideLoungeQueuedChip();
