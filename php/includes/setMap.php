@@ -69,6 +69,7 @@ if ($course) {
 			require_once('lounge/common.php');
 			require_once('onlineStateUtils.php');
 			$raceState = getCourseState($getMap['link']);
+			lounge_end_disconnect_grace($getMap['link'], $course, intval($raceState['raceCount']) + 1);
 			if (intval($raceState['raceCount']) > 0)
 				$loungeVoided = lounge_void_if_too_many_bots($getMap['link'], $course);
 			// the void check may have waited on the ratings lock: the countdown starts from now

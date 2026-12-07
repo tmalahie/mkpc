@@ -1442,6 +1442,9 @@ function lounge_charge_cancellation_locked($matchId, $presentIds) {
 }
 
 define('LOUNGE_STRIKE_WAIVED_PREFIX', 'waived:');
+// a disconnect waiting on lounge_end_disconnect_grace(): not a strike, and never left on an ended mogi
+define('LOUNGE_STRIKE_PENDING_PREFIX', 'pending:');
+define('LOUNGE_DISCONNECT_GRACE_RACE', 4);
 
 // What a voided mogi cost one of its players, read off their row: the penalty they were
 // charged, whether staff gave it back, and the strike it came with. A refund is the exact
@@ -1451,6 +1454,8 @@ function lounge_cancellation_charge($row) {
 	$penalty = is_null($row['mmr_penalty']) ? 0 : floatval($row['mmr_penalty']);
 	$adjust = is_null($row['mmr_adjust']) ? 0 : floatval($row['mmr_adjust']);
 	$strike = $row['strike_reason'];
+	if (!is_null($strike) && (strpos($strike, LOUNGE_STRIKE_PENDING_PREFIX) === 0))
+		$strike = null;
 	$strikeWaived = !is_null($strike) && (strpos($strike, LOUNGE_STRIKE_WAIVED_PREFIX) === 0);
 	if ($strikeWaived)
 		$strike = substr($strike, strlen(LOUNGE_STRIKE_WAIVED_PREFIX));
@@ -1638,6 +1643,8 @@ function lounge_void_if_too_many_bots_locked($privgameKey, $course) {
 	);
 	while ($player = mysql_fetch_array($res))
 		$present[] = intval($player['player']);
+	// there is no race left to come back for, and whoever is still away caused the void
+	lounge_settle_pending_disconnects(intval($row['match']), $present, true);
 	mysql_query(
 		'UPDATE `mklounge_matches` SET ended_at=NOW(), cancelled_reason="too_many_bots"
 		WHERE id="'. intval($row['match']) .'"'
@@ -1731,6 +1738,8 @@ function lounge_room_player_count($privgameKey) {
 // counted once the join window has closed, so a player who is merely slow to load is not
 // struck, and strike_reason doubles as the claim so a walkout is never struck twice.
 function lounge_strike_dropouts($privgameKey, $course = 0) {
+	// a race-4 start whose own call was missed has still happened once race 4 is over
+	lounge_end_disconnect_grace($privgameKey, $course, lounge_match_race_count($privgameKey));
 	$inRoom = $course
 		? 'LEFT JOIN `mkplayers` gp ON gp.id=mp.player AND gp.course="'. intval($course) .'"
 		   AND gp.controller=0'
@@ -1762,12 +1771,104 @@ function lounge_strike_dropouts($privgameKey, $course = 0) {
 		$q = mysql_query(
 			'UPDATE `mklounge_match_players` mp
 			INNER JOIN `mklounge_matches` m ON m.id=mp.`match`
-				AND m.privgame_key="'. intval($privgameKey) .'"
+				AND m.privgame_key="'. intval($privgameKey) .'" AND m.disconnect_grace_ended_at IS NOT NULL
 			SET mp.strike_reason="disconnect"
 			WHERE mp.player="'. $playerId .'" AND mp.strike_reason IS NULL'
 		);
-		if (mysql_affected_rows())
+		if (mysql_affected_rows()) {
 			lounge_add_strike($playerId, 'disconnect', array('key' => $privgameKey));
+			continue;
+		}
+		$q = mysql_query(
+			'UPDATE `mklounge_match_players` mp
+			INNER JOIN `mklounge_matches` m ON m.id=mp.`match`
+				AND m.privgame_key="'. intval($privgameKey) .'" AND m.disconnect_grace_ended_at IS NULL
+			SET mp.strike_reason="'. LOUNGE_STRIKE_PENDING_PREFIX .'disconnect"
+			WHERE mp.player="'. $playerId .'" AND mp.strike_reason IS NULL'
+		);
+		if (mysql_affected_rows())
+			lounge_log('strike_deferred', array('key' => $privgameKey, 'player' => $playerId), array('reason' => 'disconnect'));
+	}
+}
+
+// Staff's rule of 7 Dec 2026: a member subbed out is not struck for it if they are back before
+// race 4 starts - most of them had the tab in the background when the track vote ran. Until
+// then lounge_strike_dropouts() only marks them pending; this settles every pending member at
+// once, striking those still away and clearing the others, and from then on a walkout is
+// struck as it happens. A mogi shorter than that has its grace end at its last race.
+function lounge_disconnect_grace_race($privgameKey) {
+	return min(LOUNGE_DISCONNECT_GRACE_RACE, lounge_room_race_limit($privgameKey));
+}
+
+// Called as each race starts, with the room it starts in (0 for whichever room the link has).
+// Ending the grace is the claim, so the pending members are settled once, by whichever caller
+// got there first.
+function lounge_end_disconnect_grace($privgameKey, $course, $raceStarted) {
+	if ($raceStarted < lounge_disconnect_grace_race($privgameKey))
+		return;
+	global $q;
+	$q = mysql_query(
+		'UPDATE `mklounge_matches` SET disconnect_grace_ended_at=NOW()
+		WHERE privgame_key="'. intval($privgameKey) .'" AND ended_at IS NULL
+			AND disconnect_grace_ended_at IS NULL'
+	);
+	if (!mysql_affected_rows())
+		return;
+	$match = mysql_fetch_array(mysql_query(
+		'SELECT id FROM `mklounge_matches` WHERE privgame_key="'. intval($privgameKey) .'" AND ended_at IS NULL'
+	));
+	if ($match)
+		lounge_settle_pending_disconnects(intval($match['id']), lounge_match_seated_players($match['id'], $privgameKey, $course), true);
+}
+
+function lounge_match_seated_players($matchId, $privgameKey, $course) {
+	$seated = array();
+	$inRoom = $course
+		? 'j.course="'. intval($course) .'"'
+		: 'j.course IN (SELECT id FROM `mariokart` WHERE link="'. intval($privgameKey) .'")';
+	$res = mysql_query(
+		'SELECT mp.player FROM `mklounge_match_players` mp
+		INNER JOIN `mkjoueurs` j ON j.id=mp.player AND '. $inRoom .'
+		WHERE mp.`match`="'. intval($matchId) .'"'
+	);
+	while ($row = mysql_fetch_array($res))
+		$seated[] = intval($row['player']);
+	return $seated;
+}
+
+// $back lists the members who count as having come back; the others are struck, unless
+// $strikeAbsent is false - a mogi abandoned before its grace ran out rates nobody, and does
+// not strike anybody for it either.
+function lounge_settle_pending_disconnects($matchId, $back, $strikeAbsent) {
+	$back = array_flip(array_map('intval', $back));
+	$pending = array();
+	$res = mysql_query(
+		'SELECT player FROM `mklounge_match_players`
+		WHERE `match`="'. intval($matchId) .'" AND strike_reason LIKE "'. LOUNGE_STRIKE_PENDING_PREFIX .'%"'
+	);
+	while ($row = mysql_fetch_array($res))
+		$pending[] = intval($row['player']);
+	if (!count($pending))
+		return;
+	$match = mysql_fetch_array(mysql_query(
+		'SELECT queue, privgame_key FROM `mklounge_matches` WHERE id="'. intval($matchId) .'"'
+	));
+	global $q;
+	foreach ($pending as $playerId) {
+		$refs = array('player' => $playerId, 'queue' => $match['queue'], 'key' => $match['privgame_key']);
+		$excused = isset($back[$playerId]) || !$strikeAbsent;
+		$q = mysql_query(
+			'UPDATE `mklounge_match_players`
+			SET strike_reason='. ($excused ? 'NULL' : 'SUBSTRING(strike_reason, '. (strlen(LOUNGE_STRIKE_PENDING_PREFIX) + 1) .')') .'
+			WHERE `match`="'. intval($matchId) .'" AND player="'. $playerId .'"
+				AND strike_reason LIKE "'. LOUNGE_STRIKE_PENDING_PREFIX .'%"'
+		);
+		if (!mysql_affected_rows())
+			continue;
+		if ($excused)
+			lounge_log('strike_excused', $refs, array('match' => intval($matchId), 'reason' => 'disconnect', 'back' => isset($back[$playerId])));
+		else
+			lounge_add_strike($playerId, 'disconnect', $refs);
 	}
 }
 
@@ -1811,6 +1912,11 @@ function lounge_abandon_match($queueId, $reason) {
 	if (!mysql_affected_rows())
 		return false;
 	lounge_log('match_abandoned', array('queue' => $queueId), array('reason' => $reason));
+	$match = mysql_fetch_array(mysql_query(
+		'SELECT id FROM `mklounge_matches` WHERE queue="'. intval($queueId) .'" AND ended_at IS NULL'
+	));
+	if ($match)
+		lounge_settle_pending_disconnects(intval($match['id']), array(), false);
 	mysql_query(
 		'UPDATE `mklounge_matches` SET ended_at=NOW(), cancelled_reason="abandoned"
 		WHERE queue="'. intval($queueId) .'" AND ended_at IS NULL'
@@ -1926,6 +2032,17 @@ function lounge_finish_match($queueId) {
 		return false;
 	}
 	$matchId = intval($match['id']);
+
+	// Members are only still pending here when no race start ended the grace: those who drove
+	// the last race came back, the others never did.
+	$back = array();
+	$res = mysql_query(
+		'SELECT player FROM `mklounge_match_players`
+		WHERE `match`="'. $matchId .'" AND last_race >= "'. lounge_match_race_count($queue['privgame_key']) .'"'
+	);
+	while ($row = mysql_fetch_array($res))
+		$back[] = intval($row['player']);
+	lounge_settle_pending_disconnects($matchId, $back, true);
 
 	// Last chance to catch teams if no race-end snapshot got through; by now the room may
 	// already be gone, which is exactly why lounge_race_finished() does it every race.

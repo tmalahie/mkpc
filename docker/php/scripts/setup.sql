@@ -1073,6 +1073,7 @@ CREATE TABLE `mklounge_matches` (
   `started_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `ended_at` timestamp NULL DEFAULT NULL,
   `cancelled_reason` varchar(64) DEFAULT NULL,
+  `disconnect_grace_ended_at` timestamp NULL DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `queue` (`queue`),
   KEY `season_started` (`season`,`started_at`),
@@ -2456,3 +2457,4 @@ INSERT INTO mkmigrations SET name="20261206-2100-lounge-wins-from-rating.php";
 INSERT INTO mkmigrations SET name="20261206-2200-lounge-lost-substitute-points.php";
 INSERT INTO mkmigrations SET name="20261206-2330-mkdecors-extra-parent-index.sql";
 INSERT INTO mkmigrations SET name="20261207-1900-lounge-match-players-arrived.sql";
+INSERT INTO mkmigrations SET name="20261207-2200-lounge-disconnect-grace.sql";
