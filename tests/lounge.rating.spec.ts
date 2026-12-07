@@ -1211,24 +1211,25 @@ test('the recent mogis list a void between the rated ones, without a number', as
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
 	const [player] = await createLoungeBots(1, 'recentvoid');
 	const staged: { queue: number, match: number }[] = [];
-	const stage = async (offset: number, secondsAgo: number, cancelled: string | null) => {
+	// a little ahead of now, so they are the freshest whatever an earlier spec just ended
+	const stage = async (offset: number, secondsAhead: number, cancelled: string | null) => {
 		const key = LOUNGE_KEY_MIN + offset;
 		const queue: any = await sql(
 			`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
 			 VALUES (1, ?, 'finished', ?, NOW())`, [tier.id, key]);
 		const match: any = await sql(
 			`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, ended_at, cancelled_reason)
-			 VALUES (?, 1, ?, ?, 'FFA', NOW() - INTERVAL ? SECOND, ?)`,
-			[queue.insertId, tier.id, key, secondsAgo, cancelled]);
+			 VALUES (?, 1, ?, ?, 'FFA', NOW() + INTERVAL ? SECOND, ?)`,
+			[queue.insertId, tier.id, key, secondsAhead, cancelled]);
 		await sql(`INSERT INTO mklounge_match_players (\`match\`, player, final_score, final_position) VALUES (?, ?, 50, 1)`,
 			[match.insertId, player]);
 		staged.push({ queue: queue.insertId, match: match.insertId });
 		return match.insertId;
 	};
 	try {
-		const older = await stage(110, 3, null);
-		const voided = await stage(111, 2, 'too_many_bots');
-		const newer = await stage(112, 1, null);
+		const older = await stage(110, 10, null);
+		const voided = await stage(111, 20, 'too_many_bots');
+		const newer = await stage(112, 30, null);
 
 		await login(page);
 		const listed = (await (await page.request.post('/api/lounge/matches.php', { form: { limit: '10' } })).json()).matches;
