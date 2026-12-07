@@ -256,3 +256,38 @@ export async function createLoungeBots(count: number, tag: string): Promise<numb
 export function loungeBotName(tag: string, index: number): string {
   return LOUNGE_BOT_PREFIX + tag + '-' + index;
 }
+
+// Stands in for the browser's media and notifications, so a spec can read what a player would
+// have heard and seen: every play()/pause() lands in window.__media, every notification in
+// window.__notifications. With away, the page believes it has lost focus, the way a background
+// tab does.
+export async function recordAlerts(context, opts: { away?: boolean } = {}) {
+  await context.addInitScript((away: boolean) => {
+    const w = window as any;
+    w.__media = [];
+    w.__notifications = [];
+    const proto = HTMLMediaElement.prototype as any;
+    Object.defineProperty(proto, 'paused', { configurable: true, get() { return this.__fakePaused !== false; } });
+    proto.play = function() {
+      this.__fakePaused = false;
+      w.__media.push({ type: 'play', src: this.currentSrc || this.src || (this.querySelector('source') || {}).src });
+      return Promise.resolve();
+    };
+    proto.pause = function() {
+      this.__fakePaused = true;
+      w.__media.push({ type: 'pause', src: this.currentSrc || this.src || (this.querySelector('source') || {}).src });
+    };
+    function FakeNotification(title: string, options: any) {
+      w.__notifications.push({ title, body: options && options.body, tag: options && options.tag });
+      this.close = function() {};
+    }
+    (FakeNotification as any).permission = 'granted';
+    (FakeNotification as any).requestPermission = (cb?: (p: string) => void) => {
+      if (cb) cb('granted');
+      return Promise.resolve('granted');
+    };
+    w.Notification = FakeNotification;
+    if (away)
+      Document.prototype.hasFocus = () => false;
+  }, !!opts.away);
+}

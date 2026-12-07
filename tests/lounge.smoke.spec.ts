@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { login as uiLogin, createCircuits, createCup, createMulticup } from './helpers/mkpc';
 import { sql, holdLock } from './helpers/db';
-import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, sweepLoungeFixturesOnRetry, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
+import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, sweepLoungeFixturesOnRetry, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
 
 // One file on purpose. join.php puts a player into the tier's existing open queue, so
 // every test here shares that queue whichever account it uses - and Playwright can only
@@ -3614,4 +3614,39 @@ test('one account joining two tiers at once ends up in one queue', async ({ brow
 	for (const session of sessions)
 		await session.context().close();
 	await cleanupLoungeQueues(loungeBotPattern('heldjoin'));
+});
+
+// The mode vote is where players went missing, so it plays music from start to end - which the
+// game's own music switch does not stop, but the lounge's "Match alerts" switch does.
+test('the mode vote plays music until it is over, whatever the game\'s music setting', async ({ page }) => {
+	await cleanupLoungeQueues(loungeBotPattern('votemusic'));
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+	const players = await createLoungeBots(4, 'votemusic');
+	const q: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, ready_at) VALUES (1, ?, 'voting', NOW())`, [tier.id]);
+	for (const player of players)
+		await sql(`INSERT INTO mklounge_queue_members (queue, player, perso) VALUES (?, ?, 'mario')`, [q.insertId, player]);
+
+	await recordAlerts(page.context());
+	await page.addInitScript(() => localStorage.setItem('bMusic', '0'));
+	await login(page, loungeBotName('votemusic', 1), LOUNGE_BOT_PASSWORD);
+	const voteMusic = () => page.evaluate(() => (window as any).__media
+		.filter((m: any) => /selection-remix\.mp3$/.test(m.src))
+		.map((m: any) => m.type));
+
+	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await expect(page.locator('.lounge-vote')).toBeVisible();
+	await expect.poll(voteMusic).toEqual(['play']);
+
+	// switched off from the lounge, it stops at once
+	await page.locator('.lounge-alerts-toggle').click();
+	await expect.poll(voteMusic).toEqual(['play', 'pause']);
+	await page.locator('.lounge-alerts-toggle').click();
+	await expect.poll(voteMusic).toEqual(['play', 'pause', 'play']);
+
+	// and it stops with the vote
+	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [q.insertId]);
+	await expect(page.locator('#lounge-tiers')).toBeVisible({ timeout: 15_000 });
+	await expect.poll(voteMusic).toEqual(['play', 'pause', 'play', 'pause']);
+	await cleanupLoungeQueues(loungeBotPattern('votemusic'));
 });

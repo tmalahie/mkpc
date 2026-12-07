@@ -1685,6 +1685,7 @@
 		if (mPerso)
 			body += '&perso=' + encodeURIComponent(mPerso);
 		requestAlertPermission();
+		unlockVoteMusic();
 		postJSON('lounge/join.php', body, function(data) {
 			actionInFlight = false;
 			if (data.error) {
@@ -1745,7 +1746,10 @@
 
 	// the overlay can be closed without unloading the game page, which would strand the
 	// handler we put on it
-	window.addEventListener('pagehide', function() { setUnloadGuard(false); });
+	window.addEventListener('pagehide', function() {
+		setUnloadGuard(false);
+		syncVoteMusic(null);
+	});
 
 	function alertsEnabled() {
 		try { return localStorage.getItem(ALERT_STORAGE_KEY) !== '0'; }
@@ -1762,6 +1766,78 @@
 			if (settings && settings.sfx != null) return settings.sfx;
 		} catch (e) {}
 		return 1;
+	}
+
+	// The mode vote is where players kept going missing, so it plays music the whole way
+	// through - from its own element, which neither the game's music toggle nor its pause on
+	// blur can reach. Only a muted tab or the system volume silences it.
+	var VOTE_MUSIC = 'musics/menu/selection-remix.mp3';
+	var VOTE_MUSIC_MIN_VOLUME = 0.3;
+	var voteMusic = null;
+	var voteMusicWanted = false;
+
+	function voteMusicVolume() {
+		try {
+			var settings = JSON.parse(localStorage.getItem('settings.vol'));
+			if (settings && settings.music != null) return Math.max(settings.music, VOTE_MUSIC_MIN_VOLUME);
+		} catch (e) {}
+		return 1;
+	}
+
+	function voteMusicElement() {
+		if (!voteMusic) {
+			voteMusic = new Audio(VOTE_MUSIC);
+			voteMusic.loop = true;
+			voteMusic.preload = 'auto';
+		}
+		return voteMusic;
+	}
+
+	function tryPlayVoteMusic() {
+		var audio = voteMusicElement();
+		audio.volume = voteMusicVolume();
+		if (!audio.paused) return;
+		try {
+			var played = audio.play();
+			if (played && played['catch']) played['catch'](function() {});
+		} catch (e) {}
+	}
+
+	// Some browsers unlock playback per element rather than per page, so the element the vote
+	// will use is started and stopped inside the join click, while the click still counts.
+	function unlockVoteMusic() {
+		var audio = voteMusicElement();
+		if (!audio.paused) return;
+		audio.muted = true;
+		try {
+			var played = audio.play();
+			var settle = function() {
+				if (!voteMusicWanted) audio.pause();
+				audio.muted = false;
+			};
+			if (played && played.then) played.then(settle, settle);
+			else settle();
+		} catch (e) {
+			audio.muted = false;
+		}
+	}
+
+	// a player who reloads mid-vote comes back without a gesture, so the first one they make
+	// gets the music going
+	function onGestureForVoteMusic() {
+		if (voteMusicWanted) tryPlayVoteMusic();
+	}
+	document.addEventListener('pointerdown', onGestureForVoteMusic, true);
+	document.addEventListener('keydown', onGestureForVoteMusic, true);
+
+	function syncVoteMusic(status) {
+		voteMusicWanted = (status === 'voting') && alertsEnabled();
+		if (voteMusicWanted)
+			tryPlayVoteMusic();
+		else if (voteMusic && !voteMusic.paused) {
+			voteMusic.pause();
+			voteMusic.currentTime = 0;
+		}
 	}
 
 	var STATUS_ALERTS = {
@@ -1928,6 +2004,7 @@
 		var wasWatching = (announcedStatus !== null);
 		announceStatus(queue.status);
 		announceStart(queue, wasWatching);
+		syncVoteMusic(queue.status);
 		setUnloadGuard(queue.status !== 'launched');
 
 		if (queue.status === 'launched' && queue.privgame_key) {
@@ -2338,6 +2415,7 @@
 		announcedStart = false;
 		sawRecap = false;
 		setUnloadGuard(false);
+		syncVoteMusic(null);
 		mkNotify.clear();
 	}
 
@@ -2435,6 +2513,7 @@
 			mkpcLounge: true,
 			queued: !!currentQueue,
 			status: currentQueue ? currentQueue.status : null,
+			voteMusic: voteMusicWanted,
 			players: currentQueue ? currentQueue.members.length : 0,
 			threshold: currentQueue ? currentQueue.lock_threshold : 0,
 			strikes: lastPlayerState ? (lastPlayerState.strikes || 0) : 0
