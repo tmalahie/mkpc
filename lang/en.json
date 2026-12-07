@@ -231,7 +231,7 @@
 	"admin_lounge.voided_help": "A voided mogi rates nobody, except the players blamed for it: they lose MMR and get a strike. Refunding gives the MMR back on that mogi and rates every mogi played since again from there, without touching the placement.",
 	"admin_lounge.voided_when": "Mogi",
 	"admin_lounge.voided_reason": "Why it was voided",
-	"admin_lounge.voided_reason_value": "{reason, select, no_show {The lineup never turned up} too_many_bots {Too many players left} other {Abandoned}}",
+	"admin_lounge.voided_reason_value": "{reason, select, no_show {The lineup never turned up} too_many_bots {Too many players left} room_failed {The room never seated the lineup} other {Abandoned}}",
 	"admin_lounge.strike_reason": "{reason, select, no_show {did not join} disconnect {left the mogi} other {{reason}}}",
 	"admin_lounge.refunded": "refunded",
 	"admin_lounge.strike_lifted": "lifted",
