@@ -5,7 +5,7 @@ import { LOUNGE_KEY_MIN, createLoungeBots, sweepLoungeFixturesOnRetry, loungeBot
 // lounge_tick() only runs for a logged-in caller, so the tick that finishes the match has
 // to come from a real session.
 async function login(page, pseudo = 'wargor', code = 'aaaa') {
-	const res = await page.request.post('http://127.0.0.1:8080/api/testcode.php', { form: { pseudo, code } });
+	const res = await page.request.post('/api/testcode.php', { form: { pseudo, code } });
 	expect(Number(await res.text())).toBeGreaterThan(0);
 	for (const header of res.headersArray().filter(h => h.name.toLowerCase() === 'set-cookie')) {
 		const [name, value] = header.value.split(';')[0].split('=');
@@ -21,7 +21,7 @@ async function publish(key: number) {
 }
 
 async function tick(page) {
-	const res = await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php');
+	const res = await page.request.post('/api/lounge/tiers.php');
 	const body = await res.json();
 	expect(body.error).toBeUndefined();
 }
@@ -492,7 +492,7 @@ test('editing a table recalculates every mogi played since', async ({ page }) =>
 	expect((await row(first, newcomer)).before).toBe(600);
 
 	const api = async (request: any, form: Record<string, string>) => (await request.post(
-		'http://127.0.0.1:8080/api/lounge/edit-match.php', { form })).json();
+		'/api/lounge/edit-match.php', { form })).json();
 	const { text } = await api(page.request, { action: 'load', match: String(first) });
 	// the table comes back as the text staff paste on Lorenzi
 	expect(text).toBe(loungeBotName('edit', 1) + ' 90\n' + loungeBotName('edit', 2) + ' 30');
@@ -631,7 +631,7 @@ test('a mogi still being played cannot be edited or deleted', async ({ page }) =
 
 	await login(page);
 	const api = async (form: Record<string, string>) => (await page.request.post(
-		'http://127.0.0.1:8080/api/lounge/edit-match.php', { form })).json();
+		'/api/lounge/edit-match.php', { form })).json();
 	const text = loungeBotName('editlive', 1) + ' 90\n' + loungeBotName('editlive', 2) + ' 30';
 	for (const action of ['delete', 'save']) {
 		const res = await api({ action, match: String(m.insertId), text });
@@ -719,9 +719,9 @@ test('concurrent ticks finish a match exactly once', async ({ page, browser }) =
 	// actually race
 	const contexts = await Promise.all(Array.from({ length: 6 }, () => browser.newContext()));
 	await Promise.all(contexts.map(c =>
-		c.request.post('http://127.0.0.1:8080/api/testcode.php', { form: { pseudo: 'wargor', code: 'aaaa' } })));
+		c.request.post('/api/testcode.php', { form: { pseudo: 'wargor', code: 'aaaa' } })));
 	await Promise.all(contexts.map(c =>
-		c.request.post('http://127.0.0.1:8080/api/lounge/tiers.php')));
+		c.request.post('/api/lounge/tiers.php')));
 	await Promise.all(contexts.map(c => c.close()));
 
 	const rows: any[] = await sql(
@@ -858,7 +858,7 @@ test('a placed player is on the ladder before their first mogi', async ({ page }
 		ON DUPLICATE KEY UPDATE mmr = VALUES(mmr), peak_mmr = VALUES(peak_mmr), placement = VALUES(placement), placed = VALUES(placed), games = VALUES(games)`,
 		[placed, unplaced]);
 	await login(page);
-	const ladder = await (await page.request.post('http://127.0.0.1:8080/api/lounge/leaderboard.php', { form: { limit: '500' } })).json();
+	const ladder = await (await page.request.post('/api/lounge/leaderboard.php', { form: { limit: '500' } })).json();
 	const ids = ladder.players.map((p: any) => p.id);
 	expect(ladder.players[0]).toMatchObject({ id: placed, place: 1, mmr: 999999, games: 0 });
 	expect(ids).not.toContain(unplaced);
@@ -887,7 +887,7 @@ test('the results page fills in the ratings once the mogi is rated', async ({ pa
 	await sql(`INSERT INTO mkgamedata (game, aRaceCount, raceCount) VALUES (?, 999, 999)`, [key]);
 
 	await login(page, loungeBotName('resultsearly', 1), LOUNGE_BOT_PASSWORD);
-	await page.goto('http://127.0.0.1:8080/lounge.php?key=' + key);
+	await page.goto('/lounge.php?key=' + key);
 	await expect(page.locator('#lounge-results .lounge-lb-pending').first()).toBeVisible();
 
 	// the request that rates it comes from somebody else's page
@@ -955,7 +955,7 @@ test('a rated mogi records where it left every player on the ladder', async ({ p
 	// first rated later must not put them on the ladder of this earlier mogi.
 	const [low, later] = await createLoungeBots(2, 'placesreplay');
 	const [{ nom: lowName }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [low]);
-	const replay = (placement: string) => page.request.post('http://127.0.0.1:8080/admin-lounge.php',
+	const replay = (placement: string) => page.request.post('/admin-lounge.php',
 		{ form: { player: lowName, action: 'placement', placement } });
 	const recorded = async () => (await sql(
 		`SELECT player, place_before, place_after FROM mklounge_match_players WHERE \`match\` = ? ORDER BY player`,
@@ -1004,7 +1004,7 @@ test('a finished race records what it was worth, and which game it belonged to',
 	// reload.php reads the caller's room off their own account
 	await login(page, loungeBotName('racepts', 1), LOUNGE_BOT_PASSWORD);
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [room.insertId, players[0]]);
-	const res = await page.request.post('http://127.0.0.1:8080/api/reload.php', {
+	const res = await page.request.post('/api/reload.php', {
 		data: { laps: 3 },
 	});
 	expect(res.ok()).toBeTruthy();
@@ -1059,7 +1059,7 @@ test('the end of a lounge race is in the event log, with who was still racing', 
 	await login(page, loungeBotName('raceend', 1), LOUNGE_BOT_PASSWORD);
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [room.insertId, players[0]]);
 	const [{ since }]: any = await sql(`SELECT IFNULL(MAX(id), 0) AS since FROM mklounge_events`);
-	const res = await page.request.post('http://127.0.0.1:8080/api/reload.php', { data: { laps: 3 } });
+	const res = await page.request.post('/api/reload.php', { data: { laps: 3 } });
 	expect(res.ok()).toBeTruthy();
 
 	const events: any[] = await sql(
@@ -1098,7 +1098,7 @@ test('a public race records the points it moved, against no game in particular',
 
 	await login(page, loungeBotName('pubpts', 1), LOUNGE_BOT_PASSWORD);
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [room.insertId, players[0]]);
-	const res = await page.request.post('http://127.0.0.1:8080/api/reload.php', { data: { laps: 3 } });
+	const res = await page.request.post('/api/reload.php', { data: { laps: 3 } });
 	expect(res.ok()).toBeTruthy();
 
 	const rows: any[] = await sql(
@@ -1139,20 +1139,20 @@ test('ratings are shown with their fraction dropped, as Lorenzi shows them', asy
 		ON DUPLICATE KEY UPDATE mmr = VALUES(mmr), peak_mmr = VALUES(peak_mmr), games = VALUES(games)`, [winner, loser]);
 	try {
 		await login(page);
-		const payload = await (await page.request.post('http://127.0.0.1:8080/api/lounge/match.php', { form: { match: String(match.insertId) } })).json();
+		const payload = await (await page.request.post('/api/lounge/match.php', { form: { match: String(match.insertId) } })).json();
 		const row = (player: number) => payload.match.players.find((p: any) => p.id === player);
 		// the change is the difference of the two ratings shown, the penalty a part of it
 		expect(row(winner)).toMatchObject({ mmr_before: 812, mmr_after: 820, mmr_delta: 8 });
 		expect(row(loser)).toMatchObject({ mmr_before: 700, mmr_after: 651, mmr_delta: -49, mmr_penalty: -25 });
 
-		const ladder = await (await page.request.post('http://127.0.0.1:8080/api/lounge/leaderboard.php', { form: { limit: '500', full: '1' } })).json();
+		const ladder = await (await page.request.post('/api/lounge/leaderboard.php', { form: { limit: '500', full: '1' } })).json();
 		const entry = (player: number) => ladder.players.find((p: any) => p.id === player);
 		expect(entry(winner)).toMatchObject({ mmr: 820, peak_mmr: 820 });
 		expect(entry(winner).stats).toMatchObject({ max_mmr: 820, max_gain: 8 });
 		expect(entry(loser)).toMatchObject({ mmr: 651 });
 		expect(entry(loser).stats).toMatchObject({ min_mmr: 651, max_loss: -49 });
 
-		const profile = await (await page.request.post('http://127.0.0.1:8080/api/lounge/player.php', { form: { player: String(winner) } })).json();
+		const profile = await (await page.request.post('/api/lounge/player.php', { form: { player: String(winner) } })).json();
 		expect(profile.player).toMatchObject({ mmr: 820, history: [812, 820] });
 		expect(profile.player.matches[0].players.find((p: any) => p.id === winner)).toMatchObject({ mmr_after: 820, mmr_delta: 8 });
 	}
@@ -1191,7 +1191,7 @@ test('a voided mogi takes no number, so the mogis around it are numbered one aft
 
 		await login(page);
 		const numberOf = async (match: number) =>
-			(await (await page.request.post('http://127.0.0.1:8080/api/lounge/match.php', { form: { match: String(match) } })).json()).match.number;
+			(await (await page.request.post('/api/lounge/match.php', { form: { match: String(match) } })).json()).match.number;
 		expect(await numberOf(first)).toBe(1);
 		expect(await numberOf(voided)).toBeNull();
 		expect(await numberOf(second)).toBe(2);
@@ -1203,4 +1203,155 @@ test('a voided mogi takes no number, so the mogis around it are numbered one aft
 			await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [queue]);
 		}
 	}
+});
+
+// Staff, 7 Dec 2026: a player charged for a void saw a −50 on their profile with no mogi to
+// read it from, and the only way to give it back was an adjustment on their next mogi -
+// the table editor wanted their placement touched first. The void is now in their own list,
+// they are told about it on the tier screen, and staff refund it on the void itself.
+test('a voided mogi shows in the charged player\'s history, and staff refund it on the void itself', async ({ page }) => {
+	await login(page);
+	const key = LOUNGE_KEY_MIN + 100;
+	const { matchId, players } = await stageLaunchedMatch('refund', key, 4, 1, 0);
+	await tick(page);
+	const [absentee, rival] = [players[1], players[2]];
+	const [{ nom: absenteeName }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [absentee]);
+
+	// a mogi rated after the void, so the refund has something to carry forward
+	await sql(`UPDATE mklounge_matches SET ended_at = NOW() - INTERVAL 5 MINUTE WHERE id = ?`, [matchId]);
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+	const laterKey = LOUNGE_KEY_MIN + 101;
+	const laterQueue: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at) VALUES (1, ?, 'finished', ?, NOW())`,
+		[tier.id, laterKey]);
+	const later: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, ended_at) VALUES (?, 1, ?, ?, 'FFA', NOW() - INTERVAL 1 MINUTE)`,
+		[laterQueue.insertId, tier.id, laterKey]);
+	await sql(`INSERT INTO mklounge_match_players (\`match\`, player, final_score, final_position) VALUES (?, ?, 60, 1), (?, ?, 40, 2)`,
+		[later.insertId, absentee, later.insertId, rival]);
+
+	const [charged]: any = await sql(
+		`SELECT mp.mmr_before, mp.mmr_after, mp.mmr_penalty, mp.strike_reason, p.placement, p.placed, p.strikes
+		 FROM mklounge_match_players mp JOIN mklounge_players p ON p.player = mp.player AND p.season = 1
+		 WHERE mp.\`match\` = ? AND mp.player = ?`, [matchId, absentee]);
+	expect(Number(charged.mmr_penalty)).toBe(-50);
+	expect(charged.strike_reason).toBe('no_show');
+	expect(charged.strikes).toBe(1);
+
+	// the player's own list carries the void and what it cost; the ladder's list does not
+	const profile = (await (await page.request.post('/api/lounge/player.php', { form: { player: String(absentee) } })).json()).player;
+	const listed = profile.matches.find((m: any) => m.id === matchId);
+	expect(listed.cancelled_reason).toBe('no_show');
+	expect(listed.number).toBeNull();
+	const mine = listed.players.find((p: any) => p.id === absentee);
+	expect(mine.mmr_delta).toBe(-50);
+	expect(mine.charge).toEqual({ penalty: -50, refunded: false, strike: 'no_show', strike_waived: false });
+	const ladder = (await (await page.request.post('/api/lounge/matches.php', { form: { limit: '500' } })).json()).matches;
+	expect(ladder.find((m: any) => m.id === matchId)).toBeUndefined();
+
+	await page.goto('/lounge.php?tab=leaderboard&player=' + absentee);
+	await expect(page.locator('.lounge-match-row.is-voided')).toHaveCount(1);
+	await expect(page.locator('.lounge-match-row.is-voided .lounge-voided-note')).toHaveText(/strike/);
+
+	// the absentee is told on the tier screen, until they dismiss it
+	const absenteePage = await page.context().browser()!.newPage({ baseURL: test.info().project.use.baseURL });
+	try {
+		await login(absenteePage, absenteeName, LOUNGE_BOT_PASSWORD);
+		const tiers = await (await absenteePage.request.post('/api/lounge/tiers.php')).json();
+		expect(tiers.voided.id).toBe(matchId);
+		expect(tiers.voided.charge.penalty).toBe(-50);
+		await absenteePage.goto('/lounge.php');
+		const notice = absenteePage.locator('.lounge-void-notice');
+		await expect(notice).toContainText('50 MMR');
+		await notice.locator('.lounge-void-close').click();
+		await absenteePage.reload();
+		await expect(absenteePage.locator('.lounge-tier').first()).toBeVisible();
+		await expect(absenteePage.locator('.lounge-void-notice')).toHaveCount(0);
+	}
+	finally {
+		await absenteePage.close();
+	}
+
+	// staff find the player on the moderation page and refund the void, strike included
+	await page.goto('/admin-lounge.php');
+	await page.fill('#player', absenteeName);
+	await page.locator('form:has(#player) input[type="submit"]').click();
+	const voidRow = page.locator(`.lounge-voided-table tr[data-match="${matchId}"]`);
+	await expect(voidRow).toContainText('-50');
+	await voidRow.locator('form:has(input[value="waive"]) input[type="submit"]').click();
+	await expect(page.locator('.lounge-notice')).toContainText('50');
+
+	const rows = async () => sql(
+		`SELECT mp.\`match\`, mp.mmr_before, mp.mmr_after, mp.mmr_adjust, mp.strike_reason
+		 FROM mklounge_match_players mp WHERE mp.player = ? AND mp.\`match\` IN (?, ?) ORDER BY mp.\`match\` = ?`,
+		[absentee, matchId, later.insertId, later.insertId]);
+	const [voidRefunded, laterRefunded]: any = await rows();
+	expect(Number(voidRefunded.mmr_adjust)).toBe(50);
+	expect(Number(voidRefunded.mmr_after)).toBe(Number(voidRefunded.mmr_before));
+	expect(voidRefunded.strike_reason).toBe('waived:no_show');
+	// every mogi after the void is rated again from the refunded rating
+	expect(Number(laterRefunded.mmr_before)).toBe(Number(voidRefunded.mmr_after));
+	const [refunded]: any = await sql(
+		`SELECT mmr, placement, placed, strikes FROM mklounge_players WHERE player = ? AND season = 1`, [absentee]);
+	expect(Number(refunded.mmr)).toBe(Number(laterRefunded.mmr_after));
+	expect(Number(refunded.placement)).toBe(Number(charged.placement));
+	expect(refunded.placed).toBe(charged.placed);
+	expect(refunded.strikes).toBe(0);
+	const [log]: any = await sql(
+		`SELECT l.log, s.data FROM mklogs l LEFT JOIN mklogsnapshots s ON s.log = l.id
+		 WHERE l.log LIKE ? ORDER BY l.id DESC LIMIT 1`, [`LoungeWaive ${absentee} ${matchId} %`]);
+	expect(log.log).toBe(`LoungeWaive ${absentee} ${matchId} 50 1`);
+
+	// a second click has nothing left to give back
+	const again = await (await page.request.post('/admin-lounge.php', {
+		form: { player: absenteeName, action: 'waive', match: String(matchId), waive_strike: '1' }
+	})).text();
+	expect(again).toMatch(/Nothing left to refund|Plus rien à rembourser/);
+	const [unchanged]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ? AND season = 1`, [absentee]);
+	expect(unchanged.strikes).toBe(0);
+
+	// the history says it was given back
+	const refundedProfile = (await (await page.request.post('/api/lounge/player.php', { form: { player: String(absentee) } })).json()).player;
+	const refundedMine = refundedProfile.matches.find((m: any) => m.id === matchId).players.find((p: any) => p.id === absentee);
+	expect(refundedMine.mmr_delta).toBe(0);
+	expect(refundedMine.charge).toEqual({ penalty: -50, refunded: true, strike: 'no_show', strike_waived: true });
+
+	// and a refund given by mistake can be taken back
+	await page.goto('/admin-lounge.php');
+	await page.fill('#player', absenteeName);
+	await page.locator('form:has(#player) input[type="submit"]').click();
+	await voidRow.locator('form:has(input[value="recharge"]) input[type="submit"]').click();
+	const [voidRecharged, laterRecharged]: any = await rows();
+	expect(voidRecharged.mmr_adjust).toBeNull();
+	expect(Number(voidRecharged.mmr_after)).toBe(Number(voidRecharged.mmr_before) - 50);
+	expect(Number(laterRecharged.mmr_before)).toBe(Number(voidRecharged.mmr_after));
+
+	await sql(`DELETE FROM mklounge_match_players WHERE \`match\` = ?`, [later.insertId]);
+	await sql(`DELETE FROM mklounge_matches WHERE id = ?`, [later.insertId]);
+	await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [laterQueue.insertId]);
+});
+
+// A lineup left waiting in the room for players who never come used to stay on "waiting for
+// players" for good: the redirect to the void's page only came from the track choice, which
+// a room short of its lineup never reaches.
+test('a mogi voided before its first race sends the players waiting in the room to its page', async ({ page }) => {
+	await login(page);
+	const key = LOUNGE_KEY_MIN + 102;
+	await sql(`INSERT IGNORE INTO mkprivgame SET id = ?, player = 0`, [key]);
+	const { players } = await stageLaunchedMatch('voidwait', key, 4, 1, 0);
+	const [room]: any = await sql(`SELECT id FROM mariokart WHERE link = ?`, [key]);
+	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [room.id, players[0]]);
+	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [players[0]]);
+	await login(page, nom, LOUNGE_BOT_PASSWORD);
+
+	const waiting = await (await page.request.post('/api/getCourse.php', { form: { key: String(key) } })).json();
+	expect(waiting.found).toBe(false);
+	expect(waiting.loungeVoided).toBe(1);
+	const [match]: any = await sql(`SELECT cancelled_reason FROM mklounge_matches WHERE privgame_key = ?`, [key]);
+	expect(match.cancelled_reason).toBe('no_show');
+
+	// and the page it is sent to says it was voided and that it cost this player nothing
+	await page.goto('/lounge.php?key=' + key);
+	await expect(page.locator('.lounge-voided-mine')).toHaveText(/nothing|rien/);
+	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id = ?`, [players[0]]);
 });

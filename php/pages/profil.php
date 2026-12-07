@@ -374,7 +374,9 @@ include('../includes/menu.php');
 				}
 				require_once('../includes/lounge/common.php');
 				$loungeState = lounge_get_player_state($profileId);
-				if ($loungeState['games'] || $loungeState['placed']) {
+				$loungeOnLadder = $loungeState['games'] || $loungeState['placed'];
+				// a voided mogi can charge a player before they have played a rated one
+				if ($loungeOnLadder || !is_null(lounge_player_placement($profileId))) {
 					$getLoungePlace = mysql_fetch_array(mysql_query(
 						'SELECT 1+COUNT(*) AS place FROM `mklounge_players` p
 						INNER JOIN `mkjoueurs` j ON j.id=p.player
@@ -390,7 +392,8 @@ include('../includes/menu.php');
 						echo '- <strong>'. $loungeState['games'] .' mogi'. plural($loungeState['games']) .'</strong>';
 						if (!is_null($loungeState['avg_score']))
 							echo ' - '. ($language ? 'avg. score' : 'score moyen') .' <strong>'. $loungeState['avg_score'] .'</strong>';
-						echo ' - '. toPlace($getLoungePlace['place']);
+						if ($loungeOnLadder)
+							echo ' - '. toPlace($getLoungePlace['place']);
 						echo $language ? ' <a class="lounge-leaderboard" href="lounge.php?season='. LOUNGE_CURRENT_SEASON .'&tab=leaderboard&player='. $profileId .'">[View]</a>' : ' <a class="lounge-leaderboard" href="lounge.php?season='. LOUNGE_CURRENT_SEASON .'&tab=leaderboard&player='. $profileId .'">[Voir]</a>';
 					echo '</div>';
 				}

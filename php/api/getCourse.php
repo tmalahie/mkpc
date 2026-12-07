@@ -136,8 +136,15 @@ if ($id) {
 		echo '}';
 	}
 	function return_failure() {
-		global $pendingPlayers, $pendingCourse, $linkOptions;
-		echo '{"found":false'.($pendingPlayers?(',"pending_players":'.$pendingPlayers.',"pending_course":'.$pendingCourse.',"min_players":'.$linkOptions->rules->minPlayers):'').'}';
+		global $pendingPlayers, $pendingCourse, $linkOptions, $nlink;
+		echo '{"found":false'.($pendingPlayers?(',"pending_players":'.$pendingPlayers.',"pending_course":'.$pendingCourse.',"min_players":'.$linkOptions->rules->minPlayers):'');
+		// a mogi voided before its first race leaves its lineup waiting for players who are not coming
+		if (!empty($linkOptions->rules->lounge)) {
+			require_once(__DIR__ .'/../includes/lounge/common.php');
+			if (lounge_match_voided($nlink))
+				echo ',"loungeVoided":1';
+		}
+		echo '}';
 	}
 	function get_highest_players() {
 		global $time, $nmode, $nid, $nlink, $linkOptions;
