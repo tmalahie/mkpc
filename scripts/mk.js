@@ -29791,6 +29791,10 @@ function searchCourse(opts) {
 						return false;
 					}
 					if (!reponse.found) {
+						if (reponse.loungeVoided) {
+							document.location.href = "lounge.php?key=" + encodeURIComponent(shareLink.key);
+							return true;
+						}
 						rCount = 10;
 						if (reponse.nb_players) {
 							if (reponse.nb_players < 2)

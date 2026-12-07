@@ -13,6 +13,7 @@ if (!hasRight('lounge')) {
 	exit;
 }
 include('../includes/lounge/common.php');
+require_once('../includes/utils-logs.php');
 
 function loungeLog($action) {
 	global $id;
@@ -70,6 +71,32 @@ if ($target && isset($_POST['action'])) {
 		);
 		loungeLog('LoungeBan '. $playerId .' '. $minutes);
 		$notice = $language ? 'Banned from ranked.' : 'Banni du class&eacute;.';
+		break;
+	case 'waive':
+		$matchId = intval($_POST['match']);
+		$waived = lounge_waive_cancellation($matchId, $playerId, !empty($_POST['waive_strike']));
+		if (isset($waived['error'])) {
+			$notice = t('admin_lounge.nothing_to_waive');
+			break;
+		}
+		insertLog($id, 'LoungeWaive '. $playerId .' '. $matchId .' '. round($waived['refunded']) .' '. ($waived['strike'] ? 1 : 0), array(
+			'type' => 'lounge_cancellation', 'player' => snapshotMember($playerId), 'match' => $matchId,
+			'refunded' => $waived['refunded'], 'strike' => $waived['strike'],
+			'mmr_before' => $state['mmr'], 'mmr_after' => lounge_get_player_state($playerId)['mmr']
+		));
+		$notice = t('admin_lounge.waived', refunded: round($waived['refunded']), strike: $waived['strike'] ? 1 : 0, mmr: lounge_get_player_state($playerId)['mmr']);
+		break;
+	case 'recharge':
+		$matchId = intval($_POST['match']);
+		if (!lounge_restore_cancellation_charge($matchId, $playerId)) {
+			$notice = t('admin_lounge.nothing_to_recharge');
+			break;
+		}
+		insertLog($id, 'LoungeRecharge '. $playerId .' '. $matchId, array(
+			'type' => 'lounge_cancellation', 'player' => snapshotMember($playerId), 'match' => $matchId,
+			'mmr_before' => $state['mmr'], 'mmr_after' => lounge_get_player_state($playerId)['mmr']
+		));
+		$notice = t('admin_lounge.recharged', mmr: lounge_get_player_state($playerId)['mmr']);
 		break;
 	case 'unban':
 		mysql_query(
@@ -213,6 +240,25 @@ h2 {
 main table form {
 	margin: 0;
 }
+.lounge-voided-help {
+	max-width: 640px;
+	margin: 4px auto 8px;
+	font-size: 0.9em;
+}
+.lounge-voided-table {
+	margin-bottom: 12px;
+}
+.lounge-voided-table td {
+	width: auto;
+}
+.lounge-voided-table form {
+	display: inline-block;
+	margin: 2px 4px;
+}
+.lounge-waive-strike {
+	font-size: 0.85em;
+	margin-right: 4px;
+}
 .lounge-settings-table {
 	text-align: left;
 	background-color: #FFC028;
@@ -335,6 +381,74 @@ include('../includes/menu.php');
 				echo $language ? 'Lift ban and clear strikes':'Lever le bannissement et effacer les strikes'; ?>" />
 		</form>
 	</div>
+	<?php
+	$cancellations = lounge_player_cancellations(intval($target['id']));
+	?>
+	<h3 id="voided-mogis"><?php echo t('admin_lounge.voided_title'); ?></h3>
+	<?php if (!$cancellations) { ?>
+	<p><?php echo t('admin_lounge.voided_none'); ?></p>
+	<?php } else { ?>
+	<p class="lounge-voided-help"><?php echo t('admin_lounge.voided_help'); ?></p>
+	<table class="lounge-voided-table">
+		<tr id="titres">
+			<td><?php echo t('admin_lounge.voided_when'); ?></td>
+			<td><?php echo t('admin_lounge.voided_reason'); ?></td>
+			<td>MMR</td>
+			<td>Strike</td>
+			<td></td>
+		</tr>
+	<?php
+		$dark = false;
+		foreach ($cancellations as $cancellation) {
+			$dark = !$dark;
+			$charge = $cancellation['charge'];
+			$canRefund = ($charge['penalty'] < 0) && !$charge['refunded'];
+			$canLiftStrike = $charge['strike'] && !$charge['strike_waived'];
+	?>
+		<tr class="<?php echo $dark ? 'fonce':'clair'; ?>" data-match="<?php echo $cancellation['id']; ?>">
+			<td><a href="lounge.php?tab=leaderboard&amp;match=<?php echo $cancellation['id']; ?>"><?php
+				echo htmlspecialchars($cancellation['ended_at']); ?></a> (<?php echo htmlspecialchars($cancellation['tier_label']); ?>)</td>
+			<td><?php echo t('admin_lounge.voided_reason_value', reason: $cancellation['reason']); ?></td>
+			<td class="lounge-voided-mmr"><?php
+				if ($charge['penalty'] >= 0)
+					echo '&ndash;';
+				elseif ($charge['refunded'])
+					echo '<s>'. $charge['penalty'] .'</s> '. t('admin_lounge.refunded');
+				else
+					echo $charge['penalty']; ?></td>
+			<td><?php
+				if (!$charge['strike'])
+					echo '&ndash;';
+				elseif ($charge['strike_waived'])
+					echo '<s>'. t('admin_lounge.strike_reason', reason: $charge['strike']) .'</s> '. t('admin_lounge.strike_lifted');
+				else
+					echo t('admin_lounge.strike_reason', reason: $charge['strike']); ?></td>
+			<td>
+				<?php if ($canRefund || $canLiftStrike) { ?>
+				<form method="post" action="admin-lounge.php">
+					<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
+					<input type="hidden" name="action" value="waive" />
+					<input type="hidden" name="match" value="<?php echo $cancellation['id']; ?>" />
+					<?php if ($canLiftStrike) { ?>
+					<label class="lounge-waive-strike"><input type="checkbox" name="waive_strike" value="1" checked="checked" /> <?php
+						echo t('admin_lounge.also_lift_strike'); ?></label>
+					<?php } ?>
+					<input type="submit" class="action_button" value="<?php echo $canRefund ? t('admin_lounge.refund') : t('admin_lounge.lift_strike'); ?>" />
+				</form>
+				<?php } ?>
+				<?php if ($charge['refunded']) { ?>
+				<form method="post" action="admin-lounge.php">
+					<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
+					<input type="hidden" name="action" value="recharge" />
+					<input type="hidden" name="match" value="<?php echo $cancellation['id']; ?>" />
+					<input type="submit" class="action_button action_delete" value="<?php echo t('admin_lounge.recharge'); ?>" />
+				</form>
+				<?php } ?>
+			</td>
+		</tr>
+	<?php } ?>
+	</table>
+	<?php } ?>
 	<?php } ?>
 
 	<h2><?php echo $language ? 'Queues in progress':'Queues en cours'; ?></h2>
