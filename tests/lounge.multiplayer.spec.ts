@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
 import { cleanupLoungeQueues, createLoungeBots, sweepLoungeFixturesOnRetry, loungeBotName, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 
+const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+
 // Real mogis, raced by one browser per member on the official tracks. Nobody drives:
 // mkDev.finishLap() (scripts/mk-dev.js) ends each player's laps, and each vote is cast with
 // the Random button. The game runs ten times faster (mkDevTimeScale), so the countdown, the
@@ -14,16 +16,16 @@ test.afterEach(async () => {
 });
 
 async function login(page, pseudo: string, code: string) {
-	const res = await page.request.post('http://127.0.0.1:8080/api/testcode.php', { form: { pseudo, code } });
+	const res = await page.request.post(BASE_URL + '/api/testcode.php', { form: { pseudo, code } });
 	expect(Number(await res.text())).toBeGreaterThan(0);
 	for (const header of res.headersArray().filter(h => h.name.toLowerCase() === 'set-cookie')) {
 		const [name, value] = header.value.split(';')[0].split('=');
-		await page.context().addCookies([{ name, value, domain: '127.0.0.1', path: '/' }]);
+		await page.context().addCookies([{ name, value, domain: new URL(BASE_URL).hostname, path: '/' }]);
 	}
 }
 
 async function tick(page) {
-	await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php');
+	await page.request.post(BASE_URL + '/api/lounge/tiers.php');
 }
 
 async function newPlayerPage(browser, tag: string, index: number) {
@@ -39,7 +41,8 @@ const PERSOS = ['mario', 'luigi', 'peach', 'toad', 'yoshi', 'bowser', 'dk', 'war
 // A real FFA lineup, launched the way the lounge launches one, with every member looking at the
 // room in a browser of their own. The characters are the ones they queued with, which the room
 // preselects.
-async function launchLineup(browser, tag: string, size: number) {
+async function launchLineup(browser, tag: string, size: number, opts: { persos?: string[], beforeOpen?: (pages) => Promise<void> } = {}) {
+	const persos = opts.persos || PERSOS;
 	await cleanupLoungeQueues();
 	await sql(`DELETE FROM mklounge_settings`);
 	await sql(`INSERT INTO mklounge_settings (name, value) VALUES ('races_per_match', 3)`);
@@ -50,17 +53,19 @@ async function launchLineup(browser, tag: string, size: number) {
 		[tier.id]);
 	for (let i = 0; i < size; i++)
 		await sql(`INSERT INTO mklounge_queue_members (queue, player, voted_mode, perso) VALUES (?, ?, 'FFA', ?)`,
-			[q.insertId, players[i], PERSOS[i]]);
+			[q.insertId, players[i], persos[i]]);
 
 	const pages = [];
 	for (let i = 1; i <= size; i++)
 		pages.push(await newPlayerPage(browser, tag, i));
+	if (opts.beforeOpen)
+		await opts.beforeOpen(pages);
 	await tick(pages[0]);
 	await sql(`UPDATE mklounge_queues SET draft_turn_at = draft_turn_at - INTERVAL 1 MINUTE WHERE id = ?`, [q.insertId]);
 	await tick(pages[0]);
 	const [queue]: any = await sql(`SELECT status, privgame_key FROM mklounge_queues WHERE id = ?`, [q.insertId]);
 	expect(queue.status).toBe('launched');
-	const url = `http://127.0.0.1:8080/online.php?ranked&key=${queue.privgame_key}`;
+	const url = `${BASE_URL}/online.php?ranked&key=${queue.privgame_key}`;
 	await Promise.all(pages.map(p => p.goto(url, { waitUntil: 'domcontentloaded' })));
 	return { key: queue.privgame_key, players, pages };
 }
@@ -155,4 +160,43 @@ test('a member watching their own substitute sees every kart', async ({ browser 
 	// each tag on its own kart: the substitute keeps its member's name
 	for (const kart of karts)
 		expect(kart.nick).toBe(loungeBotName('mpspec', players.indexOf(kart.id) + 1));
+});
+
+// Anyone can retune the stats of a character someone else made, and races it with those
+// (mkchisto). The room preselects the character a member queued with, and has to load it with
+// their stats too, not its author's - for every race of the mogi, however the page was opened.
+test('a member races the character they queued with on the stats they gave it', async ({ browser }) => {
+	test.setTimeout(120_000);
+	const sprites = 'cp-e2etuned-' + Date.now();
+	const res: any = await sql(
+		`INSERT INTO mkchars (name, identifiant, identifiant2, identifiant3, identifiant4, sprites, acceleration, speed, handling, mass)
+		VALUES ('e2e tuned', 0, 0, 0, 0, ?, 0.5, 0.5, 0.5, 0.5)`, [sprites]);
+	const charId = res.insertId;
+	try {
+		const { pages } = await launchLineup(browser, 'mptuned', 4, {
+			persos: [sprites, ...PERSOS.slice(1)],
+			// Daisy's stats, on the 0-24 scale of the character page's sliders
+			beforeOpen: async (pages) => {
+				const tuned = await pages[0].request.post(BASE_URL + '/api/selectPerso.php', {
+					form: { id: String(charId), acceleration: '24', speed: '9', handling: '24', mass: '6' }
+				});
+				expect(await tuned.text()).toBe('1');
+			}
+		});
+		for (let race = 1; race <= 2; race++) {
+			await Promise.all(pages.map(voteRandom));
+			await waitForEvents(pages[0], race, 'screen', 'race');
+			const [perso, stats] = await pages[0].evaluate(() => (window as any).mkDevEval('[strPlayer[0], cp[strPlayer[0]]]'));
+			expect(perso).toBe(sprites);
+			expect(stats).toEqual([1, 0.375, 1, 0.25]);
+			await Promise.all(pages.map(p => finishRace(p, race)));
+		}
+	}
+	finally {
+		// selecting it also put it first in the device's recent characters
+		await sql(`UPDATE mkpersosel SET perso1 = perso2, perso2 = -1 WHERE perso1 = ?`, [charId]);
+		await sql(`UPDATE mkpersosel SET perso2 = -1 WHERE perso2 = ?`, [charId]);
+		await sql(`DELETE FROM mkchisto WHERE id = ?`, [charId]);
+		await sql(`DELETE FROM mkchars WHERE id = ?`, [charId]);
+	}
 });
