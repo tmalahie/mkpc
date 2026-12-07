@@ -79,10 +79,12 @@ if ($id) {
 		}
 		else {
 			addLog("switch course $switchCourse");
-			if ($switchCourse) {
+			if ($switchCourse)
 				mysql_query('UPDATE `mkjoueurs` SET course='.$newCourse.',choice_map=0 WHERE id='.$id);
-				mysql_query('UPDATE `mkplayers` SET course='.$newCourse.' WHERE id='.$id);
-			}
+			// The room is still gathering, so a kart its player already has can only be one left
+			// over from an earlier game. Its last heartbeat is long stale, and the other players
+			// counted such a player as gone: the room never filled while they were in it.
+			mysql_query('UPDATE `mkplayers` SET course='.$newCourse.',connecte=0 WHERE id='.$id);
 			if ($spectatorId)
 				mysql_query('UPDATE `mkspectators` SET state="pending" WHERE id='. $spectatorId);
 			else
