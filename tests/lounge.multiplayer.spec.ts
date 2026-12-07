@@ -222,9 +222,10 @@ test('a member races the character they queued with on the stats they gave it', 
 	}
 });
 
-// Players kept missing the track vote with the game in a background tab, and lost their place to
-// a bot. Each race's vote now rings and, when the tab is not in front, shows a notification.
-test('every track vote of a mogi rings and notifies a player who is looking elsewhere', async ({ browser }) => {
+// Players kept missing the first track vote with the game in a background tab, and lost their
+// place to a bot. That vote now rings and, when the tab is not in front, shows a notification;
+// the later ones, with everyone already at the game, stay quiet.
+test('the first track vote of a mogi rings and notifies a player who is looking elsewhere', async ({ browser }) => {
 	test.setTimeout(120_000);
 	const { pages } = await launchLineup(browser, 'mpalert', 4, {
 		beforeOpen: async (pages) => {
@@ -245,5 +246,5 @@ test('every track vote of a mogi rings and notifies a player who is looking else
 
 	await raceOnce(pages, 1);
 	await waitForEvents(pages[0], 2, 'screen', 'cupSelect');
-	await expect.poll(() => trackVoteAlerts(pages[0])).toEqual({ notifications: 2, rings: 2 });
+	expect(await trackVoteAlerts(pages[0])).toEqual({ notifications: 1, rings: 1 });
 });

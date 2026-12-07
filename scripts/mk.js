@@ -30118,14 +30118,15 @@ function chooseWithin(min,range) {
 	return choose(availableTracks[Math.floor(Math.random()*availableTracks.length)], true);
 }
 
-// A ranked player who misses the track vote is replaced by a bot and struck, so every vote
-// is announced - once per race, as Back from the race list comes through here again. It
-// follows the lounge's "Match alerts" switch rather than the game's sound settings.
-var rankedTrackVoteAnnounced = -1;
+// A ranked player who misses the first track vote - the mogi starting while they look at
+// another tab - is replaced by a bot and struck, so that vote is announced. Only once: Back
+// from the race list comes through here again. It follows the lounge's "Match alerts" switch
+// rather than the game's sound settings.
+var rankedTrackVoteAnnounced = false;
 function announceRankedTrackVote() {
-	if (!isRanked || onlineSpectatorId || (rankedTrackVoteAnnounced === iRaceCount))
+	if (!isRanked || onlineSpectatorId || rankedTrackVoteAnnounced || (iRaceCount !== 0))
 		return;
-	rankedTrackVoteAnnounced = iRaceCount;
+	rankedTrackVoteAnnounced = true;
 	try {
 		if (localStorage.getItem("lounge.alerts") === "0")
 			return;
