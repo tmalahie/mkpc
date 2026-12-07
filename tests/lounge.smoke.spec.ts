@@ -757,10 +757,12 @@ test('leaderboard tab lists ranked players', async ({ page }) => {
 	await page.locator('[data-tab="leaderboard"]').click();
 	await expect(page.locator('[data-panel="leaderboard"]')).toHaveClass(/is-active/);
 
-	// either a populated table or the "no mogi yet" notice, depending on season data
-	const rows = page.locator('.lounge-leaderboard-row');
-	const empty = page.locator('#lounge-leaderboard .lounge-empty');
-	await expect(rows.first().or(empty).first()).toBeVisible({ timeout: 5000 });
+	// either a populated table or the "no mogi yet" notice, depending on season data - the
+	// recent matches card beside it has a notice of its own when the season is empty
+	const topPlayers = page.locator('#lounge-leaderboard .lounge-lb-card', { has: page.getByRole('heading', { name: 'Top players' }) });
+	const rows = topPlayers.locator('.lounge-leaderboard-row');
+	const empty = topPlayers.locator('.lounge-empty');
+	await expect(rows.first().or(empty)).toBeVisible({ timeout: 5000 });
 
 	if (await rows.count()) {
 		const first = rows.first();
