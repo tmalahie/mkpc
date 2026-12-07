@@ -23342,7 +23342,7 @@ function isCustomPerso(playerName, opts) {
 				"podium": defaultIc,
 				"music" : "mario"
 			};
-			xhr("getCP.php", "perso="+playerName, function(res) {
+			xhr("getCP.php", "perso="+playerName+(opts.own ? "&own=1":""), function(res) {
 				if (res == -1) {
 					if (opts.callback)
 						opts.callback(perso);
@@ -27645,6 +27645,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 		var rankedCharCb;
 		if (isCustomPerso(rankedPersoKey, {
 			forceReload: true,
+			own: true,
 			callback: function() { rankedCharCb() }
 		})) {
 			rankedCharCb = function() {
@@ -29791,6 +29792,10 @@ function searchCourse(opts) {
 						return false;
 					}
 					if (!reponse.found) {
+						if (reponse.loungeVoided) {
+							document.location.href = "lounge.php?key=" + encodeURIComponent(shareLink.key);
+							return true;
+						}
 						rCount = 10;
 						if (reponse.nb_players) {
 							if (reponse.nb_players < 2)

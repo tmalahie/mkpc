@@ -1717,3 +1717,52 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 		white-space: normal;
 	}
 }
+
+/* A mogi voided on the player, said once on the tier screen and dismissed for good. */
+.lounge-void-notice {
+	grid-column: 1 / -1;
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 8px 12px;
+	border: outset 2px var(--lounge-warn);
+	background: var(--lounge-panel);
+	font-size: 13px;
+}
+
+.lounge-void-notice p {
+	flex: 1;
+	margin: 0;
+}
+
+.lounge-void-link {
+	color: var(--lounge-hot);
+	white-space: nowrap;
+}
+
+.lounge-void-close {
+	padding: 0 6px;
+	font-size: 14px;
+	line-height: 1.2;
+}
+
+.lounge-voided-mine {
+	font-style: normal;
+	color: var(--lounge-warn);
+}
+
+.lounge-match-row.is-voided td {
+	color: var(--lounge-dim);
+	font-style: italic;
+}
+
+.lounge-matchchip.is-voided {
+	border-style: dashed;
+	background: transparent;
+}
+
+.lounge-voided-note {
+	margin-left: 5px;
+	font-size: 11px;
+	color: var(--lounge-warn);
+}

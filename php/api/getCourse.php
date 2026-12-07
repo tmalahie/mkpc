@@ -16,6 +16,8 @@ if ($id) {
 		require_once('../includes/lounge/common.php');
 		if (lounge_is_outsider($nlink, $id))
 			$noJoin = true;
+		else
+			lounge_mark_arrived($nlink, $id);
 	}
 	// A member whose mogi is running only ever takes a seat in its room, even from a tab that was
 	// already open: sitting anywhere else would move their kart out of the mogi.
@@ -60,7 +62,7 @@ if ($id) {
 	// and only got out when something else cleared them.
 	if (!$linkOptions->public && (!$course || !$spectatorId)) {
 		// private race, force race ID if already existing
-		$alreadyCreated = mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE 1'. $cupSQL));
+		$alreadyCreated = mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE 1'. $cupSQL .' ORDER BY id LIMIT 1'));
 		if ($alreadyCreated && ($course != $alreadyCreated['id'])) {
 			$course = $alreadyCreated['id'];
 			$switchCourse = true;
@@ -134,8 +136,15 @@ if ($id) {
 		echo '}';
 	}
 	function return_failure() {
-		global $pendingPlayers, $pendingCourse, $linkOptions;
-		echo '{"found":false'.($pendingPlayers?(',"pending_players":'.$pendingPlayers.',"pending_course":'.$pendingCourse.',"min_players":'.$linkOptions->rules->minPlayers):'').'}';
+		global $pendingPlayers, $pendingCourse, $linkOptions, $nlink;
+		echo '{"found":false'.($pendingPlayers?(',"pending_players":'.$pendingPlayers.',"pending_course":'.$pendingCourse.',"min_players":'.$linkOptions->rules->minPlayers):'');
+		// a mogi voided before its first race leaves its lineup waiting for players who are not coming
+		if (!empty($linkOptions->rules->lounge)) {
+			require_once(__DIR__ .'/../includes/lounge/common.php');
+			if (lounge_match_voided($nlink))
+				echo ',"loungeVoided":1';
+		}
+		echo '}';
 	}
 	function get_highest_players() {
 		global $time, $nmode, $nid, $nlink, $linkOptions;
@@ -178,8 +187,8 @@ if ($id) {
 	// A lounge room pins minPlayers to the exact lineup, so one member who never opens the link
 	// leaves the rest waiting for ever. The lounge has a join timeout for exactly that, but
 	// nothing ticks it before the first race, and by then everyone has left the lounge page - so
-	// it gets its chance here, where the waiting is. Called once the caller has been placed in
-	// the room, so the first player to arrive is not mistaken for nobody having turned up.
+	// it gets its chance here, where the waiting is. The caller has been marked as arrived by
+	// then, so they are not taken for a no-show even when no room would seat them.
 	function resolve_lounge_join_timeout() {
 		global $nlink, $linkOptions;
 		if (empty($linkOptions->rules->lounge))
@@ -217,13 +226,17 @@ if ($id) {
 		}
 		return false;
 	}
+	// A private link's room is its oldest one. Two requests can still each make a room for it in
+	// the same instant - one creating a room while the other converts the room it was sitting
+	// in - and refusing every room but the oldest is what lets everyone converge on that one,
+	// where refusing any room while another exists left each blocking the other for good.
 	function check_private_race_condition($course = null) {
 		global $linkOptions, $nlink, $cupSQL;
 		if (!$linkOptions->public) {
-			$alreadyCreated = mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE '. ($course ? "id!=$course" : '1') . $cupSQL));
+			$alreadyCreated = mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE '. ($course ? "id<$course" : '1') . $cupSQL));
 			if ($alreadyCreated)
 				return false;
-			if ($nlink && !$course) {
+			if ($nlink && (!$course || !mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE id='. $course . $cupSQL)))) {
 				require_once('../includes/apc.php');
 				if (!apcu_add("course.insert.$nlink", 1, 1))
 					return false;

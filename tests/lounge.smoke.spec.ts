@@ -757,9 +757,11 @@ test('leaderboard tab lists ranked players', async ({ page }) => {
 	await page.locator('[data-tab="leaderboard"]').click();
 	await expect(page.locator('[data-panel="leaderboard"]')).toHaveClass(/is-active/);
 
-	// either a populated table or the "no mogi yet" notice, depending on season data
-	const rows = page.locator('.lounge-leaderboard-row');
-	const empty = page.locator('#lounge-leaderboard .lounge-empty');
+	// either a populated table or the "no mogi yet" notice, depending on season data - the
+	// recent matches card beside it has a notice of its own when the season is empty
+	const topPlayers = page.locator('#lounge-leaderboard .lounge-lb-card', { has: page.getByRole('heading', { name: 'Top players' }) });
+	const rows = topPlayers.locator('.lounge-leaderboard-row');
+	const empty = topPlayers.locator('.lounge-empty');
 	await expect(rows.first().or(empty)).toBeVisible({ timeout: 5000 });
 
 	if (await rows.count()) {
@@ -1002,8 +1004,8 @@ test('a rank gained or lost in the mogi carries an arrow', async ({ page }) => {
 		await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
 		const rankOf = (i: number) => page.locator('.lounge-ratings-row').nth(i).locator('.lounge-ratings-rank .lounge-rank');
 		await expect(page.locator('.lounge-ratings-row')).toHaveCount(4);
-		await expect(rankOf(0)).toHaveText('\u25B2Gold 1');
-		await expect(rankOf(1)).toHaveText('\u25BCSilver 2');
+		await expect(rankOf(0)).toHaveText('\u25B2\u00A0Gold 1');
+		await expect(rankOf(1)).toHaveText('\u25BC\u00A0Silver 2');
 		await expect(rankOf(2)).toHaveText('Silver 2');
 		await expect(rankOf(3)).toHaveText('Silver 2');
 	}
@@ -2861,6 +2863,114 @@ test('a bot takes an empty seat long before the absentee is penalised', async ({
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
 	await login(page);
 	await cleanupLoungeQueues(loungeBotPattern('fill'));
+});
+
+// Two players reaching a fresh link in the same instant each made it a room: one converted the
+// room left over from their last game, the other created one. From then on matchmaking refused
+// to seat anyone in either, since each was "another room for this link" to the other, and the
+// lineup of mogi #24 waited five minutes on a race that could never start.
+async function stageLaunchedMogi(tag: string, key: number, size: number) {
+	const bots = await createLoungeBots(size, tag);
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+	await sql(`DELETE FROM mkprivgame WHERE id = ?`, [key]);
+	await sql(`INSERT INTO mkprivgame (id, player) VALUES (?, ?)`, [key, bots[0]]);
+	await sql(
+		`INSERT INTO mkgameoptions (id, public, rules) VALUES (?, 0, ?)
+		 ON DUPLICATE KEY UPDATE rules = VALUES(rules)`,
+		[key, JSON.stringify({ minPlayers: size, maxPlayers: size, friendly: 1, localScore: 1, lounge: 1 })]
+	);
+	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
+	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+	const q: any = await sql(
+		`INSERT INTO mklounge_queues (season, tier, status, launched_at, privgame_key, mode)
+		 VALUES (1, ?, 'launched', NOW(), ?, 'FFA')`, [tier.id, key]
+	);
+	const match: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode) VALUES (?, 1, ?, ?, 'FFA')`,
+		[q.insertId, tier.id, key]
+	);
+	for (const bot of bots) {
+		await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [q.insertId, bot]);
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [match.insertId, bot]);
+	}
+	return { bots, queueId: q.insertId, matchId: match.insertId };
+}
+
+test('a link that ended up with two rooms seats its whole lineup in the older one', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	const key = LOUNGE_KEY_MIN + 48;
+	const { bots } = await stageLaunchedMogi('tworooms', key, 3);
+	const newRoom = async () => (await sql(
+		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, UNIX_TIMESTAMP(NOW())+35, 0, 0, ?)`,
+		[key]
+	)).insertId;
+	const older = await newRoom();
+	const newer = await newRoom();
+	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [older, bots[1]]);
+	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [newer, bots[0]]);
+	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id = ?`, [bots[2]]);
+
+	let found = false;
+	for (const i of [0, 1, 2]) {
+		await login(page, loungeBotName('tworooms', i + 1), LOUNGE_BOT_PASSWORD);
+		const res = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+		found = JSON.parse(await res.text()).found;
+	}
+	// the last one in completes the lineup, so the race is on
+	expect(found).toBe(true);
+	const seats: any[] = await sql(`SELECT course FROM mkjoueurs WHERE id IN (?)`, [bots]);
+	expect(seats.map(s => Number(s.course))).toEqual([older, older, older]);
+
+	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
+	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
+	await login(page);
+	await cleanupLoungeQueues(loungeBotPattern('tworooms'));
+});
+
+// What mogi #24's lineup was charged for: all five sat on the link for the whole join window,
+// matchmaking never seated them, and the timeout took an empty room for a lineup that never came
+// - a no_show strike and the 50-point void penalty each.
+test('a lineup that turned up but was never seated is voided without penalty', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	const key = LOUNGE_KEY_MIN + 49;
+	const { bots, queueId, matchId } = await stageLaunchedMogi('unseated', key, 3);
+
+	// two of the three open the link and are seated...
+	for (const i of [0, 1]) {
+		await login(page, loungeBotName('unseated', i + 1), LOUNGE_BOT_PASSWORD);
+		await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+	}
+	// ...until the room loses them, the way the newer of two rooms lost its only player
+	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
+	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
+	await sql(`UPDATE mklounge_queues SET launched_at = NOW() - INTERVAL 6 MINUTE WHERE id = ?`, [queueId]);
+	await login(page);
+	const [{ since }]: any = await sql(`SELECT IFNULL(MAX(id), 0) AS since FROM mklounge_events`);
+	await tick(page);
+
+	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
+	expect(queue.status).toBe('cancelled');
+	const [match]: any = await sql(`SELECT cancelled_reason FROM mklounge_matches WHERE id = ?`, [matchId]);
+	expect(match.cancelled_reason).toBe('room_failed');
+	const [timeout]: any = await sql(
+		`SELECT data FROM mklounge_events WHERE id > ? AND event = 'join_timeout' AND queue = ?`, [since, queueId]);
+	expect(JSON.parse(timeout.data)).toMatchObject({ joined: [], outcome: 'room_failed' });
+
+	// the void was the room's doing: nobody pays for it, and only the one who never came is struck
+	const rows: any[] = await sql(
+		`SELECT player, mmr_penalty, mmr_after, strike_reason FROM mklounge_match_players WHERE \`match\` = ? ORDER BY player`,
+		[matchId]);
+	expect(rows.map(r => r.mmr_penalty)).toEqual([null, null, null]);
+	expect(rows.map(r => r.mmr_after)).toEqual([null, null, null]);
+	const struck = Object.fromEntries(rows.map(r => [Number(r.player), r.strike_reason]));
+	expect(struck).toEqual({ [bots[0]]: null, [bots[1]]: null, [bots[2]]: 'no_show' });
+
+	await login(page);
+	await cleanupLoungeQueues(loungeBotPattern('unseated'));
 });
 
 // A gathering lineup has to be visible from outside the lounge, or nobody turns up: the home

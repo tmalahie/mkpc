@@ -401,27 +401,103 @@
 		for (var i = 0; i < matches.length; i++) {
 			var match = matches[i];
 			var href = lbUrl({ match: match.id });
+			var voided = !!match.cancelled_reason;
 			var cells = [
-				lbCell('td', 'lounge-match-id', lbLink('lounge-match-link', '#' + match.number, href)),
-				lbCell('td', 'lounge-match-chips', matchScoreChips(match))
+				lbCell('td', 'lounge-match-id', lbLink('lounge-match-link', voided ? toLanguage('Voided', 'Annulé') : ('#' + match.number), href)),
+				lbCell('td', 'lounge-match-chips', voided ? voidedChip(match.cancelled_reason) : matchScoreChips(match))
 			];
 			if (showMine) {
 				var mine = null;
 				for (var j = 0; j < match.players.length; j++) {
 					if (match.players[j].id === me) mine = match.players[j];
 				}
-				cells.push(lbCell('td', 'lounge-match-mine', mine ? deltaEl(mine.mmr_delta) : null));
+				cells.push(lbCell('td', 'lounge-match-mine', mine ? (voided ? voidedChargeEl(mine) : deltaEl(mine.mmr_delta)) : null));
 				cells.push(lbCell('td', 'lounge-match-mmr', mine ? mine.mmr_after : null));
 				cells.push(lbCell('td', 'lounge-match-place', mine ? placeEl(mine.place_after) : null));
 			}
 			cells.push(lbCell('td', 'lounge-match-ago', timeAgo(match.ended_ago)));
-			var line = lbRow('lounge-match-row', cells);
+			var line = lbRow('lounge-match-row' + (voided ? ' is-voided' : ''), cells);
 			// the whole line follows its own link, so the id does not have to be hit exactly
 			line.setAttribute('data-href', href);
 			line.addEventListener('click', onMatchRowClick);
 			list.appendChild(line);
 		}
 		return list;
+	}
+
+	function voidedChip(reason) {
+		var chip = document.createElement('span');
+		chip.className = 'lounge-matchchip is-voided';
+		chip.appendChild(lbCell('span', 'lounge-matchchip-mode', voidedShortLabel(reason)));
+		return chip;
+	}
+
+	function voidedShortLabel(reason) {
+		if (reason === 'no_show') return toLanguage('Lineup never turned up', 'Effectif absent');
+		if (reason === 'too_many_bots') return toLanguage('Too many players left', 'Trop de départs');
+		return toLanguage('Abandoned', 'Abandonné');
+	}
+
+	// What a voided mogi cost a player: a voided mogi rates nobody, so it is no change at all
+	// unless they were one of the players who got it voided.
+	function voidedChargeEl(player) {
+		var wrap = document.createElement('span');
+		wrap.className = 'lounge-voided-charge';
+		wrap.appendChild(deltaEl(player.mmr_delta === null ? 0 : player.mmr_delta));
+		var notes = chargeNotes(player.charge);
+		if (notes.length) {
+			var note = lbCell('span', 'lounge-voided-note', notes.join(', '));
+			wrap.appendChild(note);
+		}
+		wrap.title = (player.id === mId) ? chargeSummary(player.charge, player.mmr_delta) : chargeDescription(player.charge);
+		return wrap;
+	}
+
+	function strikeReasonLabel(reason) {
+		if (reason === 'no_show') return toLanguage('did not join', 'pas venu');
+		if (reason === 'disconnect') return toLanguage('left the mogi', 'a quitté le mogi');
+		return reason;
+	}
+
+	function chargeNotes(charge) {
+		var notes = [];
+		if (!charge) return notes;
+		if ((charge.penalty < 0) && charge.refunded)
+			notes.push(toLanguage('refunded', 'remboursé'));
+		if (charge.strike)
+			notes.push(charge.strike_waived ? toLanguage('strike lifted', 'strike retiré') : toLanguage('strike', 'strike'));
+		return notes;
+	}
+
+	// The same, read by someone else on a player's public page.
+	function chargeDescription(charge) {
+		var parts = [];
+		if (charge && (charge.penalty < 0))
+			parts.push(charge.penalty + ' MMR' + (charge.refunded ? toLanguage(', refunded by a moderator', ', remboursé par un modérateur') : ''));
+		if (charge && charge.strike)
+			parts.push(toLanguage('strike', 'strike') + ' (' + strikeReasonLabel(charge.strike) + ')'
+				+ (charge.strike_waived ? toLanguage(', lifted by a moderator', ', retiré par un modérateur') : ''));
+		return parts.length ? parts.join(' — ') : toLanguage('No penalty', 'Aucune pénalité');
+	}
+
+	// `delta` is what the rating actually moved, which the floor can make less than the penalty
+	function chargeSummary(charge, delta) {
+		var parts = [];
+		if (charge && (charge.penalty < 0)) {
+			var lost = ((delta === null) || (delta === undefined)) ? -charge.penalty : -delta;
+			parts.push(charge.refunded
+				? toLanguage('the ' + charge.penalty + ' MMR penalty was refunded by a moderator', 'la pénalité de ' + charge.penalty + ' MMR a été remboursée par un modérateur')
+				: toLanguage('you lost ' + lost + ' MMR', 'vous avez perdu ' + lost + ' MMR'));
+		}
+		if (charge && charge.strike) {
+			parts.push(charge.strike_waived
+				? toLanguage('your strike was lifted by a moderator', 'votre strike a été retiré par un modérateur')
+				: toLanguage('you got a strike (' + strikeReasonLabel(charge.strike) + ')', 'vous avez reçu un strike (' + strikeReasonLabel(charge.strike) + ')'));
+		}
+		if (!parts.length)
+			return toLanguage('It cost you nothing.', 'Cela ne vous a rien coûté.');
+		var text = parts.join(toLanguage(' and ', ' et '));
+		return text.charAt(0).toUpperCase() + text.slice(1) + '.';
 	}
 
 	function onMatchRowClick(e) {
@@ -812,7 +888,7 @@
 			head.appendChild(matchStepsEl(match));
 			head.appendChild(lbCell('span', 'lounge-profile-when', timeAgo(match.ended_ago)));
 			container.appendChild(head);
-			container.appendChild(matchSummaryEl(match));
+			container.appendChild(matchSummaryEl(match, data.me));
 			container.appendChild(matchTableEl(match, data.me));
 			container.appendChild(ratingUpdatesEl(match, data.me));
 			if (data.can_edit)
@@ -1095,7 +1171,7 @@
 		return box;
 	}
 
-	function matchSummaryEl(match) {
+	function matchSummaryEl(match, me) {
 		var sub = document.createElement('p');
 		sub.className = 'lounge-results-sub';
 		sub.textContent = match.tier_label + ' — ' + match.mode + ' — ' + (match.manual
@@ -1106,6 +1182,14 @@
 		if (match.cancelled_reason) {
 			sub.appendChild(document.createElement('br'));
 			sub.appendChild(document.createTextNode(voidedLabel(match.cancelled_reason)));
+			for (var i = 0; i < match.players.length; i++) {
+				if (match.players[i].id !== me) continue;
+				var mine = document.createElement('strong');
+				mine.className = 'lounge-voided-mine';
+				mine.textContent = chargeSummary(match.players[i].charge, match.players[i].mmr_delta);
+				sub.appendChild(document.createElement('br'));
+				sub.appendChild(mine);
+			}
 		}
 		return sub;
 	}
@@ -1113,6 +1197,9 @@
 	function voidedLabel(reason) {
 		if (reason === 'no_show')
 			return toLanguage('Voided: the lineup never turned up', 'Annulé : l\'effectif ne s\'est pas présenté');
+		if (reason === 'room_failed')
+			return toLanguage('Voided: the room never started, nobody who turned up is penalised',
+				'Annulé : la salle n\'a jamais démarré, personne parmi ceux présents n\'est pénalisé');
 		if (reason === 'too_many_bots')
 			return toLanguage('Voided: too many players left, only those who left lose MMR',
 				'Annulé : trop de joueurs sont partis, seuls ceux qui sont partis perdent du MMR');
@@ -1310,7 +1397,9 @@
 				var adjust = document.createElement('div');
 				adjust.className = 'lounge-results-adjust';
 				adjust.textContent = '(' + signed(p.mmr_adjust) + ')';
-				adjust.title = toLanguage('Adjusted by a moderator', 'Ajusté par un modérateur');
+				adjust.title = (p.charge && p.charge.refunded)
+					? toLanguage('Penalty refunded by a moderator', 'Pénalité remboursée par un modérateur')
+					: toLanguage('Adjusted by a moderator', 'Ajusté par un modérateur');
 				delta.appendChild(adjust);
 			}
 			table.appendChild(lbRow(
@@ -1381,6 +1470,41 @@
 			return;
 		}
 		renderTiers(data.tiers);
+		renderVoidNotice(container, data.voided);
+	}
+
+	// A player who was not in the room when their mogi was voided would otherwise only see
+	// their rating drop. Shown until dismissed, for the day the server keeps offering it.
+	var VOID_SEEN_STORAGE_KEY = 'lounge.voidSeen';
+	function renderVoidNotice(container, voided) {
+		if (!voided) return;
+		var seen = 0;
+		try { seen = +localStorage.getItem(VOID_SEEN_STORAGE_KEY) || 0; } catch (e) {}
+		if (voided.id <= seen) return;
+		var box = document.createElement('div');
+		box.className = 'lounge-void-notice';
+		var text = document.createElement('p');
+		text.appendChild(document.createTextNode(toLanguage(
+			'Your last mogi (' + voided.tier_label + ', ' + timeAgo(voided.ended_ago) + ') — ',
+			'Votre dernier mogi (' + voided.tier_label + ', ' + timeAgo(voided.ended_ago) + ') — '
+		) + voidedLabel(voided.reason) + '. '));
+		var mine = document.createElement('strong');
+		mine.textContent = chargeSummary(voided.charge, voided.mmr_delta);
+		text.appendChild(mine);
+		text.appendChild(document.createTextNode(' '));
+		text.appendChild(lbLink('lounge-void-link', toLanguage('Details', 'Détails'), lbUrl({ match: voided.id })));
+		box.appendChild(text);
+		var close = document.createElement('button');
+		close.type = 'button';
+		close.className = 'lounge-void-close';
+		close.title = toLanguage('Dismiss', 'Masquer');
+		close.textContent = '×';
+		close.addEventListener('click', function() {
+			try { localStorage.setItem(VOID_SEEN_STORAGE_KEY, String(voided.id)); } catch (e) {}
+			if (box.parentNode) box.parentNode.removeChild(box);
+		});
+		box.appendChild(close);
+		container.insertBefore(box, container.firstChild);
 	}
 
 	function renderRulesGate(container) {
@@ -2224,7 +2348,7 @@
 		var header = document.createElement('div');
 		header.className = 'lounge-results-header';
 		header.appendChild(lbCell('h2', null, toLanguage('Mogi results', 'Résultats du mogi')));
-		header.appendChild(matchSummaryEl(match));
+		header.appendChild(matchSummaryEl(match, mId));
 		container.appendChild(header);
 
 		// The same table and rating block the match page draws, so a result read on the way out

@@ -66,6 +66,14 @@ $logMapping = array(
         'render' => t('admin_logs.lounge_delete_match'),
         'role' => 'lounge'
     ),
+    'LoungeWaive' => array(
+        'render' => t('admin_logs.lounge_waive', user: $logTemplates['member']('$1'), url: 'lounge.php?tab=leaderboard&amp;match=$2'),
+        'role' => 'lounge'
+    ),
+    'LoungeRecharge' => array(
+        'render' => t('admin_logs.lounge_recharge', user: $logTemplates['member']('$1'), url: 'lounge.php?tab=leaderboard&amp;match=$2'),
+        'role' => 'lounge'
+    ),
     'LoungeSetting' => array(
         'render' => t('admin_logs.lounge_setting'),
         'role' => 'lounge'
