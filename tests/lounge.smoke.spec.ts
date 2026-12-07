@@ -760,7 +760,7 @@ test('leaderboard tab lists ranked players', async ({ page }) => {
 	// either a populated table or the "no mogi yet" notice, depending on season data
 	const rows = page.locator('.lounge-leaderboard-row');
 	const empty = page.locator('#lounge-leaderboard .lounge-empty');
-	await expect(rows.first().or(empty)).toBeVisible({ timeout: 5000 });
+	await expect(rows.first().or(empty).first()).toBeVisible({ timeout: 5000 });
 
 	if (await rows.count()) {
 		const first = rows.first();
@@ -1002,8 +1002,8 @@ test('a rank gained or lost in the mogi carries an arrow', async ({ page }) => {
 		await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
 		const rankOf = (i: number) => page.locator('.lounge-ratings-row').nth(i).locator('.lounge-ratings-rank .lounge-rank');
 		await expect(page.locator('.lounge-ratings-row')).toHaveCount(4);
-		await expect(rankOf(0)).toHaveText('\u25B2Gold 1');
-		await expect(rankOf(1)).toHaveText('\u25BCSilver 2');
+		await expect(rankOf(0)).toHaveText('\u25B2\u00A0Gold 1');
+		await expect(rankOf(1)).toHaveText('\u25BC\u00A0Silver 2');
 		await expect(rankOf(2)).toHaveText('Silver 2');
 		await expect(rankOf(3)).toHaveText('Silver 2');
 	}
