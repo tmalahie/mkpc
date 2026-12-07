@@ -435,6 +435,7 @@
 	function voidedShortLabel(reason) {
 		if (reason === 'no_show') return toLanguage('Lineup never turned up', 'Effectif absent');
 		if (reason === 'too_many_bots') return toLanguage('Too many players left', 'Trop de départs');
+		if (reason === 'room_failed') return toLanguage('Room failed to start', 'Salle jamais lancée');
 		return toLanguage('Abandoned', 'Abandonné');
 	}
 

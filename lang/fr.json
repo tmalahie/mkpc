@@ -222,7 +222,7 @@
 	"admin_lounge.voided_help": "Un mogi annulé ne classe personne, sauf les joueurs tenus pour responsables : ils perdent du MMR et prennent un strike. Rembourser rend le MMR sur ce mogi et recalcule tous les mogis joués depuis, sans toucher au placement.",
 	"admin_lounge.voided_when": "Mogi",
 	"admin_lounge.voided_reason": "Raison de l'annulation",
-	"admin_lounge.voided_reason_value": "{reason, select, no_show {L'effectif ne s'est pas présenté} too_many_bots {Trop de joueurs sont partis} other {Abandonné}}",
+	"admin_lounge.voided_reason_value": "{reason, select, no_show {L'effectif ne s'est pas présenté} too_many_bots {Trop de joueurs sont partis} room_failed {La salle n'a jamais accueilli l'effectif} other {Abandonné}}",
 	"admin_lounge.strike_reason": "{reason, select, no_show {pas venu} disconnect {a quitté le mogi} other {{reason}}}",
 	"admin_lounge.refunded": "remboursé",
 	"admin_lounge.strike_lifted": "retiré",
