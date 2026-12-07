@@ -449,7 +449,7 @@
 			var note = lbCell('span', 'lounge-voided-note', notes.join(', '));
 			wrap.appendChild(note);
 		}
-		wrap.title = (player.id === mId) ? chargeSummary(player.charge) : chargeDescription(player.charge);
+		wrap.title = (player.id === mId) ? chargeSummary(player.charge, player.mmr_delta) : chargeDescription(player.charge);
 		return wrap;
 	}
 
@@ -480,12 +480,14 @@
 		return parts.length ? parts.join(' — ') : toLanguage('No penalty', 'Aucune pénalité');
 	}
 
-	function chargeSummary(charge) {
+	// `delta` is what the rating actually moved, which the floor can make less than the penalty
+	function chargeSummary(charge, delta) {
 		var parts = [];
 		if (charge && (charge.penalty < 0)) {
+			var lost = ((delta === null) || (delta === undefined)) ? -charge.penalty : -delta;
 			parts.push(charge.refunded
 				? toLanguage('the ' + charge.penalty + ' MMR penalty was refunded by a moderator', 'la pénalité de ' + charge.penalty + ' MMR a été remboursée par un modérateur')
-				: toLanguage('you lost ' + (-charge.penalty) + ' MMR', 'vous avez perdu ' + (-charge.penalty) + ' MMR'));
+				: toLanguage('you lost ' + lost + ' MMR', 'vous avez perdu ' + lost + ' MMR'));
 		}
 		if (charge && charge.strike) {
 			parts.push(charge.strike_waived
@@ -1184,7 +1186,7 @@
 				if (match.players[i].id !== me) continue;
 				var mine = document.createElement('strong');
 				mine.className = 'lounge-voided-mine';
-				mine.textContent = chargeSummary(match.players[i].charge);
+				mine.textContent = chargeSummary(match.players[i].charge, match.players[i].mmr_delta);
 				sub.appendChild(document.createElement('br'));
 				sub.appendChild(mine);
 			}
@@ -1487,7 +1489,7 @@
 			'Votre dernier mogi (' + voided.tier_label + ', ' + timeAgo(voided.ended_ago) + ') — '
 		) + voidedLabel(voided.reason) + '. '));
 		var mine = document.createElement('strong');
-		mine.textContent = chargeSummary(voided.charge);
+		mine.textContent = chargeSummary(voided.charge, voided.mmr_delta);
 		text.appendChild(mine);
 		text.appendChild(document.createTextNode(' '));
 		text.appendChild(lbLink('lounge-void-link', toLanguage('Details', 'Détails'), lbUrl({ match: voided.id })));
