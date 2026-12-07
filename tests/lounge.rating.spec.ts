@@ -1205,6 +1205,78 @@ test('a voided mogi takes no number, so the mogis around it are numbered one aft
 	}
 });
 
+// Staff, 7 Dec 2026: a void had no trace in the ladder's recent mogis, so the list read as if
+// nothing had happened. It now sits there in time order, unnumbered, with why it was voided.
+test('the recent mogis list a void between the rated ones, without a number', async ({ page }) => {
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+	const [player] = await createLoungeBots(1, 'recentvoid');
+	const staged: { queue: number, match: number }[] = [];
+	const stage = async (offset: number, secondsAgo: number, cancelled: string | null) => {
+		const key = LOUNGE_KEY_MIN + offset;
+		const queue: any = await sql(
+			`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
+			 VALUES (1, ?, 'finished', ?, NOW())`, [tier.id, key]);
+		const match: any = await sql(
+			`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, ended_at, cancelled_reason)
+			 VALUES (?, 1, ?, ?, 'FFA', NOW() - INTERVAL ? SECOND, ?)`,
+			[queue.insertId, tier.id, key, secondsAgo, cancelled]);
+		await sql(`INSERT INTO mklounge_match_players (\`match\`, player, final_score, final_position) VALUES (?, ?, 50, 1)`,
+			[match.insertId, player]);
+		staged.push({ queue: queue.insertId, match: match.insertId });
+		return match.insertId;
+	};
+	try {
+		const older = await stage(110, 3, null);
+		const voided = await stage(111, 2, 'too_many_bots');
+		const newer = await stage(112, 1, null);
+
+		await login(page);
+		const listed = (await (await page.request.post('/api/lounge/matches.php', { form: { limit: '10' } })).json()).matches;
+		expect(listed.slice(0, 3).map((m: any) => m.id)).toEqual([newer, voided, older]);
+		expect(listed[1]).toMatchObject({ number: null, cancelled_reason: 'too_many_bots' });
+		expect(listed[0].number).toBe(listed[2].number + 1);
+
+		const rowsOf = (scope: any) => [newer, voided, older].map(id =>
+			scope.locator('.lounge-match-row', { has: page.locator(`.lounge-match-link[href$="match=${id}"]`) }));
+		const expectRows = async (scope: any) => {
+			const [newerRow, voidedRow, olderRow] = rowsOf(scope);
+			await expect(voidedRow).toHaveClass(/is-voided/);
+			await expect(voidedRow.locator('.lounge-match-id')).toHaveText('Voided');
+			await expect(voidedRow.locator('.lounge-matchchip.is-voided')).toHaveText('Too many players left');
+			await expect(newerRow.locator('.lounge-match-id')).toHaveText('#' + listed[0].number);
+			await expect(olderRow.locator('.lounge-match-id')).toHaveText('#' + listed[2].number);
+			const rows = scope.locator('.lounge-match-row');
+			const ids = await rows.evaluateAll((lines: Element[]) => lines.map(line => line.getAttribute('data-href')));
+			const at = (id: number) => ids.findIndex((href: string | null) => !!href && href.endsWith('match=' + id));
+			expect([at(newer), at(voided), at(older)]).toEqual([at(newer), at(newer) + 1, at(newer) + 2]);
+		};
+
+		await page.goto('/lounge.php?tab=leaderboard');
+		const card = page.locator('.lounge-lb-split .lounge-lb-card').nth(1);
+		await expectRows(card);
+
+		await card.locator('.lounge-lb-viewall').click();
+		await expect(page).toHaveURL(/view=matches/);
+		await expectRows(page.locator('.lounge-matchlist'));
+
+		// a mogi's page steps through the same rows the list shows
+		const steps = async (match: number) => {
+			const payload = (await (await page.request.post('/api/lounge/match.php', { form: { match: String(match) } })).json()).match;
+			return [payload.previous_id, payload.next_id];
+		};
+		expect(await steps(voided)).toEqual([older, newer]);
+		expect((await steps(older))[1]).toBe(voided);
+		expect((await steps(newer))[0]).toBe(voided);
+	}
+	finally {
+		for (const { queue, match } of staged) {
+			await sql(`DELETE FROM mklounge_match_players WHERE \`match\` = ?`, [match]);
+			await sql(`DELETE FROM mklounge_matches WHERE id = ?`, [match]);
+			await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [queue]);
+		}
+	}
+});
+
 // Staff, 7 Dec 2026: a player charged for a void saw a −50 on their profile with no mogi to
 // read it from, and the only way to give it back was an adjustment on their next mogi -
 // the table editor wanted their placement touched first. The void is now in their own list,
@@ -1238,7 +1310,7 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 	expect(charged.strike_reason).toBe('no_show');
 	expect(charged.strikes).toBe(1);
 
-	// the player's own list carries the void and what it cost; the ladder's list does not
+	// the player's own list carries the void and what it cost; the ladder's list names it, unnumbered
 	const profile = (await (await page.request.post('/api/lounge/player.php', { form: { player: String(absentee) } })).json()).player;
 	const listed = profile.matches.find((m: any) => m.id === matchId);
 	expect(listed.cancelled_reason).toBe('no_show');
@@ -1247,7 +1319,7 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 	expect(mine.mmr_delta).toBe(-50);
 	expect(mine.charge).toEqual({ penalty: -50, refunded: false, strike: 'no_show', strike_waived: false });
 	const ladder = (await (await page.request.post('/api/lounge/matches.php', { form: { limit: '500' } })).json()).matches;
-	expect(ladder.find((m: any) => m.id === matchId)).toBeUndefined();
+	expect(ladder.find((m: any) => m.id === matchId)).toMatchObject({ number: null, cancelled_reason: 'no_show' });
 
 	await page.goto('/lounge.php?tab=leaderboard&player=' + absentee);
 	await expect(page.locator('.lounge-match-row.is-voided')).toHaveCount(1);

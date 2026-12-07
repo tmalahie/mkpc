@@ -2126,8 +2126,7 @@ function lounge_match_neighbours($matchId, $endedAt) {
 	$neighbour = function($where, $order) {
 		$row = mysql_fetch_array(mysql_query(
 			'SELECT m.id FROM `mklounge_matches` m
-			WHERE m.season="'. LOUNGE_CURRENT_SEASON .'" AND m.ended_at IS NOT NULL
-				AND m.cancelled_reason IS NULL AND '. $where .'
+			WHERE m.season="'. LOUNGE_CURRENT_SEASON .'" AND m.ended_at IS NOT NULL AND '. $where .'
 			ORDER BY m.ended_at '. $order .', m.id '. $order .' LIMIT 1'
 		));
 		return $row ? intval($row['id']) : null;
@@ -2135,8 +2134,8 @@ function lounge_match_neighbours($matchId, $endedAt) {
 	return array($neighbour('NOT '. $after .' AND m.id != "'. intval($matchId) .'"', 'DESC'), $neighbour($after, 'ASC'));
 }
 
-// A player's own list keeps the mogis that were voided on them: what a void cost them is
-// otherwise a rating move with no mogi to read it from. The ladder's list leaves them out.
+// Voided mogis are listed among the rated ones, unnumbered: what a void cost its players is
+// otherwise a rating move with no mogi to read it from.
 function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 	$join = '';
 	if ($forPlayerId)
@@ -2151,7 +2150,6 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 		INNER JOIN `mklounge_tiers` t ON t.id=m.tier
 		'. $join .'
 		WHERE m.season="'. LOUNGE_CURRENT_SEASON .'" AND m.ended_at IS NOT NULL
-			'. ($forPlayerId ? '' : 'AND m.cancelled_reason IS NULL') .'
 		ORDER BY m.ended_at DESC, m.id DESC
 		LIMIT '. intval($offset) .','. intval($limit)
 	);
