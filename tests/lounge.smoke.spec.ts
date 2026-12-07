@@ -2686,8 +2686,9 @@ test('a gathering lineup is narrated to the tier channel', async ({ page }) => {
 	expect(log[0].content).toMatch(
 		/`1\.` \[Wargor\]\(https:\/\/mkpc\.malahieude\.net\/profil\.php\?id=\d+\) \(MMR: \d+\)/
 	);
-	// first player in an empty lineup always pings, asking for the three still needed
-	expect(log[0].content).toContain('@here +3');
+	// a lone player is announced quietly: pinging them let anyone spam the channel by joining
+	// and dropping an empty queue in a loop
+	expect(log[0].content).not.toContain('@here');
 	expect(log[1].channel).not.toBe(log[0].channel);
 	expect(log[1].content).toContain('There are 1 active mogi and 0 full mogi.');
 
@@ -2711,6 +2712,67 @@ test('a gathering lineup is narrated to the tier channel', async ({ page }) => {
 	await dropOut(page.request);
 	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
 	await cleanupLoungeQueues(loungeBotPattern('discord'));
+});
+
+// @here goes out when the lineup becomes a real mogi and when it is one short of full, once
+// each per queue: a player dropping and rejoining around a threshold must not ping it again.
+test('the tier channel is pinged at the minimum and one short of full, once each', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	await sql(`DELETE FROM mklounge_discord_log`);
+	await enableDiscord();
+	const [tier]: any = await sql(`SELECT min_players FROM mklounge_tiers WHERE id = 1`);
+	const [ready]: any = await sql(`SELECT value FROM mklounge_settings WHERE name = 'ready_threshold'`);
+	const minPlayers = Number(tier.min_players);
+	const full = ready ? Number(ready.value) : 8;
+	expect(full - 1).toBeGreaterThan(minPlayers);
+	const bots = await createLoungeBots(full - 1, 'pings');
+
+	const announce = async (action: () => Promise<unknown>) => {
+		await sql(`DELETE FROM mklounge_discord_log`);
+		await action();
+		const [post]: any = await sql(
+			`SELECT content FROM mklounge_discord_log WHERE content LIKE '%Mogi List%' ORDER BY id LIMIT 1`);
+		return post.content as string;
+	};
+	const join = (n: number) => announce(async () => {
+		await login(page, loungeBotName('pings', n), LOUNGE_BOT_PASSWORD);
+		await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } });
+	});
+	// a locked lineup refuses /d, so the player leaves it the way the tick drops an AFK one
+	const drop = async (n: number) => {
+		const [member]: any = await sql(
+			`SELECT queue FROM mklounge_queue_members WHERE player = ? AND dropped_at IS NULL`, [bots[n - 1]]);
+		await sql(`UPDATE mklounge_queue_members SET dropped_at = NOW() WHERE queue = ? AND player = ?`,
+			[member.queue, bots[n - 1]]);
+		await sql(`UPDATE mklounge_queues q SET q.status = 'open', q.locked_at = NULL
+			WHERE q.id = ? AND q.status = 'locked' AND (SELECT COUNT(*) FROM mklounge_queue_members m
+				WHERE m.queue = q.id AND m.dropped_at IS NULL) < ?`, [member.queue, minPlayers]);
+		return member.queue as number;
+	};
+
+	try {
+		for (let n = 1; n < minPlayers; n++)
+			expect(await join(n)).not.toContain('@here');
+		expect(await join(minPlayers)).toContain(`@here +${full - minPlayers}`);
+		await drop(minPlayers);
+		expect(await join(minPlayers)).not.toContain('@here');
+
+		for (let n = minPlayers + 1; n < full - 1; n++)
+			expect(await join(n)).not.toContain('@here');
+		expect(await join(full - 1)).toContain('@here +1');
+		const queueId = await drop(full - 1);
+		expect(await join(full - 1)).not.toContain('@here');
+
+		// the half-hourly reminder still goes out on top of them
+		await sql(`UPDATE mklounge_queues SET discord_here_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, [queueId]);
+		expect(await announce(() => tick(page))).toContain('@here +1');
+	}
+	finally {
+		await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
+		await cleanupLoungeQueues(loungeBotPattern('pings'));
+	}
 });
 
 // #mllu is a dashboard, not a feed: one message for the whole channel, edited in place.
