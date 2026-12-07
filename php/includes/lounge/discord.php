@@ -210,7 +210,8 @@ function lounge_discord_claim_threshold_ping($queueId, $playerCount) {
 	}
 	if (!$reached)
 		return false;
-	mysql_query(
+	global $q;
+	$q = mysql_query(
 		'UPDATE `mklounge_queues` SET discord_ping_players="'. intval($reached) .'"
 		WHERE id="'. intval($queueId) .'" AND IFNULL(discord_ping_players,0) < '. intval($reached)
 	);
