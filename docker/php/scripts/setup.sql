@@ -1128,6 +1128,7 @@ CREATE TABLE `mklounge_queues` (
   `ready_at` timestamp NULL DEFAULT NULL,
   `launched_at` timestamp NULL DEFAULT NULL,
   `discord_here_at` timestamp NULL DEFAULT NULL,
+  `discord_ping_players` tinyint(3) unsigned DEFAULT NULL,
   `mode` varchar(8) DEFAULT NULL,
   `draft_turn_at` timestamp NULL DEFAULT NULL,
   `privgame_key` int(10) unsigned DEFAULT NULL,
@@ -2458,3 +2459,4 @@ INSERT INTO mkmigrations SET name="20261206-2200-lounge-lost-substitute-points.p
 INSERT INTO mkmigrations SET name="20261206-2330-mkdecors-extra-parent-index.sql";
 INSERT INTO mkmigrations SET name="20261207-1900-lounge-match-players-arrived.sql";
 INSERT INTO mkmigrations SET name="20261207-2200-lounge-disconnect-grace.sql";
+INSERT INTO mkmigrations SET name="20261207-2300-lounge-discord-threshold-pings.sql";
