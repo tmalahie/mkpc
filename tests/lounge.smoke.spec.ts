@@ -130,8 +130,13 @@ test('joining a tier transitions to the waiting screen and dropping returns', as
 	await expect(waiting.locator('.lounge-member')).toHaveCount(1);
 	await expect(waiting.locator('.lounge-member.is-self')).toHaveCount(1);
 
+	// rule 3a holds the drop back for a while; aged past it, the next poll releases it
 	const drop = waiting.locator('.lounge-drop');
-	await expect(drop).toBeVisible();
+	await expect(drop).toBeDisabled();
+	await expect(drop).toHaveText(/^Drop \(\d+s\)$/);
+	await ageJoins();
+	await expect(drop).toBeEnabled();
+	await expect(drop).toHaveText('Drop');
 	await drop.click();
 
 	await expect(page.locator('#lounge-tiers')).toBeVisible();
@@ -1446,6 +1451,8 @@ test('leaving the page while queued is guarded, and released on drop', async ({ 
 	expect(guardedWhileQueued).toBe(true);
 
 	// dropping releases it, so a player who left the queue is not nagged
+	await ageJoins();
+	await expect(page.locator('.lounge-drop')).toBeEnabled();
 	await page.locator('.lounge-drop').click();
 	await expect(page.locator('.lounge-tier').first()).toBeVisible();
 	const guardedAfterDrop = await page.evaluate(() => {
