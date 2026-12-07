@@ -728,6 +728,24 @@ function fadeOutMusic(embed, volume, ratio, remove, vSnd) {
 
 var oMusicHandler;
 var muteOnBlur, unmuteOnResume;
+var loungeVoteMusicOn = false;
+var loungeVotePausedMusic = null;
+function setLoungeVoteMusic(on) {
+	if (on === loungeVoteMusicOn) return;
+	loungeVoteMusicOn = on;
+	if (on) {
+		if (oMusicEmbed && !oMusicEmbed.paused) {
+			clearTimeout(oMusicHandler);
+			oMusicEmbed.pause();
+			loungeVotePausedMusic = oMusicEmbed;
+		}
+	}
+	else {
+		if (loungeVotePausedMusic && (loungeVotePausedMusic === oMusicEmbed) && bMusic)
+			loungeVotePausedMusic.play();
+		loungeVotePausedMusic = null;
+	}
+}
 function updateMenuMusic(menu, forceUpdate) {
 	if ((menu != gameMenu) || forceUpdate) {
 		gameMenu = menu;
@@ -745,7 +763,7 @@ function updateMenuMusic(menu, forceUpdate) {
 			};
 			window.addEventListener("blur", muteOnBlur);
 			unmuteOnResume = function() {
-				if (oMusicEmbed == cMusicEmbed)
+				if ((oMusicEmbed == cMusicEmbed) && !loungeVoteMusicOn)
 					cMusicEmbed.play();
 			};
 			window.addEventListener("focus", unmuteOnResume);
@@ -25957,6 +25975,8 @@ function openLoungeOverlay(opts) {
 			return;
 		oLoungeState = e.data;
 		syncCloseButton();
+		// the lounge plays its own music through the mode vote
+		setLoungeVoteMusic(!!oLoungeState.voteMusic);
 		// dropped out, or the mogi ended, while the overlay was shut
 		if (!oLoungeState.queued && isLoungeOverlayHidden())
 			destroyLoungeOverlay();
@@ -25964,6 +25984,7 @@ function openLoungeOverlay(opts) {
 			showLoungeQueuedChip(oLoungeState, function() { openLoungeOverlay(); });
 	}
 	function destroyLoungeOverlay() {
+		setLoungeVoteMusic(false);
 		document.removeEventListener("keydown", onKey);
 		window.removeEventListener("message", onLoungeMessage);
 		hideLoungeQueuedChip();
@@ -30111,6 +30132,30 @@ function chooseWithin(min,range) {
 	return choose(availableTracks[Math.floor(Math.random()*availableTracks.length)], true);
 }
 
+// A ranked player who misses the first track vote - the mogi starting while they look at
+// another tab - is replaced by a bot and struck, so that vote is announced. Only once: Back
+// from the race list comes through here again. It follows the lounge's "Match alerts" switch
+// rather than the game's sound settings.
+var rankedTrackVoteAnnounced = false;
+function announceRankedTrackVote() {
+	if (!isRanked || onlineSpectatorId || rankedTrackVoteAnnounced || (iRaceCount !== 0))
+		return;
+	rankedTrackVoteAnnounced = true;
+	try {
+		if (localStorage.getItem("lounge.alerts") === "0")
+			return;
+	}
+	catch (e) {}
+	var title = toLanguage("Choose the next track!", "Choisissez le prochain circuit !");
+	mkNotify.fire({
+		title: "CT Lounge \u2014 " + title,
+		body: toLanguage("The track vote has started - pick a track before the timer runs out.", "Le vote du circuit a commencé - choisissez un circuit avant la fin du chrono."),
+		flash: "\u25B6 " + title,
+		tag: "lounge-track-vote",
+		sound: "musics/events/ctalert.mp3",
+		volume: Math.max(vSfx, 0.3)
+	});
+}
 function selectMapScreen(opts) {
 	if (exitIfRaceLimitReached())
 		return;
@@ -30122,6 +30167,7 @@ function selectMapScreen(opts) {
 		document.getElementById("waitrace").style.visibility = "visible";
 		if (opts.racecountdown != null)
 			document.getElementById("racecountdown").innerHTML = opts.racecountdown;
+		announceRankedTrackVote();
 	}
 	if ((isCup&&!isMCups)) {
 		selectRaceScreen(0);

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
-import { cleanupLoungeQueues, createLoungeBots, sweepLoungeFixturesOnRetry, loungeBotName, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
+import { cleanupLoungeQueues, createLoungeBots, sweepLoungeFixturesOnRetry, loungeBotName, recordAlerts, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 
@@ -220,4 +220,31 @@ test('a member races the character they queued with on the stats they gave it', 
 		await sql(`DELETE FROM mkchisto WHERE id = ?`, [charId]);
 		await sql(`DELETE FROM mkchars WHERE id = ?`, [charId]);
 	}
+});
+
+// Players kept missing the first track vote with the game in a background tab, and lost their
+// place to a bot. That vote now rings and, when the tab is not in front, shows a notification;
+// the later ones, with everyone already at the game, stay quiet.
+test('the first track vote of a mogi rings and notifies a player who is looking elsewhere', async ({ browser }) => {
+	test.setTimeout(120_000);
+	const { pages } = await launchLineup(browser, 'mpalert', 4, {
+		beforeOpen: async (pages) => {
+			for (const page of pages)
+				await recordAlerts(page.context(), { away: true });
+		}
+	});
+	const trackVoteAlerts = (page) => page.evaluate(() => {
+		const w = window as any;
+		return {
+			notifications: w.__notifications.filter((n: any) => n.tag === 'lounge-track-vote').length,
+			rings: w.__media.filter((m: any) => m.type === 'play' && /ctalert\.mp3$/.test(m.src)).length
+		};
+	});
+
+	await waitForEvents(pages[0], 1, 'screen', 'cupSelect');
+	await expect.poll(() => trackVoteAlerts(pages[0])).toEqual({ notifications: 1, rings: 1 });
+
+	await raceOnce(pages, 1);
+	await waitForEvents(pages[0], 2, 'screen', 'cupSelect');
+	expect(await trackVoteAlerts(pages[0])).toEqual({ notifications: 1, rings: 1 });
 });
