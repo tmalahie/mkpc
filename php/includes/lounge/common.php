@@ -2330,6 +2330,31 @@ function lounge_match_joined_players($privgameKey) {
 	return $joined;
 }
 
+// Being seated in the room is not the only proof a member turned up: matchmaking can fail to
+// seat a lineup that is sitting on the link, waiting for it. So a member who opened the link
+// and asked for a seat is recorded as having arrived, whatever the room then made of them.
+function lounge_mark_arrived($privgameKey, $playerId) {
+	mysql_query(
+		'UPDATE `mklounge_match_players` mp
+		INNER JOIN `mklounge_matches` m ON m.id=mp.`match` AND m.ended_at IS NULL
+			AND m.privgame_key="'. intval($privgameKey) .'"
+		SET mp.arrived_at=NOW()
+		WHERE mp.player="'. intval($playerId) .'" AND mp.arrived_at IS NULL'
+	);
+}
+
+function lounge_match_arrived_players($privgameKey) {
+	$arrived = array();
+	$res = mysql_query(
+		'SELECT mp.player FROM `mklounge_match_players` mp
+		INNER JOIN `mklounge_matches` m ON m.id=mp.`match` AND m.privgame_key="'. intval($privgameKey) .'"
+		WHERE mp.arrived_at IS NOT NULL'
+	);
+	while ($row = mysql_fetch_array($res))
+		$arrived[intval($row['player'])] = true;
+	return $arrived;
+}
+
 // Dropping the member is the claim: lounge_tick() is reentrant, and only the caller that
 // actually flips dropped_at gets to hand out the strike.
 function lounge_strike_no_shows($queueId, $joined) {
@@ -2374,13 +2399,19 @@ function lounge_handle_join_timeout_locked($queueId) {
 	if (!$queue)
 		return false;
 
+	$lineup = lounge_match_lineup_size($queue['privgame_key']);
 	$joined = lounge_match_joined_players($queue['privgame_key']);
-	$enough = lounge_bots_acceptable(lounge_match_lineup_size($queue['privgame_key']), count($joined));
+	$arrived = $joined + lounge_match_arrived_players($queue['privgame_key']);
+	$enough = lounge_bots_acceptable($lineup, count($joined));
+	// Enough of the lineup came for the mogi to go ahead, and the room still never seated them:
+	// the void is the site's doing, not theirs.
+	$roomFailed = !$enough && lounge_bots_acceptable($lineup, count($arrived));
 	lounge_log('join_timeout', array('queue' => $queueId, 'key' => $queue['privgame_key']), array(
-		'joined' => array_keys($joined), 'outcome' => $enough ? 'relaxed' : 'cancelled'
+		'joined' => array_keys($joined), 'arrived' => array_keys($arrived),
+		'outcome' => $enough ? 'relaxed' : ($roomFailed ? 'room_failed' : 'cancelled')
 	));
 	if ($enough) {
-		lounge_strike_no_shows($queueId, $joined);
+		lounge_strike_no_shows($queueId, $arrived);
 		lounge_relax_room($queue['privgame_key'], count($joined));
 		return true;
 	}
@@ -2394,16 +2425,16 @@ function lounge_handle_join_timeout_locked($queueId) {
 	if (!mysql_affected_rows())
 		return false;
 
-	lounge_strike_no_shows($queueId, $joined);
+	lounge_strike_no_shows($queueId, $arrived);
 	$match = mysql_fetch_array(mysql_query(
 		'SELECT id FROM `mklounge_matches` WHERE queue="'. intval($queueId) .'" AND ended_at IS NULL'
 	));
 	mysql_query(
-		'UPDATE `mklounge_matches` SET ended_at=NOW(), cancelled_reason="no_show"
+		'UPDATE `mklounge_matches` SET ended_at=NOW(), cancelled_reason="'. ($roomFailed ? 'room_failed' : 'no_show') .'"
 		WHERE queue="'. intval($queueId) .'" AND ended_at IS NULL'
 	);
-	if ($match)
-		lounge_charge_cancellation_locked(intval($match['id']), array_keys($joined));
+	if ($match && !$roomFailed)
+		lounge_charge_cancellation_locked(intval($match['id']), array_keys($arrived));
 	mysql_query(
 		'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
 		WHERE queue="'. intval($queueId) .'" AND dropped_at IS NULL'
