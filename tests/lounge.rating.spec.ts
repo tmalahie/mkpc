@@ -1301,6 +1301,8 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 		`SELECT l.log, s.data FROM mklogs l LEFT JOIN mklogsnapshots s ON s.log = l.id
 		 WHERE l.log LIKE ? ORDER BY l.id DESC LIMIT 1`, [`LoungeWaive ${absentee} ${matchId} %`]);
 	expect(log.log).toBe(`LoungeWaive ${absentee} ${matchId} 50 1`);
+	await page.goto("/admin-logs.php?role=lounge");
+	await expect(page.locator(`a[href="lounge.php?tab=leaderboard&match=${matchId}"]`).first()).toBeVisible();
 
 	// a second click has nothing left to give back
 	const again = await (await page.request.post('/admin-lounge.php', {

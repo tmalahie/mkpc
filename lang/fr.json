@@ -333,7 +333,7 @@
 	"admin_logs.lounge_edit_match": "a modifié le mogi CT Lounge <a href=\"{url}\">n°$1</a>",
 	"admin_logs.lounge_create_match": "a ajouté le mogi CT Lounge <a href=\"{url}\">n°$1</a>",
 	"admin_logs.lounge_delete_match": "a supprimé le mogi CT Lounge n°$1",
-	"admin_logs.lounge_waive": "a remboursé la pénalité d'annulation CT Lounge de {user} pour le <a href=\"{url}\">mogi annulé n°$2</a> (+$3 MMR)",
+	"admin_logs.lounge_waive": "a annulé la pénalité d'annulation CT Lounge de {user} pour le <a href=\"{url}\">mogi annulé n°$2</a> ($3 MMR rendus)",
 	"admin_logs.lounge_recharge": "a réappliqué la pénalité d'annulation CT Lounge de {user} pour le <a href=\"{url}\">mogi annulé n°$2</a>",
 	"admin_reports.you_are_not_moderator": "Vous n'êtes pas modérateur",
 	"admin_reports.reported_messages": "Messages signalés",

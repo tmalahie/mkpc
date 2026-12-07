@@ -41,7 +41,7 @@ const PERSOS = ['mario', 'luigi', 'peach', 'toad', 'yoshi', 'bowser', 'dk', 'war
 // A real FFA lineup, launched the way the lounge launches one, with every member looking at the
 // room in a browser of their own. The characters are the ones they queued with, which the room
 // preselects.
-async function launchLineup(browser, tag: string, size: number, opts: { persos?: string[], beforeOpen?: (pages) => Promise<void> } = {}) {
+async function launchLineup(browser, tag: string, size: number, opts: { persos?: string[], beforeOpen?: (pages) => Promise<void>, joining?: number } = {}) {
 	const persos = opts.persos || PERSOS;
 	await cleanupLoungeQueues();
 	await sql(`DELETE FROM mklounge_settings`);
@@ -66,7 +66,8 @@ async function launchLineup(browser, tag: string, size: number, opts: { persos?:
 	const [queue]: any = await sql(`SELECT status, privgame_key FROM mklounge_queues WHERE id = ?`, [q.insertId]);
 	expect(queue.status).toBe('launched');
 	const url = `${BASE_URL}/online.php?ranked&key=${queue.privgame_key}`;
-	await Promise.all(pages.map(p => p.goto(url, { waitUntil: 'domcontentloaded' })));
+	const joining = (opts.joining === undefined) ? size : opts.joining;
+	await Promise.all(pages.slice(0, joining).map(p => p.goto(url, { waitUntil: 'domcontentloaded' })));
 	return { key: queue.privgame_key, players, pages };
 }
 
@@ -199,4 +200,24 @@ test('a member races the character they queued with on the stats they gave it', 
 		await sql(`DELETE FROM mkchisto WHERE id = ?`, [charId]);
 		await sql(`DELETE FROM mkchars WHERE id = ?`, [charId]);
 	}
+});
+
+// A lineup that never turns up is voided at the join timeout, before any race. The player who
+// did turn up sat on "waiting for players" for good: the redirect to the void's page only came
+// with the track vote, which a room short of its lineup never reaches.
+test('a mogi voided before its first race sends the player waiting in the room to its page', async ({ browser }) => {
+	test.setTimeout(120_000);
+	const { key, players, pages } = await launchLineup(browser, 'mpnoshow', 4, { joining: 1 });
+	const waiting = pages[0];
+	await expect.poll(async () => {
+		const [row]: any = await sql(`SELECT course FROM mkjoueurs WHERE id = ?`, [players[0]]);
+		return row.course;
+	}, { timeout: 60_000 }).toBeGreaterThan(0);
+	// the join window runs out while they wait
+	await sql(`UPDATE mklounge_queues SET launched_at = NOW() - INTERVAL 1 HOUR WHERE privgame_key = ?`, [key]);
+	await waiting.waitForURL('**/lounge.php?key=' + key, { timeout: 60_000 });
+	const [match]: any = await sql(`SELECT cancelled_reason FROM mklounge_matches WHERE privgame_key = ?`, [key]);
+	expect(match.cancelled_reason).toBe('no_show');
+	await expect(waiting.locator('.lounge-results-sub')).toContainText(/never turned up/);
+	await expect(waiting.locator('.lounge-voided-mine')).toContainText(/cost you nothing/);
 });

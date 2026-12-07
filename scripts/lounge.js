@@ -449,7 +449,7 @@
 			var note = lbCell('span', 'lounge-voided-note', notes.join(', '));
 			wrap.appendChild(note);
 		}
-		wrap.title = chargeSummary(player.charge);
+		wrap.title = (player.id === mId) ? chargeSummary(player.charge) : chargeDescription(player.charge);
 		return wrap;
 	}
 
@@ -467,6 +467,17 @@
 		if (charge.strike)
 			notes.push(charge.strike_waived ? toLanguage('strike lifted', 'strike retiré') : toLanguage('strike', 'strike'));
 		return notes;
+	}
+
+	// The same, read by someone else on a player's public page.
+	function chargeDescription(charge) {
+		var parts = [];
+		if (charge && (charge.penalty < 0))
+			parts.push(charge.penalty + ' MMR' + (charge.refunded ? toLanguage(', refunded by a moderator', ', remboursé par un modérateur') : ''));
+		if (charge && charge.strike)
+			parts.push(toLanguage('strike', 'strike') + ' (' + strikeReasonLabel(charge.strike) + ')'
+				+ (charge.strike_waived ? toLanguage(', lifted by a moderator', ', retiré par un modérateur') : ''));
+		return parts.length ? parts.join(' — ') : toLanguage('No penalty', 'Aucune pénalité');
 	}
 
 	function chargeSummary(charge) {
