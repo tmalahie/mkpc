@@ -9,6 +9,8 @@ function computeKnockoutAvailable() {
 	$parisTz = new DateTimeZone('Europe/Paris');
 	if (new DateTime('now', $parisTz) >= new DateTime('2026-12-24 00:00:00', $parisTz))
 		return true;
+	if (isset($_SERVER['HTTP_HOST']) && str_starts_with($_SERVER['HTTP_HOST'], 'mkpc-test.'))
+		return true;
 	if ((session_status() === PHP_SESSION_NONE) && isset($_COOKIE[session_name()]) && !headers_sent()) {
 		require_once(__DIR__.'/session-config.php');
 		@session_start();
