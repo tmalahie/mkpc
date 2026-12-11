@@ -2,6 +2,7 @@
 require_once('touch.php');
 define('CACHE_FOLDER', 'images/creation_icons/');
 define('CACHE_LOCK_FOLDER', '.locks/');
+define('CACHE_LOCK_COUNT', 256);
 function thumbnail($original_src,$cache_src, $maxw, $maxh) {
     list($width, $height) = getimagesize($original_src);
     $thumb = imagecreatetruecolor($maxw,$maxh);
@@ -70,7 +71,8 @@ function lockCacheFile($cache_src) {
 	$lockDir = cachePath(CACHE_LOCK_FOLDER);
 	if (!is_dir($lockDir))
 		@mkdir($lockDir);
-	$lock = @fopen($lockDir.$cache_src.'.lock', 'c');
+	$lockName = preg_replace('/\d*\.png$/', '', $cache_src) .'-'. (crc32($cache_src)%CACHE_LOCK_COUNT);
+	$lock = @fopen($lockDir.$lockName.'.lock', 'c');
 	if ($lock)
 		flock($lock, LOCK_EX);
 	return $lock;
