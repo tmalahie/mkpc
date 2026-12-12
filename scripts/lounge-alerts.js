@@ -83,13 +83,13 @@ var loungeAlerts = (function() {
 		return claim(queue.id, (queue.status === 'locked') ? ('locked:' + queue.locked_at) : queue.status);
 	}
 
-	function fire(key, english) {
+	function fire(key, english, tier) {
 		var message = MESSAGES[key];
 		if (!message) return;
 		var i = english ? 0 : 1;
 		mkNotify.fire({
 			title: 'CT Lounge — ' + message.title[i],
-			body: message.body[i],
+			body: (tier ? tier + (english ? ': ' : ' : ') : '') + message.body[i],
 			flash: '▶ ' + message.title[i],
 			tag: 'lounge-queue',
 			sound: SOUND,

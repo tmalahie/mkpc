@@ -45,57 +45,75 @@ if (!lounge_tier_eligible($tier, $playerState['mmr'])) {
 	exit;
 }
 
-// Two sessions of one account joining two tiers at once would both pass the check below.
-lounge_get_lock('mkpc-lounge-join-'. intval($id));
-if (lounge_get_active_queue_for_player($id)) {
-	lounge_log('join_refused', array('player' => $id), array('tier' => $tierId, 'error' => 'already_queued'));
-	echo json_encode(array('error' => 'already_queued'));
+$perso = isset($_POST['perso']) ? preg_replace('#[^\w\-]#', '', $_POST['perso']) : '';
+
+$joined = lounge_change_lineups(function() use ($id, $tierId, $perso, $playerState) {
+	$queued = lounge_player_queues_summary($id);
+	if (is_null($queued))
+		throw new RuntimeException('lounge: '. mysql_error());
+	foreach ($queued as $queue) {
+		if (($queue['status'] !== 'open') || ($queue['tier'] === $tierId)) {
+			lounge_log('join_refused', array('player' => $id), array('tier' => $tierId, 'error' => 'already_queued', 'queue' => $queue['id']));
+			return array('error' => 'already_queued', 'queue' => $queue['id']);
+		}
+	}
+
+	// A locked lineup is still gathering - the lock window exists so the rest of the mogi can
+	// join before the vote - so it takes newcomers right up to the maximum. Only a full lineup,
+	// or one that has started voting, sends the next player to a queue of their own.
+	$existing = mysql_fetch_array(mysql_query(
+		'SELECT q.id FROM `mklounge_queues` q
+		WHERE q.tier="'. intval($tierId) .'"
+		AND q.season="'. LOUNGE_CURRENT_SEASON .'"
+		AND q.status IN ("open","locked")
+		AND (
+			SELECT COUNT(*) FROM `mklounge_queue_members` m
+			WHERE m.queue=q.id AND m.dropped_at IS NULL
+		) < '. intval(lounge_setting('ready_threshold')) .'
+		ORDER BY q.id LIMIT 1'
+	));
+
+	if ($existing) {
+		$queueId = intval($existing['id']);
+	} else {
+		lounge_write(
+			'INSERT INTO `mklounge_queues` (season, tier, status)
+			VALUES ("'. LOUNGE_CURRENT_SEASON .'", "'. intval($tierId) .'", "open")'
+		);
+		$queueId = intval(mysql_insert_id());
+	}
+
+	// joining another tier from a page that does not know the character picked for the first
+	if (!strlen($perso) && $queued) {
+		$member = mysql_fetch_array(mysql_query(
+			'SELECT perso FROM `mklounge_queue_members`
+			WHERE queue="'. $queued[0]['id'] .'" AND player="'. intval($id) .'"'
+		));
+		$perso = (string) $member['perso'];
+	}
+	$persoValue = strlen($perso) ? '"'. mysql_real_escape_string($perso) .'"' : 'NULL';
+
+	lounge_write(
+		'INSERT INTO `mklounge_queue_members` (queue, player, joined_at, last_heartbeat, confirmed_at, perso)
+		VALUES ("'. $queueId .'", "'. intval($id) .'", NOW(), NOW(), NOW(), '. $persoValue .')
+		ON DUPLICATE KEY UPDATE dropped_at=NULL, joined_at=NOW(), last_heartbeat=NOW(), confirmed_at=NOW(), perso='. $persoValue
+	);
+	// picking one more tier is an answer to "still there?" in the others
+	lounge_player_heartbeat($id, 0, true);
+
+	$count = lounge_active_member_count($queueId);
+	lounge_log('queue_joined', array('player' => $id, 'queue' => $queueId), array('tier' => $tierId, 'players' => $count, 'mmr' => $playerState['mmr']));
+	lounge_update_queue_status($queueId);
+	return array('queue' => $queueId, 'players' => $count);
+});
+
+if (isset($joined['error'])) {
+	echo json_encode(array('error' => $joined['error'], 'queue' => lounge_queue_state($joined['queue'], $id)));
 	mysql_close();
 	exit;
 }
-
-mysql_query('START TRANSACTION');
-
-// A locked lineup is still gathering - the lock window exists so the rest of the mogi can
-// join before the vote - so it takes newcomers right up to the maximum. Only a full lineup,
-// or one that has started voting, sends the next player to a queue of their own.
-$existing = mysql_fetch_array(mysql_query(
-	'SELECT q.id FROM `mklounge_queues` q
-	WHERE q.tier="'. intval($tierId) .'"
-	AND q.season="'. LOUNGE_CURRENT_SEASON .'"
-	AND q.status IN ("open","locked")
-	AND (
-		SELECT COUNT(*) FROM `mklounge_queue_members` m
-		WHERE m.queue=q.id AND m.dropped_at IS NULL
-	) < '. intval(lounge_setting('ready_threshold')) .'
-	ORDER BY q.id LIMIT 1 FOR UPDATE'
-));
-
-if ($existing) {
-	$queueId = intval($existing['id']);
-} else {
-	mysql_query(
-		'INSERT INTO `mklounge_queues` (season, tier, status)
-		VALUES ("'. LOUNGE_CURRENT_SEASON .'", "'. intval($tierId) .'", "open")'
-	);
-	$queueId = intval(mysql_insert_id());
-}
-
-$perso = isset($_POST['perso']) ? preg_replace('#[^\w\-]#', '', $_POST['perso']) : '';
-$persoValue = strlen($perso) ? '"'. mysql_real_escape_string($perso) .'"' : 'NULL';
-
-mysql_query(
-	'INSERT INTO `mklounge_queue_members` (queue, player, joined_at, last_heartbeat, confirmed_at, perso)
-	VALUES ("'. $queueId .'", "'. intval($id) .'", NOW(), NOW(), NOW(), '. $persoValue .')
-	ON DUPLICATE KEY UPDATE dropped_at=NULL, last_heartbeat=NOW(), confirmed_at=NOW(), perso='. $persoValue
-);
-
-mysql_query('COMMIT');
-mysql_query('SELECT RELEASE_LOCK("mkpc-lounge-join-'. intval($id) .'")');
-
-$count = lounge_active_member_count($queueId);
-lounge_log('queue_joined', array('player' => $id, 'queue' => $queueId), array('tier' => $tierId, 'players' => $count, 'mmr' => $playerState['mmr']));
-lounge_update_queue_status($queueId);
+$queueId = $joined['queue'];
+$count = $joined['players'];
 
 lounge_notify_queue_join($queueId, $id);
 
@@ -107,5 +125,8 @@ lounge_discord_announce(
 	lounge_discord_claim_threshold_ping($queueId, $count)
 );
 
-echo json_encode(array('queue' => lounge_queue_state($queueId, $id)));
+echo json_encode(array(
+	'queue' => lounge_queue_state($queueId, $id),
+	'queues' => lounge_player_queues_summary($id)
+));
 mysql_close();

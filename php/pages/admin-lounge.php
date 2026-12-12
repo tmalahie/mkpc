@@ -116,11 +116,13 @@ if (isset($_POST['release'])) {
 		if ($queue['status'] === 'launched')
 			lounge_abandon_match($queueId, 'staff');
 		else {
-			mysql_query('UPDATE `mklounge_queues` SET status="cancelled" WHERE id="'. $queueId .'"');
-			mysql_query(
-				'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
-				WHERE queue="'. $queueId .'" AND dropped_at IS NULL'
-			);
+			lounge_change_lineups(function() use ($queueId) {
+				lounge_write('UPDATE `mklounge_queues` SET status="cancelled" WHERE id="'. $queueId .'"');
+				lounge_write(
+					'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
+					WHERE queue="'. $queueId .'" AND dropped_at IS NULL'
+				);
+			});
 		}
 		loungeLog('LoungeRelease '. $queueId);
 		$notice = $language ? 'Queue released.' : 'File lib&eacute;r&eacute;e.';

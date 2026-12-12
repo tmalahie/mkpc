@@ -65,6 +65,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 		</div>
 		<div class="lounge-tiers" id="lounge-tiers"></div>
 		<div class="lounge-waiting" id="lounge-queueup" style="display:none"></div>
+		<div class="lounge-othertiers" id="lounge-othertiers"></div>
 		<div class="lounge-results" id="lounge-results" style="display:none"></div>
 	</section>
 
@@ -84,6 +85,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 		<ul>
 			<li><strong>Getting in.</strong> You need <?= LOUNGE_MIN_VS_POINTS ?> points in online VS mode and an account at least <?= LOUNGE_MIN_ACCOUNT_AGE_DAYS ?> days old.</li>
 			<li><strong>Lineups</strong> start at 4 players and hold up to 8. Once 4 have gathered you have a few minutes for others to join, then everyone votes on the mode.</li>
+			<li><strong>Several tiers at once.</strong> You can wait in every tier open to you. The first lineup to reach 4 players is the one you play, and you leave the other queues with no penalty.</li>
 			<li><strong>You cannot leave</strong> a lineup in the 15 seconds after joining it, or at all once the vote has started.</li>
 			<li><strong>Courses</strong> may only be played once per mogi.</li>
 			<li><strong>Leaving mid-mogi</strong> replaces you with a bot that keeps your name and your score, and costs you MMR: 25 if you miss more than 4 races, 10 otherwise. You can come back and take your kart over again.</li>
@@ -97,6 +99,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 		<ul>
 			<li><strong>Pour entrer.</strong> Il faut <?= LOUNGE_MIN_VS_POINTS ?> points en mode en ligne VS et un compte d'au moins <?= LOUNGE_MIN_ACCOUNT_AGE_DAYS ?> jours.</li>
 			<li><strong>Les effectifs</strong> d&eacute;marrent &agrave; 4 joueurs et montent jusqu'&agrave; 8. Une fois 4 joueurs r&eacute;unis, quelques minutes laissent le temps aux autres d'arriver, puis tout le monde vote pour le mode.</li>
+			<li><strong>Plusieurs tiers &agrave; la fois.</strong> Vous pouvez attendre dans tous les tiers qui vous sont ouverts. Vous jouez avec le premier effectif &agrave; atteindre 4 joueurs, et vous quittez les autres files sans p&eacute;nalit&eacute;.</li>
 			<li><strong>Impossible de quitter</strong> une file dans les 15 secondes qui suivent l'inscription, ni du tout une fois le vote commenc&eacute;.</li>
 			<li><strong>Un circuit</strong> ne peut &ecirc;tre jou&eacute; qu'une seule fois par mogi.</li>
 			<li><strong>Partir en cours de mogi</strong> vous fait remplacer par un bot qui garde votre nom et votre score, et co&ucirc;te du MMR&nbsp;: 25 si vous ratez plus de 4 courses, 10 sinon. Vous pouvez revenir reprendre votre kart.</li>
