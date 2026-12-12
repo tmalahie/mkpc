@@ -1270,7 +1270,8 @@ CREATE TABLE `mkmessages` (
   `message` mediumtext NOT NULL,
   PRIMARY KEY (`topic`,`id`),
   KEY `date` (`date`),
-  KEY `auteur` (`auteur`),
+  KEY `topic_date` (`topic`,`date`,`id`),
+  KEY `auteur_date` (`auteur`,`date`),
   FULLTEXT KEY `message` (`message`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -2460,3 +2461,4 @@ INSERT INTO mkmigrations SET name="20261206-2330-mkdecors-extra-parent-index.sql
 INSERT INTO mkmigrations SET name="20261207-1900-lounge-match-players-arrived.sql";
 INSERT INTO mkmigrations SET name="20261207-2200-lounge-disconnect-grace.sql";
 INSERT INTO mkmigrations SET name="20261207-2300-lounge-discord-threshold-pings.sql";
+INSERT INTO mkmigrations SET name="20261208-2330-mkmessages-topic-author-date-indexes.sql";

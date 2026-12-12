@@ -155,6 +155,7 @@
 	"forum.register": "Register",
 	"forum.forgot_password": "Forgot password",
 	"forum.search": "Search:",
+	"forum.search_log_in_to_see_more_pages": "<a href=\"{url}\">Log in</a> to see the results beyond page {page}.",
 	"forum.topic_title": "Topic title",
 	"forum.advanced_search": "Advanced search",
 	"forum.category": "Category",
