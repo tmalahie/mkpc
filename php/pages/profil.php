@@ -374,7 +374,7 @@ include('../includes/menu.php');
 				}
 				require_once('../includes/lounge/common.php');
 				$loungeState = lounge_get_player_state($profileId);
-				$loungeOnLadder = $loungeState['games'] || $loungeState['placed'];
+				$loungeOnLadder = $loungeState['games'] > 0;
 				// a voided mogi can charge a player before they have played a rated one
 				if ($loungeOnLadder || !is_null(lounge_player_placement($profileId))) {
 					$getLoungePlace = mysql_fetch_array(mysql_query(
