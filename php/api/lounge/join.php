@@ -45,11 +45,16 @@ if (!lounge_tier_eligible($tier, $playerState['mmr'])) {
 	exit;
 }
 
-// Two sessions of one account joining two tiers at once would both pass the check below.
+// Two sessions of one account joining at once would both pass the checks below, and a lineup
+// locking meanwhile would miss the membership it is meant to take back: see LOUNGE_QUEUES_LOCK.
 lounge_get_lock('mkpc-lounge-join-'. intval($id));
-if (lounge_get_active_queue_for_player($id)) {
-	lounge_log('join_refused', array('player' => $id), array('tier' => $tierId, 'error' => 'already_queued'));
-	echo json_encode(array('error' => 'already_queued'));
+lounge_get_lock(LOUNGE_QUEUES_LOCK);
+$joinError = lounge_join_error($id, $tierId);
+if ($joinError) {
+	mysql_query('SELECT RELEASE_LOCK("'. LOUNGE_QUEUES_LOCK .'")');
+	mysql_query('SELECT RELEASE_LOCK("mkpc-lounge-join-'. intval($id) .'")');
+	lounge_log('join_refused', array('player' => $id), array('tier' => $tierId, 'error' => $joinError));
+	echo json_encode(array('error' => $joinError));
 	mysql_close();
 	exit;
 }
@@ -89,13 +94,22 @@ mysql_query(
 	VALUES ("'. $queueId .'", "'. intval($id) .'", NOW(), NOW(), NOW(), '. $persoValue .')
 	ON DUPLICATE KEY UPDATE dropped_at=NULL, last_heartbeat=NOW(), confirmed_at=NOW(), perso='. $persoValue
 );
+// one "still there?" answers for every lineup the player waits in
+mysql_query(
+	'UPDATE `mklounge_queue_members` m
+	INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status IN ("open","locked")
+	SET m.confirmed_at=NOW(), m.last_heartbeat=NOW()
+	WHERE m.player="'. intval($id) .'" AND m.dropped_at IS NULL'
+);
 
 mysql_query('COMMIT');
-mysql_query('SELECT RELEASE_LOCK("mkpc-lounge-join-'. intval($id) .'")');
 
 $count = lounge_active_member_count($queueId);
 lounge_log('queue_joined', array('player' => $id, 'queue' => $queueId), array('tier' => $tierId, 'players' => $count, 'mmr' => $playerState['mmr']));
-lounge_update_queue_status($queueId);
+$dropped = lounge_update_queue_status_locked($queueId);
+mysql_query('SELECT RELEASE_LOCK("'. LOUNGE_QUEUES_LOCK .'")');
+mysql_query('SELECT RELEASE_LOCK("mkpc-lounge-join-'. intval($id) .'")');
+lounge_announce_matched_elsewhere($dropped);
 
 lounge_notify_queue_join($queueId, $id);
 
@@ -107,5 +121,5 @@ lounge_discord_announce(
 	lounge_discord_claim_threshold_ping($queueId, $count)
 );
 
-echo json_encode(array('queue' => lounge_queue_state($queueId, $id)));
+echo json_encode(lounge_player_queues_state($id));
 mysql_close();

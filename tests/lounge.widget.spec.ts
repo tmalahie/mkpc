@@ -29,8 +29,8 @@ test.afterEach(async () => {
 
 // A queue of the player's own: staged rather than joined, so a case sharing the database with
 // another spec never lands in its lineup.
-async function stageQueue(status = 'open', joinedAgo = 60): Promise<number> {
-	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+async function stageQueue(status = 'open', joinedAgo = 60, tierCode = 'all'): Promise<number> {
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = ?`, [tierCode]);
 	const q: any = await sql(`INSERT INTO mklounge_queues (season, tier, status) VALUES (1, ?, ?)`, [tier.id, status]);
 	await sql(
 		`INSERT INTO mklounge_queue_members (queue, player, joined_at) VALUES (?, ?, NOW() - INTERVAL ? SECOND)`,
@@ -135,6 +135,22 @@ test('dropping from the widget follows the lounge rules', async ({ page }) => {
 	const left = events.find(e => e.event === 'queue_left');
 	expect(JSON.parse(left.data).from).toBe('widget');
 	expect(events.filter(e => e.event === 'leave_refused').every(e => JSON.parse(e.data).from === 'widget')).toBe(true);
+});
+
+test('a player waiting in several tiers gets a row for each, and dropping one keeps the others', async ({ page }) => {
+	const allQueue = await stageQueue('open', 60, 'all');
+	const tierBQueue = await stageQueue('open', 60, 'B');
+	await page.goto(BASE_URL + '/index.php');
+	const rows = widgetOf(page).locator('.lounge-widget-queue');
+	await expect(rows).toHaveCount(2);
+	await expect(rows.locator('.lounge-widget-tier')).toHaveText(['Tier All', 'Tier B']);
+
+	await rows.nth(1).locator('.lounge-widget-drop').click();
+	await expect(rows).toHaveCount(1);
+	await expect(rows.locator('.lounge-widget-tier')).toHaveText('Tier All');
+	const members: any = await sql(
+		`SELECT queue, dropped_at IS NULL AS active FROM mklounge_queue_members WHERE player = ? ORDER BY queue`, [player]);
+	expect(members.map(m => [m.queue, Number(m.active)])).toEqual([[allQueue, 1], [tierBQueue, 0]]);
 });
 
 test('the widget asks whether the player is still there instead of answering for them', async ({ page }) => {

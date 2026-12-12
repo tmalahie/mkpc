@@ -38,6 +38,9 @@
 
 	var view = 'tiers';
 	var currentQueue = null;
+	// every lineup the player waits in, currentQueue included, and the tiers they could add
+	var playerQueues = [];
+	var otherTiers = null;
 	var lastPlayerState = null;
 	var pollTimer = null;
 	var actionInFlight = false;
@@ -1690,15 +1693,26 @@
 				alert(joinErrorMessage(data));
 				return;
 			}
-			currentQueue = data.queue;
-			switchView('waiting');
+			applyQueues(data);
+			if (view === 'waiting')
+				renderWaiting(currentQueue);
+			else
+				switchView('waiting');
 		});
+	}
+
+	function applyQueues(data) {
+		currentQueue = data.queue;
+		playerQueues = data.queues || [];
+		// only the poll lists the tiers: until the next one, the last list stands
+		if (data.tiers || !currentQueue || (currentQueue.status !== 'open'))
+			otherTiers = data.tiers || null;
 	}
 
 	function joinErrorMessage(data) {
 		switch (data.error) {
 			case 'not_eligible': return toLanguage('Your MMR is not in this tier\'s range.', 'Votre MMR n\'est pas dans la plage de ce tier.');
-			case 'already_queued': return toLanguage('You are already in a queue.', 'Vous êtes déjà dans une file.');
+			case 'already_queued': return toLanguage('You are already in this queue, or your lineup is locked.', 'Vous êtes déjà dans cette file, ou votre effectif est verrouillé.');
 			case 'banned': return toLanguage('You are banned from ranked until ', 'Vous êtes banni du classé jusqu\'au ') + (data.banned_until || '');
 			case 'tier_not_found': return toLanguage('That tier no longer exists.', 'Ce tier n\'existe plus.');
 			case 'site_banned': return toLanguage('Your account is banned.', 'Votre compte est banni.');
@@ -1924,7 +1938,7 @@
 			mkNotify.clear();
 			if (data && data.queue) {
 				loungeAlerts.exclusively(function() { loungeAlerts.release(data.queue.id, 'confirm'); });
-				currentQueue = data.queue;
+				applyQueues(data);
 				renderWaiting(currentQueue);
 			}
 		});
@@ -2120,8 +2134,81 @@
 				container.appendChild(renderDraft(queue.draft));
 		} else {
 			container.appendChild(renderQueueActions(queue));
+			if ((queue.status === 'open') && otherTiers)
+				container.appendChild(renderOtherTiers(queue));
 			container.appendChild(renderBrowseHint());
 		}
+	}
+
+	// The player may wait in several tiers at once: the first lineup to lock takes them out of
+	// the others.
+	function renderOtherTiers(queue) {
+		var section = document.createElement('div');
+		section.className = 'lounge-other-tiers';
+		var title = document.createElement('h3');
+		title.textContent = toLanguage('Also queue in', 'Aussi en file dans');
+		section.appendChild(title);
+		var note = document.createElement('p');
+		note.className = 'lounge-other-tiers-note';
+		note.textContent = toLanguage(
+			'As soon as one of your lineups locks, you are dropped from the others.',
+			'Dès qu\'un de vos effectifs est verrouillé, vous êtes retiré des autres.'
+		);
+		section.appendChild(note);
+		var list = document.createElement('ul');
+		list.className = 'lounge-member-list';
+		for (var i = 0; i < otherTiers.length; i++) {
+			var tier = otherTiers[i];
+			if (!tier.eligible || (tier.id === queue.tier)) continue;
+			var joined = null;
+			for (var j = 0; j < playerQueues.length; j++) {
+				if (playerQueues[j].tier === tier.id) joined = playerQueues[j];
+			}
+			var li = document.createElement('li');
+			li.className = 'lounge-other-tier' + (joined ? ' is-self' : '');
+			li.setAttribute('data-tier', tier.id);
+			var name = document.createElement('span');
+			name.className = 'lounge-member-name';
+			name.textContent = tierLabel(tier);
+			li.appendChild(name);
+			var count = document.createElement('span');
+			count.className = 'lounge-member-mmr';
+			count.textContent = joined
+				? joined.players + ' / ' + joined.ready_threshold + ' ' + toLanguage('players', 'joueurs')
+				: tier.queue_count + ' ' + toLanguage('in queue', 'en file');
+			li.appendChild(count);
+			li.appendChild(joined ? dropButton(joined) : joinButton(tier));
+			list.appendChild(li);
+		}
+		if (!list.children.length) return document.createDocumentFragment();
+		section.appendChild(list);
+		return section;
+	}
+
+	function joinButton(tier) {
+		var btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'lounge-tier-join';
+		btn.setAttribute('data-tier', tier.id);
+		btn.disabled = actionInFlight;
+		btn.textContent = toLanguage('Join', 'Rejoindre');
+		btn.addEventListener('click', onJoinClick);
+		return btn;
+	}
+
+	function dropButton(queue) {
+		var btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'lounge-drop';
+		btn.setAttribute('data-queue', queue.id);
+		// rule 3a: no flickering in and out of a gathering list
+		var dropWait = queue.drop_seconds_left || 0;
+		btn.disabled = dropWait > 0;
+		btn.textContent = dropWait
+			? toLanguage('Drop (' + dropWait + 's)', 'Quitter (' + dropWait + 's)')
+			: toLanguage('Drop', 'Quitter');
+		btn.addEventListener('click', onDropClick);
+		return btn;
 	}
 
 	function renderBrowseHint() {
@@ -2276,17 +2363,7 @@
 		var actions = document.createElement('div');
 		actions.className = 'lounge-waiting-actions';
 		if (queue.status === 'open') {
-			var dropBtn = document.createElement('button');
-			dropBtn.type = 'button';
-			dropBtn.className = 'lounge-drop';
-			// rule 3a: no flickering in and out of a gathering list
-			var dropWait = queue.drop_seconds_left || 0;
-			dropBtn.disabled = dropWait > 0;
-			dropBtn.textContent = dropWait
-				? toLanguage('Drop (' + dropWait + 's)', 'Quitter (' + dropWait + 's)')
-				: toLanguage('Drop', 'Quitter');
-			dropBtn.addEventListener('click', onDropClick);
-			actions.appendChild(dropBtn);
+			actions.appendChild(dropButton(queue));
 		} else {
 			var note = document.createElement('p');
 			note.className = 'lounge-waiting-note';
@@ -2410,15 +2487,10 @@
 		if (actionInFlight) return;
 		actionInFlight = true;
 		this.disabled = true;
-		postJSON('lounge/leave.php', '', function(data) {
+		postJSON('lounge/leave.php', 'queue=' + encodeURIComponent(this.getAttribute('data-queue')), function(data) {
 			actionInFlight = false;
-			if (data.error === 'queue_locked') {
-				currentQueue = data.queue;
-				renderWaiting(currentQueue);
-				return;
-			}
-			if (data.error === 'drop_too_soon') {
-				currentQueue = data.queue;
+			if (data.queue) {
+				applyQueues(data);
 				renderWaiting(currentQueue);
 				return;
 			}
@@ -2429,6 +2501,8 @@
 
 	function leaveQueueState() {
 		currentQueue = null;
+		playerQueues = [];
+		otherTiers = null;
 		announcedStatus = null;
 		announcedConfirm = false;
 		announcedStart = false;
@@ -2569,7 +2643,7 @@
 					reportStateToParent();
 					return;
 				}
-				currentQueue = data.queue;
+				applyQueues(data);
 				renderWaiting(currentQueue);
 				reportStateToParent();
 				pollTimer = setTimeout(pollOnce, POLL_INTERVAL_WAITING);
@@ -2609,7 +2683,7 @@
 		postJSON('lounge/poll.php', '', function(data) {
 			if (data && data.player) renderPlayerStrip(data.player);
 			if (data && data.queue) {
-				currentQueue = data.queue;
+				applyQueues(data);
 				switchView('waiting');
 			} else {
 				setQueuedHint(false);

@@ -11,18 +11,11 @@ include('../../includes/lounge/common.php');
 lounge_tick();
 
 $playerState = lounge_get_player_state($id);
-$queue = lounge_get_active_queue_for_player($id);
-if (!$queue) {
-	echo json_encode(array('player' => $playerState, 'queue' => null));
-	mysql_close();
-	exit;
-}
-
-mysql_query(
-	'UPDATE `mklounge_queue_members` SET last_heartbeat=NOW()
-	WHERE queue="'. intval($queue['id']) .'" AND player="'. intval($id) .'"
-	AND dropped_at IS NULL'
-);
-
-echo json_encode(array('player' => $playerState, 'queue' => lounge_queue_state($queue['id'], $id)));
+lounge_player_heartbeat($id, 0);
+$state = lounge_player_queues_state($id);
+$response = array_merge(array('player' => $playerState), $state);
+// while every lineup is still gathering, the player may wait in other tiers as well
+if ($state['queue'] && ($state['queue']['status'] === 'open'))
+	$response['tiers'] = lounge_tiers_overview($playerState['mmr']);
+echo json_encode($response);
 mysql_close();

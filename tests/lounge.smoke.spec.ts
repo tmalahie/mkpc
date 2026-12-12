@@ -3,6 +3,8 @@ import { login as uiLogin, createCircuits, createCup, createMulticup } from './h
 import { sql, holdLock } from './helpers/db';
 import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, sweepLoungeFixturesOnRetry, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
 
+const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+
 // One file on purpose. join.php puts a player into the tier's existing open queue, so
 // every test here shares that queue whichever account it uses - and Playwright can only
 // serialise tests within a file. Split across files they run in parallel workers and
@@ -15,7 +17,7 @@ sweepLoungeFixturesOnRetry();
 const OWNER = 'e2e-lounge-bot';
 
 async function login(page, pseudo = 'wargor', code = 'aaaa') {
-	const res = await page.request.post('http://127.0.0.1:8080/api/testcode.php', {
+	const res = await page.request.post(BASE_URL + '/api/testcode.php', {
 		form: { pseudo, code },
 	});
 	const body = await res.text();
@@ -40,7 +42,7 @@ async function ageJoins() {
 
 async function dropOut(request) {
 	await ageJoins();
-	await request.post('http://127.0.0.1:8080/api/lounge/leave.php');
+	await request.post(BASE_URL + '/api/lounge/leave.php');
 }
 
 async function resetLoungeState(request) {
@@ -80,7 +82,7 @@ test('lounge page renders tiers for logged-in user', async ({ page }) => {
 	await login(page);
 	// a queued account lands on the waiting view instead of the tier list
 	await resetLoungeState(page.request);
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 
 	await expect(page.locator('.lounge-header h1')).toHaveText('CT Lounge');
 	await expect(page.locator('.lounge-tier').first()).toBeVisible({ timeout: 5000 });
@@ -93,7 +95,7 @@ test('lounge page renders tiers for logged-in user', async ({ page }) => {
 
 	// which tiers are locked depends on the account's current MMR, so derive it
 	// from the API rather than assuming the player is still at the default rating
-	const state = await (await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php')).json();
+	const state = await (await page.request.post(BASE_URL + '/api/lounge/tiers.php')).json();
 	const lockedTiers = state.tiers.filter((t: any) => !t.eligible);
 	await expect(page.locator('.lounge-tier.is-locked')).toHaveCount(lockedTiers.length);
 	await expect(tiers.nth(0)).not.toHaveClass(/is-locked/);
@@ -101,7 +103,7 @@ test('lounge page renders tiers for logged-in user', async ({ page }) => {
 
 test('lounge tab switching works', async ({ page }) => {
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 
 	await expect(page.locator('[data-panel="queueup"]')).toHaveClass(/is-active/);
 	await page.locator('[data-tab="howitworks"]').click();
@@ -110,7 +112,7 @@ test('lounge tab switching works', async ({ page }) => {
 });
 
 test('lounge page is gated when logged out', async ({ page }) => {
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await expect(page.locator('.lounge-gate')).toBeVisible();
 	await expect(page.locator('#lounge')).toHaveCount(0);
 });
@@ -118,7 +120,7 @@ test('lounge page is gated when logged out', async ({ page }) => {
 test('joining a tier transitions to the waiting screen and dropping returns', async ({ page }) => {
 	await login(page);
 	await resetLoungeState(page.request);
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 
 	const joinAll = page.locator('.lounge-tier').nth(0).locator('.lounge-tier-join');
 	await expect(joinAll).toBeEnabled();
@@ -147,10 +149,10 @@ test('reopening lounge while queued shows waiting view directly', async ({ page 
 	await login(page);
 	await resetLoungeState(page.request);
 
-	const joined = await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } });
+	const joined = await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: '1' } });
 	expect((await joined.json()).queue).toBeTruthy();
 
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await expect(page.locator('#lounge-queueup')).toBeVisible();
 	await expect(page.locator('#lounge-tiers')).toBeHidden();
 
@@ -159,7 +161,7 @@ test('reopening lounge while queued shows waiting view directly', async ({ page 
 
 test('voting flow: join → lock → vote → launch creates a private game', async ({ request }) => {
 	const loginAs = async (pseudo, code) => {
-		const r = await request.post('http://127.0.0.1:8080/api/testcode.php', { form: { pseudo, code } });
+		const r = await request.post(BASE_URL + '/api/testcode.php', { form: { pseudo, code } });
 		const id = Number(await r.text());
 		expect(id).toBeGreaterThan(0);
 		return r.headersArray().filter(h => h.name.toLowerCase() === 'set-cookie').map(h => h.value);
@@ -167,7 +169,7 @@ test('voting flow: join → lock → vote → launch creates a private game', as
 	const apiCall = async (cookieHeaders, endpoint, form = {}) => {
 		const headers: Record<string, string> = {};
 		if (cookieHeaders.length) headers['Cookie'] = cookieHeaders.map(c => c.split(';')[0]).join('; ');
-		const r = await request.post('http://127.0.0.1:8080/api/' + endpoint, { form, headers });
+		const r = await request.post(BASE_URL + '/api/' + endpoint, { form, headers });
 		return r.json();
 	};
 
@@ -201,7 +203,7 @@ async function createEntryBot(name: string, ptsVs: number): Promise<number> {
 
 async function loungeFlags(page, pseudo: string) {
 	await login(page, pseudo, LOUNGE_BOT_PASSWORD);
-	await page.goto('http://127.0.0.1:8080/online.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/online.php', { waitUntil: 'domcontentloaded' });
 	return page.evaluate(() => ({
 		eligible: window['loungeEligible'],
 		banner: window['loungeUnlockBanner'],
@@ -219,7 +221,7 @@ test('ranked is hidden from a player short of the entry criteria', async ({ page
 	expect(await loungeFlags(page, met)).toEqual({ eligible: true, banner: true });
 
 	// "Don't show again" is remembered; the button stays
-	await page.request.post('http://127.0.0.1:8080/api/lounge/dismiss-unlock.php');
+	await page.request.post(BASE_URL + '/api/lounge/dismiss-unlock.php');
 	expect(await loungeFlags(page, met)).toEqual({ eligible: true, banner: false });
 
 	const [row]: any = await sql(
@@ -236,7 +238,7 @@ test('ranked is hidden from a player short of the entry criteria', async ({ page
 // says when it opens, and a join is refused.
 test('the rules tab lists every rank and which ranks each tier lets in', async ({ page }) => {
 	await uiLogin(page);
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await page.click('[data-tab="howitworks"]');
 	const ranks: any[] = await sql(`SELECT label, min_mmr FROM mklounge_ranks ORDER BY min_mmr DESC`);
 	const rankRows = page.locator('.lounge-legend-ranks tr');
@@ -265,19 +267,19 @@ test('ranked stays closed until the season opens', async ({ page }) => {
 	try {
 		expect(await loungeFlags(page, met)).toEqual({ eligible: false, banner: false });
 
-		const state = await (await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php')).json();
+		const state = await (await page.request.post(BASE_URL + '/api/lounge/tiers.php')).json();
 		expect(state.access_error).toBe('season_not_started');
 		expect(state.season_starts_at).toBe('2037-11-28 18:00:00');
-		await page.goto('http://127.0.0.1:8080/lounge.php');
+		await page.goto(BASE_URL + '/lounge.php');
 		await expect(page.locator('.lounge-season-soon')).toContainText('28/11/2037');
 		await expect(page.locator('.lounge-tier')).toHaveCount(0);
 
-		const joined = await (await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } })).json();
+		const joined = await (await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: '1' } })).json();
 		expect(joined.error).toBe('season_not_started');
 
 		const lounge = page;
 		const home = await page.context().newPage();
-		await home.goto('http://127.0.0.1:8080/index.php');
+		await home.goto(BASE_URL + '/index.php');
 		await expect(home.locator('.action_gotoranked')).toHaveCount(0);
 
 		// and the moment it opens, it is there without reloading
@@ -306,7 +308,7 @@ test('the unlock banner stops once a player has queued', async ({ page }) => {
 
 	await acceptLoungeRules(name);
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: String(tier.id) } });
+	await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: String(tier.id) } });
 	expect((await loungeFlags(page, name)).banner).toBe(false);
 
 	await cleanupLoungeQueues(name);
@@ -319,7 +321,7 @@ test('the unlock banner stops once a player has queued', async ({ page }) => {
 test('Ranked button opens the lounge overlay from online.php', async ({ page }) => {
 	test.setTimeout(60000);
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/online.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/online.php', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => typeof window['openLoungeOverlay'] === 'function', null, { timeout: 30000 });
 	await page.evaluate(() => window['openLoungeOverlay']());
 
@@ -336,10 +338,10 @@ test('closing the lounge while queued keeps it running, and says so', async ({ p
 	await login(page);
 	await cleanupLoungeQueues();
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php',
+	await page.request.post(BASE_URL + '/api/lounge/join.php',
 		{ form: { tier: String(tier.id) } });
 
-	await page.goto('http://127.0.0.1:8080/online.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/online.php', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => typeof window['openLoungeOverlay'] === 'function', null,
 		{ timeout: 30000 });
 	await page.evaluate(() => window['openLoungeOverlay']());
@@ -364,7 +366,7 @@ test('closing the lounge while queued keeps it running, and says so', async ({ p
 	await overlay.locator('button').first().click();
 	await expect(chip).toHaveCount(1);
 	await ageJoins();
-	await page.request.post('http://127.0.0.1:8080/api/lounge/leave.php');
+	await page.request.post(BASE_URL + '/api/lounge/leave.php');
 	await expect(overlay).toHaveCount(0, { timeout: 20000 });
 	await expect(chip).toHaveCount(0);
 });
@@ -376,10 +378,10 @@ test('the lounge will not close onto a dark screen while the player is in a line
 	await login(page);
 	await cleanupLoungeQueues();
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php',
+	await page.request.post(BASE_URL + '/api/lounge/join.php',
 		{ form: { tier: String(tier.id) } });
 
-	await page.goto('http://127.0.0.1:8080/online.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/online.php', { waitUntil: 'domcontentloaded' });
 	await page.waitForFunction(() => typeof window['openLoungeOverlay'] === 'function', null,
 		{ timeout: 30000 });
 	// perso is what the ranked flow passes, and what says there is no screen underneath
@@ -398,7 +400,7 @@ test('the lounge will not close onto a dark screen while the player is in a line
 
 	// out of the lineup, the cross is a cross again
 	await ageJoins();
-	await page.request.post('http://127.0.0.1:8080/api/lounge/leave.php');
+	await page.request.post(BASE_URL + '/api/lounge/leave.php');
 	await expect(close).toHaveAttribute('title', 'Close', { timeout: 20000 });
 });
 
@@ -427,7 +429,7 @@ test('the online mode screen offers ranked to eligible players who have not turn
 		`INSERT INTO mklounge_queue_members (queue, player, joined_at, last_heartbeat, confirmed_at, dropped_at)
 		 VALUES (?, ?, NOW(), NOW(), NOW(), NOW())`, [past.insertId, regularId]);
 	const modes = async () => {
-		await page.goto('http://127.0.0.1:8080/mariokart.php', { waitUntil: 'domcontentloaded' });
+		await page.goto(BASE_URL + '/mariokart.php', { waitUntil: 'domcontentloaded' });
 		await page.locator('input[value*="Online race"]:visible').first().click({ timeout: 30000 });
 		const buttons = page.locator('input[value$="mode"]:visible, input[value="Course VS"]:visible');
 		await expect(buttons.first()).toBeVisible();
@@ -483,7 +485,7 @@ test('forum posts show the ranked MMR and rank of authors in the lounge', async 
 	await sql(`INSERT INTO mkmessages (id, topic, auteur, message) VALUES (1, ?, ?, 'placed post'), (2, ?, ?, 'outsider post')`,
 		[topic.insertId, placedId, topic.insertId, outsiderId]);
 
-	await page.goto(`http://127.0.0.1:8080/topic.php?topic=${topic.insertId}`);
+	await page.goto(`${BASE_URL}/topic.php?topic=${topic.insertId}`);
 	const authors = page.locator('.mAuteur');
 	await expect(authors.nth(0)).toContainText('1270 MMR');
 	await expect(authors.nth(0)).toContainText('Gold 1');
@@ -526,11 +528,11 @@ test('the notification settings carry the ranked lineup alert, for eligible play
 	const box = page.locator('#lounge_queue');
 
 	await login(page, short, LOUNGE_BOT_PASSWORD);
-	await page.goto('http://127.0.0.1:8080/notif-settings.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/notif-settings.php', { waitUntil: 'domcontentloaded' });
 	await expect(box).toHaveCount(0);
 
 	await login(page, met, LOUNGE_BOT_PASSWORD);
-	await page.goto('http://127.0.0.1:8080/notif-settings.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/notif-settings.php', { waitUntil: 'domcontentloaded' });
 	await expect(box).toBeChecked();
 	await box.uncheck();
 	await page.locator('input[type=submit]').click();
@@ -542,7 +544,7 @@ test('the notification settings carry the ranked lineup alert, for eligible play
 	// a save by someone who is not offered a type must not clear their setting for it
 	await sql(`INSERT IGNORE INTO mknotifmute VALUES(?, 'lounge_queue')`, [shortId]);
 	await login(page, short, LOUNGE_BOT_PASSWORD);
-	await page.goto('http://127.0.0.1:8080/notif-settings.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/notif-settings.php', { waitUntil: 'domcontentloaded' });
 	await page.locator('input[type=submit]').click();
 	await page.waitForLoadState('domcontentloaded');
 	const [kept]: any = await sql(
@@ -570,7 +572,7 @@ test('the home page Top 10 gains a Ranked view under VS, for eligible players on
 	const tabs = () => page.locator('.ranking_tab');
 
 	await login(page, met, LOUNGE_BOT_PASSWORD);
-	await page.goto('http://127.0.0.1:8080/index.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
 	await expect(tabs()).toHaveCount(3);
 	await expect(page.locator('#vs_sub')).toBeVisible();
 	await expect(page.locator('#top_vs')).toBeVisible();
@@ -620,7 +622,7 @@ test('the home page Top 10 gains a Ranked view under VS, for eligible players on
 	await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`,
 		[queue.insertId, shortId]);
 
-	await page.goto('http://127.0.0.1:8080/index.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
 	const badge = page.locator('.vs_sub_ranked .ranking_badge');
 	await expect(badge).toHaveText('1');
 	await expect(badge).toBeVisible();
@@ -636,7 +638,7 @@ test('the home page Top 10 gains a Ranked view under VS, for eligible players on
 	// goes with it, is the lounge's job
 	await sql(`UPDATE mklounge_queue_members SET last_heartbeat = NOW() - INTERVAL 1 HOUR WHERE queue = ?`,
 		[queue.insertId]);
-	await page.goto('http://127.0.0.1:8080/index.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
 	await expect(badge).toHaveCount(0);
 	await page.locator('.vs_sub_ranked').click();
 	await expect(page.locator('#ranking_current_ranked')).toHaveCount(0);
@@ -647,16 +649,16 @@ test('the home page Top 10 gains a Ranked view under VS, for eligible players on
 	// way back into the game, where a character can be picked
 	await expect(page.locator('.action_gotoranked'))
 		.toHaveAttribute('href', 'lounge.php?tab=leaderboard');
-	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard');
+	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard');
 	await expect(page.locator('.lounge-tab[data-tab="leaderboard"]')).toHaveClass(/is-active/);
 	await expect(page.locator('.lounge-leaderboard-table')).toBeVisible();
 	await page.locator('.lounge-tab[data-tab="queueup"]').click();
-	await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:8080\/online\.php\?mid=\d+&ranked$/);
+	await expect(page).toHaveURL(/\/online\.php\?mid=\d+&ranked$/);
 
 	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [queue.insertId]);
 
 	await login(page, short, LOUNGE_BOT_PASSWORD);
-	await page.goto('http://127.0.0.1:8080/index.php', { waitUntil: 'domcontentloaded' });
+	await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
 	await expect(tabs()).toHaveCount(3);
 	await expect(page.locator('#vs_sub')).toHaveCount(0);
 	await expect(page.locator('#top_ranked')).toHaveCount(0);
@@ -678,18 +680,18 @@ test('a ranked room points at the Discord server, and nothing else does', async 
 	const mid = await createMulticup(page.request, { name: 'e2e-discord-mcup', cupIds: [cupId], author: OWNER });
 	const invite = page.locator('a[href*="discord.gg"]');
 
-	await page.goto('http://127.0.0.1:8080/online.php?mid=' + mid + '&ranked');
+	await page.goto(BASE_URL + '/online.php?mid=' + mid + '&ranked');
 	await page.locator('#perso-selector-mario').waitFor({ timeout: 30000 });
 	await expect(invite).toBeVisible();
 	await expect(invite).toHaveAttribute('target', '_blank');
 
 	const key = LOUNGE_KEY_MIN;
 	await sql('INSERT IGNORE INTO mkprivgame SET id = ?, player = 0', [key]);
-	await page.goto(`http://127.0.0.1:8080/online.php?mid=${mid}&ranked&key=${key}`);
+	await page.goto(`${BASE_URL}/online.php?mid=${mid}&ranked&key=${key}`);
 	await page.locator('#perso-selector-mario').waitFor({ timeout: 30000 });
 	await expect(invite).toHaveCount(0);
 
-	await page.goto('http://127.0.0.1:8080/online.php');
+	await page.goto(BASE_URL + '/online.php');
 	await page.locator('#perso-selector-mario').waitFor({ timeout: 30000 });
 	await expect(invite).toHaveCount(0);
 });
@@ -698,7 +700,7 @@ test('ranked entry redirects to the season multicup', async ({ page }) => {
 	await login(page);
 	// follow no redirect: on a fresh database the season's multicup is only a stand-in, with no
 	// tracks to load
-	const res = await page.request.get('http://127.0.0.1:8080/ranked.php', { maxRedirects: 0 });
+	const res = await page.request.get(BASE_URL + '/ranked.php', { maxRedirects: 0 });
 	expect(res.status()).toBe(302);
 	expect(res.headers()['location']).toMatch(/^online\.php\?mid=\d+&ranked$/);
 });
@@ -712,7 +714,7 @@ test('ranked entry picks a character then opens the lounge with it', async ({ pa
 	const mid = await createMulticup(page.request, { name: 'e2e-ranked-mcup', cupIds: [cupId], author: OWNER });
 
 	await dropOut(page.request);
-	await page.goto('http://127.0.0.1:8080/online.php?mid=' + mid + '&ranked');
+	await page.goto(BASE_URL + '/online.php?mid=' + mid + '&ranked');
 
 	// the roster comes from the multicup, so selection happens inside the game
 	await page.locator('#perso-selector-mario').click();
@@ -722,7 +724,7 @@ test('ranked entry picks a character then opens the lounge with it', async ({ pa
 	await lounge.locator('.lounge-tier').first().locator('.lounge-tier-join').click();
 	await expect(lounge.locator('.lounge-member.is-self')).toHaveCount(1);
 
-	const queue = await (await page.request.post('http://127.0.0.1:8080/api/lounge/poll.php')).json();
+	const queue = await (await page.request.post(BASE_URL + '/api/lounge/poll.php')).json();
 	expect(queue.queue.members[0].perso).toBe('mario');
 
 	await dropOut(page.request);
@@ -743,21 +745,21 @@ test('ranked exits step back to the lounge, then to the game menu', async ({ pag
 	const key = LOUNGE_KEY_MIN;
 	await sql('INSERT IGNORE INTO mkprivgame SET id = ?, player = 0', [key]);
 
-	await page.goto(`http://127.0.0.1:8080/online.php?mid=${mid}&ranked&key=${key}`);
+	await page.goto(`${BASE_URL}/online.php?mid=${mid}&ranked&key=${key}`);
 	await page.locator('#perso-selector-mario').waitFor({ timeout: 30000 });
 	await page.locator('input[value="Back"]:visible').first().click();
-	await expect(page).toHaveURL(`http://127.0.0.1:8080/online.php?mid=${mid}&ranked`);
+	await expect(page).toHaveURL(`${BASE_URL}/online.php?mid=${mid}&ranked`);
 
 	await page.locator('#perso-selector-mario').waitFor({ timeout: 30000 });
 	await page.locator('input[value="Back"]:visible').first().click();
-	await expect(page).toHaveURL('http://127.0.0.1:8080/mariokart.php');
+	await expect(page).toHaveURL(BASE_URL + '/mariokart.php');
 
 	await sql('DELETE FROM mkprivgame WHERE id = ?', [key]);
 });
 
 test('leaderboard tab lists ranked players', async ({ page }) => {
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 
 	await page.locator('[data-tab="leaderboard"]').click();
 	await expect(page.locator('[data-panel="leaderboard"]')).toHaveClass(/is-active/);
@@ -833,7 +835,7 @@ test('the leaderboard opens on the top players beside the last mogis', async ({ 
 	]);
 
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard');
+	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard');
 
 	const cards = page.locator('.lounge-lb-split .lounge-lb-card');
 	await expect(cards).toHaveCount(2);
@@ -904,7 +906,7 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 
 	try {
 		await login(page);
-		await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard');
+		await page.goto(BASE_URL + '/lounge.php?tab=leaderboard');
 
 		const liveCard = page.locator('.lounge-lb-live');
 		await expect(liveCard.locator('h3')).toHaveText('Live now');
@@ -940,7 +942,7 @@ test('the full standings carry every column but the two the staff struck out', a
 	]);
 
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard');
+	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard');
 	// scoped to the split: a mogi still being raced puts its "Live now" card ahead of it
 	await page.locator('.lounge-lb-split .lounge-lb-card').first().locator('.lounge-lb-viewall').click();
 	await expect(page.locator('#lounge-lb-bar')).toHaveText('Season standings');
@@ -1006,7 +1008,7 @@ test('a rank gained or lost in the mogi carries an arrow', async ({ page }) => {
 
 	try {
 		await login(page);
-		await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
+		await page.goto(BASE_URL + '/lounge.php?tab=leaderboard&match=' + staged.matchId);
 		const rankOf = (i: number) => page.locator('.lounge-ratings-row').nth(i).locator('.lounge-ratings-rank .lounge-rank');
 		await expect(page.locator('.lounge-ratings-row')).toHaveCount(4);
 		await expect(rankOf(0)).toHaveText('\u25B2\u00A0Gold 1');
@@ -1035,7 +1037,7 @@ test('a mogi has a page of its own, saying what each rating moved from and to', 
 		WHERE \`match\` = ? AND player = ?`, [staged.matchId, staged.ids[3]]);
 
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
+	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard&match=' + staged.matchId);
 
 	const title = 'Match #' + await matchNumber(staged.matchId);
 	await expect(page.locator('.lounge-profile-name')).toHaveText(title);
@@ -1104,7 +1106,7 @@ test('a mogi with its races recorded shows what each run of four was worth', asy
 	}
 
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
+	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard&match=' + staged.matchId);
 
 	expect(await page.locator('.lounge-results-table th').allTextContents())
 		.toEqual(['Place', 'Player', 'GP1', 'GP2', 'GP3', 'Score', 'Races']);
@@ -1145,7 +1147,7 @@ test('a team mogi groups its table by side, the way it was raced', async ({ page
 	]);
 
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + staged.matchId);
+	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard&match=' + staged.matchId);
 
 	const sides = page.locator('.lounge-results-teamhead');
 	await expect(sides).toHaveCount(2);
@@ -1178,7 +1180,7 @@ async function joinAndStartVoting(page, tierCode: string) {
 	// a previous case may have launched a match, and leave.php cannot release that
 	await cleanupLoungeQueues();
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = ?`, [tierCode]);
-	const joined = await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: String(tier.id) },
 	});
 	const queueId = (await joined.json()).queue.id;
@@ -1188,7 +1190,7 @@ async function joinAndStartVoting(page, tierCode: string) {
 
 // lounge_tick() piggybacks on any authenticated lounge endpoint.
 async function tick(page) {
-	const res = await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php');
+	const res = await page.request.post(BASE_URL + '/api/lounge/tiers.php');
 	expect((await res.json()).error).toBeUndefined();
 }
 
@@ -1204,7 +1206,7 @@ async function rulesFor(queueId: number) {
 // again later without a deploy.
 test('every tier starts at four players', async ({ page }) => {
 	await login(page);
-	const res = await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php');
+	const res = await page.request.post(BASE_URL + '/api/lounge/tiers.php');
 	const tiers = (await res.json()).tiers;
 
 	for (const tier of tiers)
@@ -1215,7 +1217,7 @@ test('a queue reports its own tier minimum', async ({ page }) => {
 	await login(page);
 	await dropOut(page.request);
 	const [tierAll]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	const joined = await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: String(tierAll.id) },
 	});
 	expect((await joined.json()).queue.lock_threshold).toBe(4);
@@ -1226,7 +1228,7 @@ test('a single member does not lock Tier All', async ({ page }) => {
 	await login(page);
 	await dropOut(page.request);
 	const [tierAll]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	const joined = await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: String(tierAll.id) },
 	});
 	expect((await joined.json()).queue.status).toBe('open');
@@ -1247,7 +1249,7 @@ test('a locked lineup keeps taking players up to the maximum', async ({ page }) 
 	const queues: number[] = [];
 	for (let i = 1; i <= lineup + 1; i++) {
 		await login(page, loungeBotName('lockjoin', i), LOUNGE_BOT_PASSWORD);
-		const res = await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+		const res = await page.request.post(BASE_URL + '/api/lounge/join.php', {
 			form: { tier: String(tier.id) },
 		});
 		const body = await res.json();
@@ -1343,7 +1345,7 @@ test('a missed vote launches on the votes cast rather than striking', async ({ p
 test('the vote screen offers the mode choice on its own', async ({ page }) => {
 	await login(page);
 	const queueId = await joinAndStartVoting(page, 'all');
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 
 	// rule 3h (the POW opt-in) is dead: the item composition is fixed, so the mode is the
 	// only thing left to vote on and no Items group is rendered at all
@@ -1359,10 +1361,10 @@ test('the waiting screen offers an alert opt-in that survives a reload', async (
 	await login(page);
 	await cleanupLoungeQueues();
 	const [tierAll]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: String(tierAll.id) },
 	});
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 
 	const toggle = page.locator('.lounge-alerts-toggle');
 	await expect(toggle).toBeVisible();
@@ -1395,7 +1397,7 @@ test('the waiting screen offers an alert opt-in that survives a reload', async (
 test('a status change alerts a player whose tab is in the background', async ({ page }) => {
 	await login(page);
 	await cleanupLoungeQueues();
-	await page.context().grantPermissions(['notifications'], { origin: 'http://127.0.0.1:8080' });
+	await page.context().grantPermissions(['notifications'], { origin: BASE_URL + '' });
 	await page.addInitScript(() => {
 		(window as any).__notifications = [];
 		document.hasFocus = () => false;
@@ -1406,11 +1408,11 @@ test('a status change alerts a player whose tab is in the background', async ({ 
 	});
 
 	const [tierAll]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	const joined = await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: String(tierAll.id) },
 	});
 	const queueId = (await joined.json()).queue.id;
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await expect(page.locator('.lounge-alerts-toggle')).toBeVisible();
 	// the state the page opened on is not an update, so it must not alert
 	expect(await page.evaluate(() => (window as any).__notifications.length)).toBe(0);
@@ -1435,10 +1437,10 @@ test('leaving the page while queued is guarded, and released on drop', async ({ 
 	await login(page);
 	await cleanupLoungeQueues();
 	const [tierAll]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: String(tierAll.id) },
 	});
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await expect(page.locator('.lounge-alerts-toggle')).toBeVisible();
 	// Chrome only raises the dialog for a frame the player has interacted with
 	await page.locator('.lounge-tab[data-tab="queueup"]').click();
@@ -1466,7 +1468,7 @@ test('leaving the page while queued is guarded, and released on drop', async ({ 
 test('the POW Block is always in the item distribution', async ({ page }) => {
 	await login(page);
 	const queueId = await joinAndStartVoting(page, 'all');
-	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: 'FFA' } });
+	await page.request.post(BASE_URL + '/api/lounge/vote.php', { form: { mode: 'FFA' } });
 	await passRecap(page, queueId);
 
 	// #link-guidelines pins one mandatory composition and it contains the POW unconditionally
@@ -1478,7 +1480,7 @@ test('a queued player is asked to confirm, and dropped if they never answer', as
 	await login(page);
 	await cleanupLoungeQueues();
 	const [tierAll]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	const joined = await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: String(tierAll.id) },
 	});
 	const queueId = (await joined.json()).queue.id;
@@ -1490,7 +1492,7 @@ test('a queued player is asked to confirm, and dropped if they never answer', as
 
 	// past the prompt window but still inside the grace period: asked, not dropped
 	await age(700);
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	const prompt = page.locator('.lounge-confirm');
 	await expect(prompt).toBeVisible();
 	await expect(prompt.locator('.lounge-confirm-text')).toContainText('Please confirm');
@@ -1501,7 +1503,7 @@ test('a queued player is asked to confirm, and dropped if they never answer', as
 
 	// no answer at all, past the grace period: taken out of the list
 	await age(60 * 60);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php');
+	await page.request.post(BASE_URL + '/api/lounge/tiers.php');
 	const [member]: any = await sql(
 		`SELECT dropped_at FROM mklounge_queue_members WHERE queue = ? AND player = ?`,
 		[queueId, playerId]);
@@ -1514,7 +1516,7 @@ test('a queued player is asked to confirm, and dropped if they never answer', as
 test('the launched link carries the lounge lightning settings', async ({ page }) => {
 	await login(page);
 	const queueId = await joinAndStartVoting(page, 'all');
-	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: 'FFA' } });
+	await page.request.post(BASE_URL + '/api/lounge/vote.php', { form: { mode: 'FFA' } });
 	await passRecap(page, queueId);
 
 	const distrib = (await rulesFor(queueId)).itemDistrib;
@@ -1551,7 +1553,7 @@ test('the played course is recorded server-side and handed back to the room', as
 		[room.insertId, playerId]);
 
 	const [{ since }]: any = await sql(`SELECT IFNULL(MAX(id), 0) AS since FROM mklounge_events`);
-	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	const res = await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 	const body = await res.text();
 	// the same expression the client uses to pick the course: choixJoueurs[rCode[1]][2]
 	expect(body).toContain('tracks:[7]');
@@ -1564,7 +1566,7 @@ test('the played course is recorded server-side and handed back to the room', as
 	expect(state.tracks).toBe('7');
 
 	// polling it again must not record the same course twice
-	await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 	const [again]: any = await sql(`SELECT tracks FROM mkgamedata WHERE game = ?`, [key]);
 	expect(again.tracks).toBe('7');
 
@@ -1574,7 +1576,7 @@ test('the played course is recorded server-side and handed back to the room', as
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [room.insertId, mate]);
 	await sql(`UPDATE mariokart SET map = -1, time = ? WHERE link = ?`,
 		[Math.floor(Date.now() / 1000) + 500, key]);
-	const joining = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', {
+	const joining = await page.request.post(BASE_URL + '/api/getCourse.php', {
 		form: { key: String(key) },
 	});
 	expect(await joining.text()).toContain('"tracks":[7]');
@@ -1612,7 +1614,7 @@ test('a player rejoining a finished mogi is told how many races it ran', async (
 	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 0 WHERE id IN (?, ?)`,
 		[room.insertId, playerId, mate]);
 
-	const rejoining = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', {
+	const rejoining = await page.request.post(BASE_URL + '/api/getCourse.php', {
 		form: { key: String(key) },
 	});
 	const body = JSON.parse(await rejoining.text());
@@ -1663,7 +1665,7 @@ test('a player who still carries an old course joins the link\'s room, not their
 		`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (-1, ?, 0, 0, ?)`, [soon, key + 1]);
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [stale.insertId, playerId]);
 
-	await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+	await page.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(key) } });
 
 	const [me]: any = await sql(`SELECT course FROM mkjoueurs WHERE id = ?`, [playerId]);
 	expect(me.course).toBe(room.insertId);
@@ -1726,7 +1728,7 @@ test('an absent member keeps their kart, under a bot, until they come back', asy
 	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 7, choice_rand = 0 WHERE id = ?`,
 		[room.insertId, playerId]);
 
-	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	const res = await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 	const body = await res.text();
 	await sql(`DELETE FROM mklounge_matches WHERE id = ?`, [manualMatch.insertId]);
 	await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [manualQueue.insertId]);
@@ -1745,7 +1747,7 @@ test('an absent member keeps their kart, under a bot, until they come back', asy
 	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 7 WHERE id = ?`, [room.insertId, absent]);
 	await sql(`UPDATE mariokart SET map = -1, time = ? WHERE link = ?`,
 		[Math.floor(Date.now() / 1000) + 3600, key]);
-	await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 	const [back]: any = await sql(`SELECT controller FROM mkplayers WHERE id = ? AND course = ?`,
 		[absent, room.insertId]);
 	expect(back.controller).toBe(0);
@@ -1792,7 +1794,7 @@ test('a substitute starts from the place its member finished the last race in', 
 		           ON DUPLICATE KEY UPDATE course = VALUES(course), controller = VALUES(controller), place = VALUES(place)`,
 			[id, room.insertId, controller, place]);
 
-	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	const res = await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 	const body = await res.text();
 	const karts: any[] = JSON.parse(body.slice(1, body.indexOf(']]') + 2));
 	const gridPlace = (id: number) => karts.find(k => k[0] === id)[4];
@@ -1845,7 +1847,7 @@ test('a mogi that would need a third bot is voided at the next race', async ({ p
 	const startRace = async () => {
 		await sql(`UPDATE mariokart SET map = -1, time = ? WHERE id = ?`, [Math.floor(Date.now() / 1000) + 3600, room.insertId]);
 		await sql(`UPDATE mkjoueurs SET choice_map = 7, choice_rand = 0 WHERE course = ?`, [room.insertId]);
-		const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+		const res = await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 		return res.text();
 	};
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id IN (?, ?)`, [room.insertId, playerId, leavers[0]]);
@@ -1877,7 +1879,7 @@ test('a mogi that would need a third bot is voided at the next race', async ({ p
 	}
 
 	// and the results say why
-	await page.goto('http://127.0.0.1:8080/lounge.php?tab=leaderboard&match=' + match.id);
+	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard&match=' + match.id);
 	await expect(page.locator('.lounge-results-sub')).toContainText('too many players left');
 	await expect(page.locator('.lounge-ratings-row')).toHaveCount(3);
 
@@ -1933,7 +1935,7 @@ test('a member subbed out is only struck if still away when race 4 starts', asyn
 		await sql(`UPDATE mkgamedata SET aRaceCount = ?, raceCount = ? WHERE game = ?`, [racesDone, racesDone, key]);
 		await sql(`UPDATE mariokart SET map = -1, time = ? WHERE id = ?`, [Math.floor(Date.now() / 1000) + 3600, room.insertId]);
 		await sql(`UPDATE mkjoueurs SET choice_map = 7, choice_rand = 0 WHERE course = ?`, [room.insertId]);
-		const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+		const res = await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 		return res.text();
 	};
 	const leave = async (player: number) => {
@@ -2015,7 +2017,7 @@ test('a player outside the lineup can only watch a ranked room', async ({ page, 
 	const guest = await browser.newContext();
 	const guestPage = await guest.newPage();
 	await login(guestPage, loungeBotName('outsider', 1), LOUNGE_BOT_PASSWORD);
-	await guestPage.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+	await guestPage.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(key) } });
 	await guest.close();
 
 	const [seat]: any = await sql(`SELECT course FROM mkjoueurs WHERE id = ?`, [outsider]);
@@ -2060,7 +2062,7 @@ test('a lineup whose absent member has a substitute is at full strength', async 
 	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 7, choice_rand = 0 WHERE id = ?`,
 		[room.insertId, playerId]);
 
-	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	const res = await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 	const body = await res.text();
 	const karts: any[] = JSON.parse(body.slice(1, body.indexOf(']]') + 2));
 
@@ -2126,23 +2128,23 @@ test('a member whose mogi is running is sent back to it from any other room', as
 	try {
 		await login(page, memberName, LOUNGE_BOT_PASSWORD);
 
-		await page.goto('http://127.0.0.1:8080/online.php');
+		await page.goto(BASE_URL + '/online.php');
 		expect(page.url()).toMatch(new RegExp(`/online\\.php\\?mid=\\d+&ranked&key=${key}$`));
 
 		// a tab left open on a public room cannot seat them either
-		const res = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: {} });
+		const res = await page.request.post(BASE_URL + '/api/getCourse.php', { form: {} });
 		expect(await res.text()).toBe('{"found":false}');
 		const [kart]: any = await sql(`SELECT course, controller FROM mkplayers WHERE id = ?`, [member]);
 		expect(kart).toEqual({ course: room.insertId, controller: driver });
 
 		// the ranked lobby is still theirs to open
-		await page.goto('http://127.0.0.1:8080/online.php?mid=1&ranked');
+		await page.goto(BASE_URL + '/online.php?mid=1&ranked');
 		expect(page.url()).not.toContain('key=');
 
 		// and so is another mogi, which only ever lets them watch
-		await page.goto(`http://127.0.0.1:8080/online.php?mid=1&ranked&key=${otherKey}`);
+		await page.goto(`${BASE_URL}/online.php?mid=1&ranked&key=${otherKey}`);
 		expect(page.url()).toContain(`key=${otherKey}`);
-		await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(otherKey) } });
+		await page.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(otherKey) } });
 		const [stillRacing]: any = await sql(`SELECT course, controller FROM mkplayers WHERE id = ?`, [member]);
 		expect(stillRacing).toEqual({ course: room.insertId, controller: driver });
 	}
@@ -2201,7 +2203,7 @@ test('a member still parked in their previous mogi\'s room gets a substitute', a
 	await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 7, choice_rand = 0 WHERE id = ?`,
 		[room.insertId, playerId]);
 
-	const res = await page.request.post('http://127.0.0.1:8080/api/getMap.php', { form: { key: String(key) } });
+	const res = await page.request.post(BASE_URL + '/api/getMap.php', { form: { key: String(key) } });
 	const body = await res.text();
 	const karts: any[] = JSON.parse(body.slice(1, body.indexOf(']]') + 2));
 
@@ -2230,7 +2232,7 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 	await sql(`DELETE FROM mklogs WHERE ${mine}`, [bot]);
 
 	const post = (form: Record<string, string>) =>
-		page.request.post('http://127.0.0.1:8080/admin-lounge.php', { form });
+		page.request.post(BASE_URL + '/admin-lounge.php', { form });
 
 	const page1 = await (await post({ player: nom })).text();
 	expect(page1).toContain(nom);
@@ -2282,7 +2284,7 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 	const guest = await browser.newContext();
 	const guestPage = await guest.newPage();
 	await login(guestPage, nom, LOUNGE_BOT_PASSWORD);
-	const refused = await guestPage.request.get('http://127.0.0.1:8080/admin-lounge.php');
+	const refused = await guestPage.request.get(BASE_URL + '/admin-lounge.php');
 	expect(await refused.text()).toContain("aren't a lounge moderator");
 	await guest.close();
 
@@ -2294,7 +2296,7 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 test('a lounge link is edited by its owner or a lounge moderator', async ({ page, browser }) => {
 	await login(page);
 	const queueId = await joinAndStartVoting(page, 'all');
-	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: 'FFA' } });
+	await page.request.post(BASE_URL + '/api/lounge/vote.php', { form: { mode: 'FFA' } });
 	await passRecap(page, queueId);
 	const [queue]: any = await sql(`SELECT privgame_key FROM mklounge_queues WHERE id = ?`, [queueId]);
 	const key = queue.privgame_key;
@@ -2303,7 +2305,7 @@ test('a lounge link is edited by its owner or a lounge moderator', async ({ page
 		const [row]: any = await sql(`SELECT rules FROM mkgameoptions WHERE id = ?`, [key]);
 		return JSON.parse(row.rules).minPlayers;
 	};
-	const edit = (request: any, value: number) => request.post('http://127.0.0.1:8080/api/privateGameOptions.php', {
+	const edit = (request: any, value: number) => request.post(BASE_URL + '/api/privateGameOptions.php', {
 		form: { key: String(key), options: JSON.stringify({ minPlayers: value }) },
 	});
 
@@ -2353,13 +2355,13 @@ test('the settings page retunes the lounge and logs the change', async ({ page }
 	await login(page);
 	const [{ id: adminId }]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
 	const settings = async (form: Record<string, string>) =>
-		page.request.post('http://127.0.0.1:8080/admin-lounge.php', {
+		page.request.post(BASE_URL + '/admin-lounge.php', {
 			form: { settings: '1', ...form },
 		});
 
 	// the defaults come from the constants, so an untouched table reads as before
 	const seen = async () =>
-		(await (await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php')).json());
+		(await (await page.request.post(BASE_URL + '/api/lounge/tiers.php')).json());
 	await sql(`DELETE FROM mklounge_settings`);
 	await sql(`DELETE FROM mklogs WHERE auteur = ? AND log LIKE 'LoungeSetting %'`, [adminId]);
 	expect((await seen()).tiers[0].min_players).toBeGreaterThan(0);
@@ -2376,7 +2378,7 @@ test('the settings page retunes the lounge and logs the change', async ({ page }
 	// rather than the constant. A throwaway account keeps this off the shared seeded queue.
 	await createLoungeBots(1, 'settings');
 	await login(page, loungeBotName('settings', 1), LOUNGE_BOT_PASSWORD);
-	const joined = await (await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await (await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: '1' },
 	})).json();
 	expect(joined.queue.vote_wait_seconds).toBe(300);
@@ -2419,7 +2421,7 @@ test('team modes follow the lineup size, the way the ladder names them', async (
 		for (const bot of bots)
 			await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [q.insertId, bot]);
 		await login(page, loungeBotName(tag, 1), LOUNGE_BOT_PASSWORD);
-		const state = await (await page.request.post('http://127.0.0.1:8080/api/lounge/poll.php')).json();
+		const state = await (await page.request.post(BASE_URL + '/api/lounge/poll.php')).json();
 		await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [q.insertId]);
 		await sql(`UPDATE mklounge_queue_members SET dropped_at = NOW() WHERE queue = ?`, [q.insertId]);
 		return state.queue.allowed_modes;
@@ -2443,7 +2445,7 @@ test('a 2v2 lineup of six launches as three teams', async ({ page }) => {
 	for (const bot of bots)
 		await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [queueId, bot]);
 
-	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: '2v2' } });
+	await page.request.post(BASE_URL + '/api/lounge/vote.php', { form: { mode: '2v2' } });
 	await sql(`UPDATE mklounge_queues SET ready_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, [queueId]);
 	await tick(page);
 	// the drawn teams are held on screen first, so the room only opens on the tick after
@@ -2464,12 +2466,12 @@ test('a 2v2 lineup of six launches as three teams', async ({ page }) => {
 test('a player cannot drop out of a list they just joined', async ({ page }) => {
 	await login(page);
 	await dropOut(page.request);
-	const joined = await (await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await (await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: '1' },
 	})).json();
 	expect(joined.queue.drop_seconds_left).toBeGreaterThan(0);
 
-	const refused = await (await page.request.post('http://127.0.0.1:8080/api/lounge/leave.php')).json();
+	const refused = await (await page.request.post(BASE_URL + '/api/lounge/leave.php')).json();
 	expect(refused.error).toBe('drop_too_soon');
 	const [still]: any = await sql(
 		`SELECT dropped_at FROM mklounge_queue_members WHERE queue = ? AND dropped_at IS NULL`,
@@ -2482,7 +2484,7 @@ test('a player cannot drop out of a list they just joined', async ({ page }) => 
 		`UPDATE mklounge_queue_members SET joined_at = NOW() - INTERVAL 1 MINUTE WHERE queue = ?`,
 		[joined.queue.id]
 	);
-	const left = await (await page.request.post('http://127.0.0.1:8080/api/lounge/leave.php')).json();
+	const left = await (await page.request.post(BASE_URL + '/api/lounge/leave.php')).json();
 	expect(left.ok).toBe(true);
 });
 
@@ -2493,7 +2495,7 @@ test('a player cannot drop out of a list they just joined', async ({ page }) => 
 test('an error on the lounge page is reported with the game crashes', async ({ page }) => {
 	await login(page);
 	const [{ since }]: any = await sql(`SELECT IFNULL(MAX(id), 0) AS since FROM mkgamecrash`);
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await page.waitForFunction(() => typeof (window as any).xhr === 'function');
 	await page.evaluate(() => setTimeout(() => { throw new Error('lounge e2e probe'); }));
 	await expect.poll(async () => (await sql(
@@ -2511,15 +2513,15 @@ test('joining, a refused drop and leaving are all in the event log, in order', a
 	const [{ id: playerId }]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
 	const [{ since }]: any = await sql(`SELECT IFNULL(MAX(id), 0) AS since FROM mklounge_events`);
 
-	const joined = await (await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await (await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: '1' },
 	})).json();
-	await page.request.post('http://127.0.0.1:8080/api/lounge/leave.php');
+	await page.request.post(BASE_URL + '/api/lounge/leave.php');
 	await sql(
 		`UPDATE mklounge_queue_members SET joined_at = NOW() - INTERVAL 1 MINUTE WHERE queue = ?`,
 		[joined.queue.id]
 	);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/leave.php');
+	await page.request.post(BASE_URL + '/api/lounge/leave.php');
 
 	const events: any[] = await sql(
 		`SELECT event, player, actor, source, data FROM mklounge_events
@@ -2543,7 +2545,7 @@ test('the queue timers default to what the rules say', async ({ page }) => {
 	await login(page);
 	await sql(`DELETE FROM mklounge_settings`);
 	await dropOut(page.request);
-	const joined = await (await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const joined = await (await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: '1' },
 	})).json();
 
@@ -2566,12 +2568,12 @@ test('the rules have to be accepted once before a tier can be picked', async ({ 
 	await sql(`UPDATE mklounge_players SET rules_accepted_at = NULL WHERE player = ?`, [playerId]);
 
 	// joining is refused server-side, not just hidden in the UI
-	const refused = await (await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const refused = await (await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: '1' },
 	})).json();
 	expect(refused.error).toBe('rules_not_accepted');
 
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	const gate = page.locator('.lounge-rules-gate');
 	await expect(gate).toBeVisible();
 	await expect(page.locator('.lounge-tier')).toHaveCount(0);
@@ -2599,7 +2601,7 @@ test('a new player starts on the configured rating', async ({ page }) => {
 	           ON DUPLICATE KEY UPDATE value = VALUES(value)`);
 	try {
 		await login(page, loungeBotName('startmmr', 1), LOUNGE_BOT_PASSWORD);
-		await page.request.post('http://127.0.0.1:8080/api/lounge/accept-rules.php');
+		await page.request.post(BASE_URL + '/api/lounge/accept-rules.php');
 		const [row]: any = await sql(`SELECT mmr, peak_mmr FROM mklounge_players WHERE player = ?`, [newcomer]);
 		expect(Number(row.mmr)).toBe(850);
 		expect(Number(row.peak_mmr)).toBe(850);
@@ -2619,12 +2621,12 @@ test('a player short of the entry criteria is told which one they fail', async (
 		 ON DUPLICATE KEY UPDATE value = 1000000`
 	);
 
-	const refused = await (await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', {
+	const refused = await (await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: '1' },
 	})).json();
 	expect(refused.error).toBe('not_enough_points');
 
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await expect(page.locator('.lounge-access-block')).toBeVisible();
 	await expect(page.locator('.lounge-access-block li.is-unmet')).toContainText('1000000');
 	await expect(page.locator('.lounge-tier')).toHaveCount(0);
@@ -2641,15 +2643,15 @@ test('Random is on the ballot and never decides a mode on its own', async ({ pag
 	for (const bot of bots)
 		await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [queueId, bot]);
 
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	const buttons = page.locator('.lounge-vote-btn');
 	await expect(buttons).toHaveCount(3); // FFA, 2v2, Random
 	await expect(buttons.nth(2)).toContainText('Random');
 
 	// wargor picks Random, one bot picks 2v2: the single real vote decides
-	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: 'Random' } });
+	await page.request.post(BASE_URL + '/api/lounge/vote.php', { form: { mode: 'Random' } });
 	await login(page, loungeBotName('random', 1), LOUNGE_BOT_PASSWORD);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: '2v2' } });
+	await page.request.post(BASE_URL + '/api/lounge/vote.php', { form: { mode: '2v2' } });
 	await login(page);
 	await sql(`UPDATE mklounge_queues SET ready_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, [queueId]);
 	await tick(page);
@@ -2677,7 +2679,7 @@ test('a gathering lineup is narrated to the tier channel', async ({ page }) => {
 	const sent = async () =>
 		(await sql(`SELECT channel, content, action FROM mklounge_discord_log ORDER BY id`)) as any[];
 
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } });
+	await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: '1' } });
 	let log = await sent();
 	// the tier message, then the #mllu summary it triggers
 	expect(log[0].content).toContain('Wargor has joined the mogi -- 1 player');
@@ -2696,7 +2698,7 @@ test('a gathering lineup is narrated to the tier channel', async ({ page }) => {
 	await sql(`DELETE FROM mklounge_discord_log`);
 	const bots = await createLoungeBots(1, 'discord');
 	await login(page, loungeBotName('discord', 1), LOUNGE_BOT_PASSWORD);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } });
+	await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: '1' } });
 	log = await sent();
 	expect(log[0].content).toContain('has joined the mogi -- 2 players');
 	expect(log[0].content).not.toContain('@here');
@@ -2738,7 +2740,7 @@ test('the tier channel is pinged at the minimum and one short of full, once each
 	};
 	const join = (n: number) => announce(async () => {
 		await login(page, loungeBotName('pings', n), LOUNGE_BOT_PASSWORD);
-		await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } });
+		await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: '1' } });
 	});
 	// a locked lineup refuses /d, so the player leaves it the way the tick drops an AFK one
 	const drop = async (n: number) => {
@@ -2786,7 +2788,7 @@ test('the #mllu summary is edited rather than reposted', async ({ page }) => {
 	// pretend the summary was posted once already, so the next sync has something to edit
 	await sql(`INSERT INTO mklounge_state (name, value) VALUES ('mllu_message', '123')`);
 
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } });
+	await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: '1' } });
 	const mllu: any[] = await sql(
 		`SELECT action, message_id, content FROM mklounge_discord_log
 		 WHERE message_id = '123' ORDER BY id`
@@ -2812,7 +2814,7 @@ test('a lost #mllu message is replaced exactly once', async ({ page }) => {
 	await sql(`DELETE FROM mklounge_state`);
 	await enableDiscord();
 
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } });
+	await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: '1' } });
 	const mlluLog = async () =>
 		(await sql(
 			`SELECT l.action FROM mklounge_discord_log l ORDER BY l.id`
@@ -2943,7 +2945,7 @@ test('a room nobody fully joined is relaxed rather than left hanging', async ({ 
 	);
 	await login(page, loungeBotName('relax', 1), LOUNGE_BOT_PASSWORD);
 	const [{ since }]: any = await sql(`SELECT IFNULL(MAX(id), 0) AS since FROM mklounge_events`);
-	await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+	await page.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(key) } });
 
 	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [q.insertId]);
 	// the mogi survives: three is enough to race
@@ -3008,7 +3010,7 @@ test('a bot takes an empty seat long before the absentee is penalised', async ({
 	await sql(`UPDATE mklounge_queues SET launched_at = NOW() - INTERVAL 90 SECOND WHERE id = ?`,
 		[q.insertId]);
 	await login(page, loungeBotName('fill', 1), LOUNGE_BOT_PASSWORD);
-	await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+	await page.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(key) } });
 
 	const rules = async () =>
 		JSON.parse((await sql(`SELECT rules FROM mkgameoptions WHERE id = ?`, [key]))[0].rules);
@@ -3028,7 +3030,7 @@ test('a bot takes an empty seat long before the absentee is penalised', async ({
 		[JSON.stringify({ minPlayers: 5, maxPlayers: 5, friendly: 1, localScore: 1, lounge: 1 }), key]);
 	await sql(`UPDATE mklounge_queues SET launched_at = NOW() - INTERVAL 6 MINUTE WHERE id = ?`,
 		[q.insertId]);
-	await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+	await page.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(key) } });
 	expect(Number(await struck())).toBe(2);
 
 	await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
@@ -3087,7 +3089,7 @@ test('a link that ended up with two rooms seats its whole lineup in the older on
 	let found = false;
 	for (const i of [0, 1, 2]) {
 		await login(page, loungeBotName('tworooms', i + 1), LOUNGE_BOT_PASSWORD);
-		const res = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+		const res = await page.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(key) } });
 		found = JSON.parse(await res.text()).found;
 	}
 	// the last one in completes the lineup, so the race is on
@@ -3130,7 +3132,7 @@ for (const firstIn of ['the others open', 'they open'] as const) {
 
 		const open = async (player: number) => {
 			await login(page, loungeBotName(tag, bots.indexOf(player) + 1), LOUNGE_BOT_PASSWORD);
-			const res = await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+			const res = await page.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(key) } });
 			return JSON.parse(await res.text()).found;
 		};
 		try {
@@ -3163,7 +3165,7 @@ test('a lineup that turned up but was never seated is voided without penalty', a
 	// two of the three open the link and are seated...
 	for (const i of [0, 1]) {
 		await login(page, loungeBotName('unseated', i + 1), LOUNGE_BOT_PASSWORD);
-		await page.request.post('http://127.0.0.1:8080/api/getCourse.php', { form: { key: String(key) } });
+		await page.request.post(BASE_URL + '/api/getCourse.php', { form: { key: String(key) } });
 	}
 	// ...until the room loses them, the way the newer of two rooms lost its only player
 	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
@@ -3203,12 +3205,12 @@ test('a gathering lineup is advertised on the home page, to those who could join
 	const bots = await createLoungeBots(1, 'advert');
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
 	await login(page, loungeBotName('advert', 1), LOUNGE_BOT_PASSWORD);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: String(tier.id) } });
+	await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: String(tier.id) } });
 
 	// the seeded account is past the criteria, so it is invited - under the Ranked view, beside
 	// the ladder it belongs to rather than in with the public VS games
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/index.php');
+	await page.goto(BASE_URL + '/index.php');
 	await page.locator('.vs_sub_ranked').click();
 	const gathering = page.locator('#ranking_current_ranked li');
 	await expect(gathering).toHaveCount(1);
@@ -3251,7 +3253,7 @@ test('a gathering lineup is advertised on the home page, to those who could join
 	const shortName = 'e2e-lounge-advert-short';
 	await createEntryBot(shortName, 500);
 	await login(page, shortName, LOUNGE_BOT_PASSWORD);
-	await page.goto('http://127.0.0.1:8080/index.php');
+	await page.goto(BASE_URL + '/index.php');
 	await expect(page.locator('.vs_sub_ranked')).toHaveCount(0);
 	await expect(page.locator('#ranking_current_ranked')).toHaveCount(0);
 
@@ -3271,7 +3273,7 @@ test('players who have queued before are notified when a lineup gathers', async 
 	const bots = await createLoungeBots(1, 'notify');
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
 	await login(page, loungeBotName('notify', 1), LOUNGE_BOT_PASSWORD);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: String(tier.id) } });
+	await page.request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: String(tier.id) } });
 
 	const mine: any = await sql(
 		`SELECT link FROM mknotifs WHERE type = 'lounge_queue' AND user = ?`, [wargorId]
@@ -3284,14 +3286,14 @@ test('players who have queued before are notified when a lineup gathers', async 
 	expect(Number(joiners[0].n)).toBe(0);
 
 	await login(page);
-	await page.goto('http://127.0.0.1:8080/index.php');
+	await page.goto(BASE_URL + '/index.php');
 	const notif = page.locator('#notifs-list .notif-container').first();
 	await expect(notif).toContainText('queueing for a ranked game');
 	await expect(notif).toContainText('Tier All');
 
 	// and it is gone once the lineup is
 	await cleanupLoungeQueues(loungeBotPattern('notify'));
-	await page.goto('http://127.0.0.1:8080/index.php');
+	await page.goto(BASE_URL + '/index.php');
 	const left: any = await sql(
 		`SELECT COUNT(*) AS n FROM mknotifs WHERE type = 'lounge_queue' AND user = ?`, [wargorId]
 	);
@@ -3337,7 +3339,7 @@ async function stageDraftLineup(page, tag: string, lineup: number, mode: string,
 
 async function draftState(page, tag: string, captainIndex: number) {
 	await login(page, loungeBotName(tag, captainIndex), LOUNGE_BOT_PASSWORD);
-	const res = await page.request.post('http://127.0.0.1:8080/api/lounge/poll.php');
+	const res = await page.request.post(BASE_URL + '/api/lounge/poll.php');
 	return (await res.json()).queue;
 }
 
@@ -3355,13 +3357,13 @@ test('a mode half the lineup voted for is picked without waiting for the others'
 
 	// one vote of four is not half: the vote stays open
 	await login(page, loungeBotName('votehalf', 3), LOUNGE_BOT_PASSWORD);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: 'FFA' } });
+	await page.request.post(BASE_URL + '/api/lounge/vote.php', { form: { mode: 'FFA' } });
 	let [queue]: any = await sql(`SELECT status, mode FROM mklounge_queues WHERE id = ?`, [q.insertId]);
 	expect(queue.status).toBe('voting');
 
 	// a second vote for 2v2 is half the lineup, with two players still to vote
 	await login(page, loungeBotName('votehalf', 1), LOUNGE_BOT_PASSWORD);
-	await page.request.post('http://127.0.0.1:8080/api/lounge/vote.php', { form: { mode: '2v2' } });
+	await page.request.post(BASE_URL + '/api/lounge/vote.php', { form: { mode: '2v2' } });
 	[queue] = await sql(`SELECT status, mode FROM mklounge_queues WHERE id = ?`, [q.insertId]);
 	expect(queue.status).not.toBe('voting');
 	expect(queue.mode).toBe('2v2');
@@ -3406,7 +3408,7 @@ test('the draft snakes 1-2-1 and launches with the teams already set', async ({ 
 		const captain = captainIndexOf(state, side);
 		state = await draftState(page, 'draft3v3', captain);
 		const target = state.draft.available[0].id;
-		const res = await page.request.post('http://127.0.0.1:8080/api/lounge/draft.php', {
+		const res = await page.request.post(BASE_URL + '/api/lounge/draft.php', {
 			form: { player: String(target) },
 		});
 		expect((await res.json()).error).toBeUndefined();
@@ -3483,7 +3485,7 @@ test('the recap announces the mode in the shape it will be played', async ({ pag
 			await sql(`INSERT INTO mklounge_queue_members (queue, player, team) VALUES (?, ?, ?)`,
 				[q.insertId, members[i], teamCount ? i % teamCount : null]);
 
-		await page.goto('http://127.0.0.1:8080/lounge.php');
+		await page.goto(BASE_URL + '/lounge.php');
 		await expect(page.locator('.lounge-verdict-mode')).toHaveText(shape);
 
 		await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [q.insertId]);
@@ -3510,7 +3512,7 @@ test('a player who walks in on a running mogi is sent to it, not shown the recap
 		 VALUES (1, ?, 'launched', 'FFA', ?, NOW())`, [tier.id, key]);
 	await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [q.insertId, playerId]);
 
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await expect(page.locator('.lounge-launching h2')).toHaveText('Match found!', { timeout: 4000 });
 	// and it takes them there rather than leaving them on it
 	await page.waitForURL(/online\.php\?mid=\d+&ranked&key=/, { timeout: 8000 });
@@ -3625,7 +3627,7 @@ test('a pick racing the auto-pick takes the turn once', async ({ page, browser }
 	const release = await holdLock('mkpc-lounge-draft-' + queueId);
 	let pick, autopick;
 	try {
-		pick = captainPage.request.post('http://127.0.0.1:8080/api/lounge/draft.php', { form: { player: String(target) } });
+		pick = captainPage.request.post(BASE_URL + '/api/lounge/draft.php', { form: { player: String(target) } });
 		autopick = tick(tickPage);
 		await page.waitForTimeout(1500);
 		// only the two captains are placed while the turn is held
@@ -3642,8 +3644,9 @@ test('a pick racing the auto-pick takes the turn once', async ({ page, browser }
 	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [queueId]);
 });
 
-// Two sessions of one account, each joining a different tier at the same moment.
-test('one account joining two tiers at once ends up in one queue', async ({ browser }) => {
+// Two sessions of one account, each joining a different tier at the same moment: a player may
+// wait in several tiers, so both go through, and each tier holds them once.
+test('one account joining two tiers at once is queued in both', async ({ browser }) => {
 	await cleanupLoungeQueues();
 	const [player] = await createLoungeBots(1, 'heldjoin');
 	const [all]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
@@ -3660,8 +3663,8 @@ test('one account joining two tiers at once ends up in one queue', async ({ brow
 	const release = await holdLock('mkpc-lounge-join-' + player);
 	let joins;
 	try {
-		joins = Promise.all([all.id, tierB.id].map((tier, i) =>
-			sessions[i].request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: String(tier) } })));
+		joins = Promise.all([all.id, tierB.id, tierB.id].map((tier, i) =>
+			sessions[i % 2].request.post(BASE_URL + '/api/lounge/join.php', { form: { tier: String(tier) } })));
 		await sessions[0].waitForTimeout(1500);
 		expect(await queued()).toBe(0);
 	}
@@ -3669,9 +3672,9 @@ test('one account joining two tiers at once ends up in one queue', async ({ brow
 		await release();
 	}
 	const bodies = await Promise.all((await joins).map((res: any) => res.json()));
-	expect(bodies.filter((b: any) => b.queue)).toHaveLength(1);
+	expect(bodies.filter((b: any) => b.queue)).toHaveLength(2);
 	expect(bodies.filter((b: any) => b.error === 'already_queued')).toHaveLength(1);
-	expect(await queued()).toBe(1);
+	expect(await queued()).toBe(2);
 
 	for (const session of sessions)
 		await session.context().close();
@@ -3696,7 +3699,7 @@ test('the mode vote plays music until it is over, whatever the game\'s music set
 		.filter((m: any) => /selection-remix\.mp3$/.test(m.src))
 		.map((m: any) => m.type));
 
-	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await page.goto(BASE_URL + '/lounge.php');
 	await expect(page.locator('.lounge-vote')).toBeVisible();
 	await expect.poll(voteMusic).toEqual(['play']);
 

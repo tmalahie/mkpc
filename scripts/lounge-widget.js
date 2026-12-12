@@ -56,7 +56,7 @@
 		try { return JSON.parse(load(key)); } catch (e) { return null; }
 	}
 
-	function post(endpoint, cb) {
+	function post(endpoint, cb, params) {
 		var request = new XMLHttpRequest();
 		request.open('POST', 'api/lounge/' + endpoint, true);
 		request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
@@ -69,7 +69,7 @@
 			cb(data);
 		};
 		request.onerror = request.ontimeout = function() { cb(null); };
-		request.send('from=widget');
+		request.send('from=widget' + (params ? '&' + params : ''));
 	}
 
 	function isGamePage() {
@@ -381,9 +381,9 @@
 					showError(row, dropError(data));
 				else {
 					mkNotify.clear();
-					receive([]);
+					receive(data.queues || []);
 				}
-			});
+			}, 'queue=' + queueId);
 		});
 		return row;
 	}
@@ -408,7 +408,7 @@
 		}
 	}
 
-	function act(row, endpoint, cb) {
+	function act(row, endpoint, cb, params) {
 		if (acting) return;
 		acting = true;
 		epoch++;
@@ -424,7 +424,7 @@
 				save(POLLED_KEY, '0');
 			}
 			update();
-		});
+		}, params);
 	}
 
 	function renderRow(row, queue, info) {

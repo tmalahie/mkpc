@@ -1773,3 +1773,21 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	font-size: 11px;
 	color: var(--lounge-warn);
 }
+
+.lounge-other-tiers {
+	margin: 0 0 14px;
+}
+
+.lounge-other-tiers h3 {
+	margin: 0 0 4px;
+}
+
+.lounge-other-tiers-note {
+	margin: 0 0 8px;
+	color: var(--lounge-off);
+}
+
+.lounge-other-tier .lounge-member-mmr {
+	margin-left: auto;
+	margin-right: 10px;
+}

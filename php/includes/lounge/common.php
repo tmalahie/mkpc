@@ -729,6 +729,34 @@ function lounge_tier_eligible($tier, $mmr) {
 	return true;
 }
 
+function lounge_tiers_overview($mmr) {
+	$tiers = array();
+	$getTiers = mysql_query(
+		'SELECT id, code, label, min_mmr, max_mmr, min_players
+		FROM `mklounge_tiers` ORDER BY ordering'
+	);
+	while ($tier = mysql_fetch_array($getTiers)) {
+		$getCount = mysql_fetch_array(mysql_query(
+			'SELECT COUNT(*) AS n FROM `mklounge_queue_members` m
+			INNER JOIN `mklounge_queues` q ON m.queue=q.id
+			WHERE q.tier="'. intval($tier['id']) .'"
+			AND q.status IN ("open","locked","voting","drafting")
+			AND m.dropped_at IS NULL'
+		));
+		$tiers[] = array(
+			'id' => intval($tier['id']),
+			'code' => $tier['code'],
+			'label' => $tier['label'],
+			'min_mmr' => intval($tier['min_mmr']),
+			'max_mmr' => is_null($tier['max_mmr']) ? null : intval($tier['max_mmr']),
+			'min_players' => intval($tier['min_players']) ? intval($tier['min_players']) : lounge_setting('default_min_players'),
+			'eligible' => lounge_tier_eligible($tier, $mmr),
+			'queue_count' => $getCount ? intval($getCount['n']) : 0
+		);
+	}
+	return $tiers;
+}
+
 function lounge_get_tier($tierId) {
 	return mysql_fetch_array(mysql_query(
 		'SELECT id, code, label, min_mmr, max_mmr
@@ -736,6 +764,24 @@ function lounge_get_tier($tierId) {
 	));
 }
 
+// Several tiers at once, but one lineup per tier, and none at all beside a lineup that has locked:
+// that one is the mogi the player is committed to. Call under LOUNGE_QUEUES_LOCK.
+function lounge_join_error($playerId, $tierId) {
+	$row = mysql_fetch_array(mysql_query(
+		'SELECT 1 FROM `mklounge_queue_members` m
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue
+		WHERE m.player="'. intval($playerId) .'" AND m.dropped_at IS NULL
+		AND (
+			q.status IN ("locked","voting","drafting","launching","launched")
+			OR (q.status="open" AND q.tier="'. intval($tierId) .'")
+		)
+		LIMIT 1'
+	));
+	return $row ? 'already_queued' : null;
+}
+
+// A player can wait in several gathering lineups at once, but in only one past that point: the
+// furthest along is the one they are playing, and otherwise the first they joined.
 function lounge_get_active_queue_for_player($playerId) {
 	return mysql_fetch_array(mysql_query(
 		'SELECT q.* FROM `mklounge_queues` q
@@ -743,8 +789,19 @@ function lounge_get_active_queue_for_player($playerId) {
 		WHERE m.player="'. intval($playerId) .'"
 		AND m.dropped_at IS NULL
 		AND q.status IN ("open","locked","voting","drafting","launching","launched")
+		ORDER BY FIELD(q.status, "launched","launching","drafting","voting","locked","open"), m.joined_at, q.id
 		LIMIT 1'
 	));
+}
+
+// What the lounge page shows of a player's lineups: the one in focus in full, and a line for
+// each of them.
+function lounge_player_queues_state($playerId) {
+	$queue = lounge_get_active_queue_for_player($playerId);
+	return array(
+		'queue' => $queue ? lounge_queue_state($queue['id'], $playerId) : null,
+		'queues' => $queue ? lounge_player_queues_summary($playerId) : array()
+	);
 }
 
 // What a member still has to wait before dropping out, or before being dropped for not
@@ -768,7 +825,7 @@ function lounge_queue_timers_sql($alias) {
 // failed: no answer is not the same as not being queued, which would stop the widget's heartbeat.
 function lounge_player_queues_summary($playerId) {
 	$res = mysql_query(
-		'SELECT q.id, q.status, q.locked_at, q.ready_at, q.privgame_key, t.label AS tier_label,
+		'SELECT q.id, q.tier, q.status, q.locked_at, q.ready_at, q.privgame_key, t.label AS tier_label,
 			'. lounge_queue_timers_sql('q') .',
 			'. lounge_member_timers_sql('m') .',
 			(SELECT COUNT(*) FROM `mklounge_queue_members` c
@@ -792,6 +849,7 @@ function lounge_player_queues_summary($playerId) {
 		}
 		$queues[] = array(
 			'id' => intval($row['id']),
+			'tier' => intval($row['tier']),
 			'tier_label' => $row['tier_label'],
 			'status' => $row['status'],
 			'players' => intval($row['players']),
@@ -3272,11 +3330,24 @@ function lounge_queue_min_players($queueId) {
 	return intval($row['min_players']);
 }
 
+// Lineups gain members and lock only under this lock, so the moment a lineup locks and takes
+// its members out of their other lineups can never interleave with a join elsewhere, or with
+// another lineup locking around one of the same players: each player ends up in one of them.
+define('LOUNGE_QUEUES_LOCK', 'mkpc-lounge-queues');
+
 function lounge_update_queue_status($queueId) {
+	lounge_get_lock(LOUNGE_QUEUES_LOCK);
+	$dropped = lounge_update_queue_status_locked($queueId);
+	mysql_query('SELECT RELEASE_LOCK("'. LOUNGE_QUEUES_LOCK .'")');
+	lounge_announce_matched_elsewhere($dropped);
+}
+
+// Returns the memberships it dropped from other lineups, to be announced once the lock is free.
+function lounge_update_queue_status_locked($queueId) {
 	$queue = mysql_fetch_array(mysql_query(
 		'SELECT status FROM `mklounge_queues` WHERE id="'. intval($queueId) .'"'
 	));
-	if (!$queue) return;
+	if (!$queue) return array();
 	$count = lounge_active_member_count($queueId);
 	$status = $queue['status'];
 	$minPlayers = lounge_queue_min_players($queueId);
@@ -3287,16 +3358,20 @@ function lounge_update_queue_status($queueId) {
 			'UPDATE `mklounge_queues` SET status="locked", locked_at=NOW()
 			WHERE id="'. intval($queueId) .'" AND status="open"'
 		);
-		if (mysql_affected_rows())
+		if (mysql_affected_rows()) {
 			lounge_log('queue_locked', array('queue' => $queueId), array('players' => $count));
+			$status = 'locked';
+		}
 	}
 	elseif ($status === 'locked' && $count < $minPlayers) {
 		$q = mysql_query(
 			'UPDATE `mklounge_queues` SET status="open", locked_at=NULL
 			WHERE id="'. intval($queueId) .'" AND status="locked"'
 		);
-		if (mysql_affected_rows())
+		if (mysql_affected_rows()) {
 			lounge_log('queue_reopened', array('queue' => $queueId), array('players' => $count));
+			$status = 'open';
+		}
 	}
 	if ($count === 0 && ($status === 'open' || $status === 'locked')) {
 		$q = mysql_query(
@@ -3305,6 +3380,55 @@ function lounge_update_queue_status($queueId) {
 		);
 		if (mysql_affected_rows())
 			lounge_log('queue_cancelled', array('queue' => $queueId));
+		return array();
+	}
+	if ($status === 'locked')
+		return lounge_drop_other_memberships_locked($queueId);
+	return array();
+}
+
+// A locked lineup is the one its members will play, so they stop waiting anywhere else. Covers
+// both a lineup that just locked and a player who just joined one that already had. They left
+// rather than misbehaved, so no strike.
+function lounge_drop_other_memberships_locked($queueId) {
+	global $q;
+	$res = mysql_query(
+		'SELECT o.queue, o.player FROM `mklounge_queue_members` mine
+		INNER JOIN `mklounge_queue_members` o ON o.player=mine.player AND o.queue!=mine.queue
+			AND o.dropped_at IS NULL
+		INNER JOIN `mklounge_queues` oq ON oq.id=o.queue AND oq.status IN ("open","locked")
+		WHERE mine.queue="'. intval($queueId) .'" AND mine.dropped_at IS NULL'
+	);
+	$dropped = array();
+	$affected = array();
+	while ($row = mysql_fetch_array($res)) {
+		$q = mysql_query(
+			'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
+			WHERE queue="'. intval($row['queue']) .'" AND player="'. intval($row['player']) .'"
+			AND dropped_at IS NULL'
+		);
+		if (!mysql_affected_rows())
+			continue;
+		lounge_log('queue_dropped', array('queue' => $row['queue'], 'player' => $row['player']), array('reason' => 'matched_elsewhere', 'matched_queue' => intval($queueId)));
+		$dropped[] = array('queue' => intval($row['queue']), 'player' => intval($row['player']));
+		$affected[intval($row['queue'])] = true;
+	}
+	foreach ($affected as $otherId => $_)
+		$dropped = array_merge($dropped, lounge_update_queue_status_locked($otherId));
+	return $dropped;
+}
+
+function lounge_announce_matched_elsewhere($dropped) {
+	if (!$dropped || !lounge_setting('discord_enabled'))
+		return;
+	require_once(__DIR__ .'/discord.php');
+	foreach ($dropped as $drop) {
+		$name = mysql_fetch_array(mysql_query('SELECT nom FROM `mkjoueurs` WHERE id="'. intval($drop['player']) .'"'));
+		$count = lounge_active_member_count($drop['queue']);
+		lounge_discord_announce(
+			$drop['queue'],
+			$name['nom'] .' has dropped from the mogi (matched in another tier) -- '. $count .' player'. (($count === 1) ? '' : 's')
+		);
 	}
 }
 
@@ -3347,6 +3471,7 @@ function lounge_tick() {
 		lounge_update_queue_status($queueId);
 
 	$affected = array();
+	$struck = array();
 	while ($row = mysql_fetch_array($afkRes)) {
 		$affected[intval($row['queue'])] = true;
 		// Dropping the member is the claim, as for no-shows: an overlapping tick, or the
@@ -3362,6 +3487,10 @@ function lounge_tick() {
 		if (!mysql_affected_rows())
 			continue;
 		lounge_log('queue_dropped', array('queue' => $row['queue'], 'player' => $row['player']), array('reason' => 'afk', 'last_heartbeat' => $row['last_heartbeat']));
+		// one heartbeat keeps all of a player's lineups, so they all lapse together: one strike
+		if (isset($struck[intval($row['player'])]))
+			continue;
+		$struck[intval($row['player'])] = true;
 		lounge_add_strike($row['player'], 'afk', array('queue' => $row['queue']));
 	}
 	foreach ($affected as $queueId => $_) {
