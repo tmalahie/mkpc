@@ -361,7 +361,7 @@ a {
 
 .lounge-tier-advice {
 	align-self: stretch;
-	margin: 0 0 2px;
+	margin: 2px 0 0;
 	padding: 4px 6px;
 	border: solid 1px var(--lounge-good);
 	border-radius: 3px;
