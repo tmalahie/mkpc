@@ -29,8 +29,8 @@ test.afterEach(async () => {
 
 // A queue of the player's own: staged rather than joined, so a case sharing the database with
 // another spec never lands in its lineup.
-async function stageQueue(status = 'open', joinedAgo = 60): Promise<number> {
-	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+async function stageQueue(status = 'open', joinedAgo = 60, code = 'all'): Promise<number> {
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = ?`, [code]);
 	const q: any = await sql(`INSERT INTO mklounge_queues (season, tier, status) VALUES (1, ?, ?)`, [tier.id, status]);
 	await sql(
 		`INSERT INTO mklounge_queue_members (queue, player, joined_at) VALUES (?, ?, NOW() - INTERVAL ? SECOND)`,
@@ -161,6 +161,40 @@ test('the widget asks whether the player is still there instead of answering for
 	const [confirmed]: any = await sql(
 		`SELECT data FROM mklounge_events WHERE event = 'queue_confirmed' AND queue = ? AND player = ?`, [queueId, player]);
 	expect(JSON.parse(confirmed.data).from).toBe('widget');
+});
+
+test('with several queues the widget drops one at a time, and asks "still there?" once', async ({ page }) => {
+	await recordAlerts(page.context(), { away: true });
+	const all = await stageQueue('open', 90);
+	const tierB = await stageQueue('open', 60, 'B');
+	await page.goto(BASE_URL + '/index.php');
+	const widget = widgetOf(page);
+	const rows = widget.locator('.lounge-widget-queue');
+	await expect(rows).toHaveCount(2);
+
+	await sql(`UPDATE mklounge_queue_members SET confirmed_at = NOW() - INTERVAL 620 SECOND WHERE player = ?`, [player]);
+	const confirm = widget.locator('.lounge-widget-confirm:visible');
+	await expect(confirm).toHaveCount(1, { timeout: 10000 });
+	await expect(widget.locator('.lounge-widget-status').first()).toContainText('dropped from all your queues');
+	await expect.poll(async () => (await notificationsOf(page)).length).toBe(1);
+	await confirm.click();
+	await expect(confirm).toHaveCount(0);
+	const [due]: any = await sql(`SELECT COUNT(*) AS n FROM mklounge_queue_members WHERE player = ? AND dropped_at IS NULL
+		AND confirmed_at < NOW() - INTERVAL 60 SECOND`, [player]);
+	expect(Number(due.n)).toBe(0);
+	expect(await notificationsOf(page)).toHaveLength(1);
+
+	await rows.nth(0).locator('.lounge-widget-drop').click();
+	await expect(rows).toHaveCount(1);
+	await expect(rows.locator('.lounge-widget-tier')).toHaveText('Tier B');
+	const left: any = await sql(`SELECT queue FROM mklounge_queue_members WHERE player = ? AND dropped_at IS NULL`, [player]);
+	expect(left.map((m: any) => m.queue)).toEqual([tierB]);
+	expect(all).not.toBe(tierB);
+	// still followed, so the place it kept is not lost to silence
+	await sql(`UPDATE mklounge_queue_members SET last_heartbeat = NOW() - INTERVAL 2 MINUTE WHERE queue = ?`, [tierB]);
+	await expect.poll(async () => Number((await sql(
+		`SELECT last_heartbeat > NOW() - INTERVAL 30 SECOND AS fresh FROM mklounge_queue_members WHERE queue = ?`, [tierB]))[0].fresh),
+		{ timeout: 15000 }).toBe(1);
 });
 
 test('a player who never answers is dropped, and the widget goes away', async ({ page }) => {
