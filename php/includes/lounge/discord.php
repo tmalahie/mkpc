@@ -51,9 +51,39 @@ function lounge_discord_record($channel, $content, $messageId, $action) {
 	);
 }
 
-// Discord is on the far side of the internet and this runs inside a player's request, so it
-// gets a short leash and every failure is swallowed: a lounge that stops working because
-// Discord is down would be a worse outcome than a missing notification.
+// Discord can take seconds to answer, and nearly every caller is a player's request - a join, a
+// vote, a draft pick, a lounge poll - holding a php-fpm worker and the player's session while it
+// waits. So the entry points below queue themselves and run once the response has gone out,
+// with the session released. The cron has nobody waiting on it and runs them where they stand:
+// work left for its shutdown would escape the lock that keeps two runs from overlapping.
+function lounge_discord_defer($function, $args) {
+	global $loungeDiscordPending, $loungeDiscordFlushing;
+	if ((PHP_SAPI === 'cli') || !empty($loungeDiscordFlushing))
+		return false;
+	if (!isset($loungeDiscordPending)) {
+		$loungeDiscordPending = array();
+		register_shutdown_function('lounge_discord_flush');
+	}
+	$loungeDiscordPending[] = array($function, $args);
+	return true;
+}
+
+function lounge_discord_flush() {
+	global $loungeDiscordPending, $loungeDiscordFlushing;
+	if (session_status() === PHP_SESSION_ACTIVE)
+		session_write_close();
+	ignore_user_abort(true);
+	if (function_exists('fastcgi_finish_request'))
+		fastcgi_finish_request();
+	$loungeDiscordFlushing = true;
+	while ($call = array_shift($loungeDiscordPending))
+		call_user_func_array($call[0], $call[1]);
+	$loungeDiscordFlushing = false;
+}
+
+// Discord is on the far side of the internet, so it gets a short leash and every failure is
+// swallowed: a lounge that stops working because Discord is down would be a worse outcome than
+// a missing notification.
 function lounge_discord_call($method, $path, $payload = null) {
 	if (!lounge_setting('discord_enabled'))
 		return null;
@@ -227,6 +257,8 @@ function lounge_discord_mark_ping($queueId) {
 function lounge_discord_announce($queueId, $event, $forcePing = false) {
 	if (!lounge_setting('discord_enabled'))
 		return;
+	if (lounge_discord_defer(__FUNCTION__, func_get_args()))
+		return;
 	$queue = lounge_queue_state($queueId);
 	if (!$queue)
 		return;
@@ -249,6 +281,8 @@ function lounge_discord_announce($queueId, $event, $forcePing = false) {
 // down to the team average, because that is the one the players already read.
 function lounge_discord_announce_teams($queueId) {
 	if (!lounge_setting('discord_enabled'))
+		return;
+	if (lounge_discord_defer(__FUNCTION__, func_get_args()))
 		return;
 	$queue = lounge_queue_state($queueId);
 	if (!$queue || !$queue['mode'])
@@ -402,11 +436,12 @@ function lounge_discord_sync_mllu($force = true) {
 		lounge_state_set('mllu_message', $messageId);
 }
 
-// Called from the tick, which is the only clock this system has: there is no cron, so the
-// 30-minute reminder rides on whatever polling is happening. That is sound as long as somebody
-// is queued, which is exactly when the reminder is wanted.
+// Called from the tick, so the 30-minute reminder and the #mllu countdown ride on the lounge
+// polls and, between them, on the per-minute cron.
 function lounge_discord_tick() {
 	if (!lounge_setting('discord_enabled'))
+		return;
+	if (lounge_discord_defer(__FUNCTION__, func_get_args()))
 		return;
 	$stale = mysql_query(
 		'SELECT q.id FROM `mklounge_queues` q

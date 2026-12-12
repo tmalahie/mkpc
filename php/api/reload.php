@@ -1,5 +1,8 @@
 <?php
 include('../includes/session.php');
+// Nothing below writes the session, and this is polled throughout a race: holding its lock would
+// make every update wait on whatever else the same browser is requesting.
+session_write_close();
 if ($id) {
 	$payload = json_decode(file_get_contents('php://input'),true);
 	if ($payload) {
