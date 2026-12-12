@@ -317,22 +317,6 @@ $clRulesByType = array(
 				return ($scope->value == 8);
 			}
 		),
-		'cc' => array(
-			'description' => $language ? 'in ${value}cc':'en ${value}cc',
-			'description_mockup' => $language ? 'Class (cc)':'Cylindrée (cc)',
-			'course' => array('vs', 'battle', 'cup', 'mcup', 'bcup', 'mbcup'),
-			'description_lambda' => function($language,&$scope) {
-				if ($language)
-					return 'in '.htmlspecialchars($scope->value).'cc'.(isset($scope->mirror) ? ' mirror':'');
-				else
-					return 'en '.htmlspecialchars($scope->value).'cc'.(isset($scope->mirror) ? ' miroir':'');
-				exit;
-			},
-			'parser' => function(&$scope) {
-				if (isset($scope['mirror']))
-					$scope['mirror'] = 1;
-			}
-		),
 		'knockout' => array(
 			'description' => $language ? 'in Knockout Tour mode':'en mode Survie',
 			'description_lambda' => function($language,&$scope) {
@@ -374,6 +358,22 @@ $clRulesByType = array(
 			},
 			'available' => 'isKnockoutAvailable',
 			'course' => array('vs', 'cup', 'mcup')
+		),
+		'cc' => array(
+			'description' => $language ? 'in ${value}cc':'en ${value}cc',
+			'description_mockup' => $language ? 'Class (cc)':'Cylindrée (cc)',
+			'course' => array('vs', 'battle', 'cup', 'mcup', 'bcup', 'mbcup'),
+			'description_lambda' => function($language,&$scope) {
+				if ($language)
+					return 'in '.htmlspecialchars($scope->value).'cc'.(isset($scope->mirror) ? ' mirror':'');
+				else
+					return 'en '.htmlspecialchars($scope->value).'cc'.(isset($scope->mirror) ? ' miroir':'');
+				exit;
+			},
+			'parser' => function(&$scope) {
+				if (isset($scope['mirror']))
+					$scope['mirror'] = 1;
+			}
 		),
 		'no_teams' => array(
 			'description' => $language ? 'no teams':'sans équipes',

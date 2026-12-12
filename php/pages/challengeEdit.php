@@ -463,7 +463,7 @@ function addConstraintRule(clClass, autoOpen) {
 		var ruleId = $rulesSelector.val();
 		$rulesSelector.prop("selectedIndex", 0);
 		$rule.addClass("challenge-constraint-selecting");
-		delete selectedConstraints[ruleId];
+		unselectConstraint(ruleId);
 		updateConstraintSelectors();
 		$rulesSelector[0].searchableSelect.open();
 		return false;
@@ -471,7 +471,7 @@ function addConstraintRule(clClass, autoOpen) {
 	$rule.find(".challenge-action-undo, .challenge-action-del").click(function() {
 		var ruleId = $rulesSelector.val();
 		if (ruleId) {
-			delete selectedConstraints[ruleId];
+			unselectConstraint(ruleId);
 			updateConstraintSelectors();
 		}
 		$rule.remove();
@@ -508,6 +508,7 @@ function addConstraintRule(clClass, autoOpen) {
 				addCustomSelector($selectorDiv, "scope[knockout]["+ knockoutSelectors[i][0] +"]", knockoutSelectors[i][1], knockoutSelectors[i][2]);
 				$form.append($selectorDiv);
 			}
+			addKnockoutParticipants($form);
 			break;
 		case 'without_turning':
 			addConstraintSelector($form,ruleId, language ? 'Select:' : 'Option :', [{
@@ -843,6 +844,52 @@ function addConstraintRule(clClass, autoOpen) {
 	if (autoOpen)
 		searchableRulesSelector.open();
 	return $rule;
+}
+function unselectConstraint(ruleId) {
+	delete selectedConstraints[ruleId];
+	if (ruleId === "knockout")
+		delete selectedConstraints["participants"];
+}
+function extractKnockoutParticipants(constraintClasses) {
+	var hasKnockout = constraintClasses.some(function(constraintClass) {
+		return chRules[constraintClass].some(function(constraint) {
+			return constraint.type === "knockout";
+		});
+	});
+	if (!hasKnockout) return "";
+	var res = "";
+	constraintClasses.forEach(function(constraintClass) {
+		chRules[constraintClass] = chRules[constraintClass].filter(function(constraint) {
+			if (constraint.type !== "participants") return true;
+			res = constraint.value;
+			return false;
+		});
+	});
+	return res;
+}
+function addKnockoutParticipants($form) {
+	var $participantsRule = $(".challenge-constraint-select").filter(function() {
+		return this.value === "participants";
+	}).closest(".challenge-contraint");
+	var nbParticipants = $participantsRule.find('[name="scope[participants][value]"]').val();
+	$participantsRule.remove();
+	selectedConstraints["participants"] = true;
+
+	var $participantsDiv = $(
+		'<div>'+
+			'<label>'+ (language ? 'Number of participants:':'Nombre de participants :') +' '+
+			'<input type="number" class="challenge-knockout-participants" min="3" max="999" placeholder="'+ (language ? 'Any':'Libre') +'" autocomplete="off" />'+
+			'</label>'+
+			'<input type="hidden" name="constraint[]" value="participants" />'+
+		'</div>'
+	);
+	var $input = $participantsDiv.find(".challenge-knockout-participants");
+	$input.on("input", function() {
+		$input.attr("name", this.value ? "scope[participants][value]" : null);
+		$participantsDiv.find('[name="constraint[]"]').prop("disabled", !this.value);
+	});
+	$input.val(nbParticipants).trigger("input");
+	$form.append($participantsDiv);
 }
 function updateConstraintSelectors() {
 	for (var clClass in clRules) {
@@ -1508,6 +1555,7 @@ $(function() {
 			break;
 		}
 		var constraintClasses = ["basic", "extra", "setup"];
+		var knockoutParticipants = extractKnockoutParticipants(constraintClasses);
 		for (var i=0;i<constraintClasses.length;i++) {
 			var constraintClass = constraintClasses[i];
 			var constraintRules = chRules[constraintClass];
@@ -1556,6 +1604,7 @@ $(function() {
 							mainForm.elements["scope[knockout][laps]"].value = constraint.laps;
 						if (constraint.interval)
 							mainForm.elements["scope[knockout][interval]"].value = constraint.interval;
+						$rule.find(".challenge-knockout-participants").val(knockoutParticipants).trigger("input");
 						break;
 					case "extra_walls":
 						if (constraint.height)

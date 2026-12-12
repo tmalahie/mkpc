@@ -27392,18 +27392,21 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 		oOption.innerHTML = toLanguage("More...","Plus...");
 		oSelect.appendChild(oOption);
 		setCustomValue(oSelect,fInfos.nbPlayers);
-		oSelect.onchange = function() {
-			if (this.value == -1) {
+		function handleNbPlayersChange(oSelect, minPlayers) {
+			if (oSelect.value == -1) {
 				var customNb = parseInt(prompt(toLanguage("Number of players:", "Nombre de joueurs :")));
-				if (!isNaN(customNb) && (customNb > 1))
-					setCustomValue(this,Math.min(customNb,999));
+				if (!isNaN(customNb) && (customNb >= minPlayers))
+					setCustomValue(oSelect,Math.min(customNb,999));
 				else {
 					if (!isNaN(customNb))
 						alert(toLanguage("Invalid value", "Valeur invalide"));
-					setCustomValue(this,fInfos.nbPlayers);
+					setCustomValue(oSelect,fInfos.nbPlayers);
 				}
 			}
-			fInfos.nbPlayers = parseInt(this.value);
+			fInfos.nbPlayers = parseInt(oSelect.value);
+		}
+		oSelect.onchange = function() {
+			handleNbPlayersChange(this, 2);
 		};
 		oParticipantsDiv.appendChild(oSelect);
 		oNbPlayersSelect = oSelect;
@@ -27861,7 +27864,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oKnockoutOptionsLink.innerHTML = toLanguage("Options...", "Options...");
 				oKnockoutOptionsLink.onclick = function() {
 					if (oKnockoutPlayersSelect)
-						setKnockoutPlayersValue(fInfos.nbPlayers);
+						setCustomValue(oKnockoutPlayersSelect, fInfos.nbPlayers);
 					oKnockoutOptionsScreen.style.display = "block";
 					return false;
 				};
@@ -27937,38 +27940,17 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 					});
 				}
 				var oKnockoutPlayersSelect;
-				function setKnockoutPlayersValue(nbPlayers) {
-					var oOptions = oKnockoutPlayersSelect.getElementsByTagName("option");
-					for (var i=0;i<oOptions.length;i++) {
-						if (+oOptions[i].value == nbPlayers)
-							break;
-						if (+oOptions[i].value > nbPlayers) {
-							var oOption = document.createElement("option");
-							oOption.value = nbPlayers;
-							oOption.innerHTML = nbPlayers;
-							oKnockoutPlayersSelect.insertBefore(oOption, oOptions[i]);
-							break;
-						}
-					}
-					if (i == oOptions.length) {
-						var oOption = document.createElement("option");
-						oOption.value = nbPlayers;
-						oOption.innerHTML = nbPlayers;
-						oKnockoutPlayersSelect.appendChild(oOption);
-					}
-					oKnockoutPlayersSelect.value = nbPlayers;
-				}
 				if (oNbPlayersSelect && (oParticipantsDiv.style.display != "none")) {
 					var playerOptions = [];
 					var playerCounts = [4,6,8,12,16,20,24];
 					for (var i=0;i<playerCounts.length;i++)
 						playerOptions.push([playerCounts[i], playerCounts[i]]);
+					playerOptions.push([-1, toLanguage("More...", "Plus...")]);
 					oKnockoutPlayersSelect = addKnockoutOptionRow("option-knockoutPlayers", toLanguage("Number of participants:", "Nombre de participants :"), playerOptions, null, function() {
-						var nbPlayers = +this.value;
-						setCustomValue(oNbPlayersSelect, nbPlayers);
-						fInfos.nbPlayers = nbPlayers;
+						handleNbPlayersChange(this, 3);
+						setCustomValue(oNbPlayersSelect, fInfos.nbPlayers);
 					});
-					setKnockoutPlayersValue(fInfos.nbPlayers);
+					setCustomValue(oKnockoutPlayersSelect, fInfos.nbPlayers);
 				}
 				var lapOptions = [[0, toLanguage("Auto (track default)", "Auto (selon le circuit)")]];
 				for (var i=2;i<=9;i++)
@@ -27981,7 +27963,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				var elimOptions = [[0, toLanguage("Auto", "Auto")]];
 				for (var i=1;i<=6;i++)
 					elimOptions.push([i, i]);
-				addKnockoutSettingRow("option-knockoutElims", toLanguage("N° eliminated players:", "Nb joueurs éliminés :"), elimOptions, "elims");
+				addKnockoutSettingRow("option-knockoutElims", toLanguage("Players eliminated:", "Nb joueurs éliminés :"), elimOptions, "elims");
 				oKnockoutOptionsScreen.appendChild(oKnockoutTable);
 
 				var oKnockoutBack = document.createElement("input");
