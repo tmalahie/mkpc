@@ -18,12 +18,19 @@ if (apcu_add('lounge_widget_tick', 1, LOUNGE_WIDGET_TICK_SECONDS))
 
 $queues = lounge_player_queues_summary($id);
 if (is_null($queues)) {
+	error_log('lounge status.php: queue summary failed for player '. $id .': '. mysql_error());
 	echo json_encode(array('error' => 'unavailable'));
 	mysql_close();
 	exit;
 }
-if ($queues)
+if ($queues) {
 	lounge_player_heartbeat($id, LOUNGE_WIDGET_HEARTBEAT_SECONDS);
+	// Once per lineup, so an AFK drop can be told apart from a widget that never ran.
+	foreach ($queues as $queue) {
+		if (apcu_add('lounge_widget_seen_'. $id .'_'. $queue['id'], 1, 3600))
+			lounge_log('widget_polled', array('player' => $id, 'queue' => $queue['id']), array('status' => $queue['status']));
+	}
+}
 
 echo json_encode(array('queues' => $queues));
 mysql_close();

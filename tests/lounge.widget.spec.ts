@@ -127,6 +127,14 @@ test('dropping from the widget follows the lounge rules', async ({ page }) => {
 	await expect(widget).toHaveCount(0);
 	const [member]: any = await sql(`SELECT dropped_at FROM mklounge_queue_members WHERE queue = ?`, [queueId]);
 	expect(member.dropped_at).not.toBeNull();
+
+	// what a sanity check reads in prod: one sign of life per lineup, and the widget's own calls
+	const events: any = await sql(
+		`SELECT event, data FROM mklounge_events WHERE queue = ? AND player = ? ORDER BY id`, [queueId, player]);
+	expect(events.filter(e => e.event === 'widget_polled')).toHaveLength(1);
+	const left = events.find(e => e.event === 'queue_left');
+	expect(JSON.parse(left.data).from).toBe('widget');
+	expect(events.filter(e => e.event === 'leave_refused').every(e => JSON.parse(e.data).from === 'widget')).toBe(true);
 });
 
 test('the widget asks whether the player is still there instead of answering for them', async ({ page }) => {
@@ -150,6 +158,9 @@ test('the widget asks whether the player is still there instead of answering for
 	await widget.locator('.lounge-widget-confirm').click();
 	await expect(widget.locator('.lounge-widget-confirm')).toBeHidden();
 	expect(await due()).toBe(0);
+	const [confirmed]: any = await sql(
+		`SELECT data FROM mklounge_events WHERE event = 'queue_confirmed' AND queue = ? AND player = ?`, [queueId, player]);
+	expect(JSON.parse(confirmed.data).from).toBe('widget');
 });
 
 test('a player who never answers is dropped, and the widget goes away', async ({ page }) => {

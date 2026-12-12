@@ -89,6 +89,8 @@ function lounge_log($event, $refs = array(), $data = null) {
 		return;
 	if (is_null($request))
 		$request = bin2hex(random_bytes(4));
+	if (isset($_POST['from']) && ($_POST['from'] === 'widget') && isset($refs['player']) && (intval($refs['player']) === intval($id)))
+		$data = array_merge(is_array($data) ? $data : array(), array('from' => 'widget'));
 	$columns = array(
 		'event' => $event,
 		'request' => $request,
@@ -3313,7 +3315,7 @@ function lounge_tick() {
 	$cutoff = intval(lounge_setting('afk_seconds'));
 	$confirmCutoff = intval(lounge_setting('confirm_seconds') + lounge_setting('confirm_grace_seconds'));
 	$afkRes = mysql_query(
-		'SELECT m.queue, m.player FROM `mklounge_queue_members` m
+		'SELECT m.queue, m.player, m.last_heartbeat FROM `mklounge_queue_members` m
 		INNER JOIN `mklounge_queues` q ON q.id=m.queue
 		WHERE m.dropped_at IS NULL
 		AND m.last_heartbeat < (NOW() - INTERVAL '. $cutoff .' SECOND)
@@ -3359,7 +3361,7 @@ function lounge_tick() {
 		);
 		if (!mysql_affected_rows())
 			continue;
-		lounge_log('queue_dropped', array('queue' => $row['queue'], 'player' => $row['player']), array('reason' => 'afk'));
+		lounge_log('queue_dropped', array('queue' => $row['queue'], 'player' => $row['player']), array('reason' => 'afk', 'last_heartbeat' => $row['last_heartbeat']));
 		lounge_add_strike($row['player'], 'afk', array('queue' => $row['queue']));
 	}
 	foreach ($affected as $queueId => $_) {

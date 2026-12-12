@@ -69,7 +69,7 @@
 			cb(data);
 		};
 		request.onerror = request.ontimeout = function() { cb(null); };
-		request.send('');
+		request.send('from=widget');
 	}
 
 	function isGamePage() {
