@@ -647,7 +647,7 @@ function lounge_access_requirements() {
 // still sending heartbeats: once everyone has closed it, nothing may come along to drop them,
 // and the home page would go on advertising a lineup nobody is in.
 function lounge_open_queues_for($playerId) {
-	if (!lounge_is_eligible($playerId))
+	if (!lounge_is_eligible($playerId) || lounge_get_committed_queue($playerId))
 		return array();
 	$state = lounge_get_player_state($playerId);
 	$queues = array();
@@ -736,15 +736,120 @@ function lounge_get_tier($tierId) {
 	));
 }
 
-function lounge_get_active_queue_for_player($playerId) {
+// A player can wait in several tiers at once, but only until one of them gathers: past "open",
+// a lineup holds its members and they are in no other. So the lineup that counts - the one to
+// vote in, to draft in, to be sent to the room of - always comes first here, and $queueId only
+// picks between lineups that are all still open.
+function lounge_get_active_queue_for_player($playerId, $queueId = 0) {
 	return mysql_fetch_array(mysql_query(
 		'SELECT q.* FROM `mklounge_queues` q
 		INNER JOIN `mklounge_queue_members` m ON m.queue=q.id
 		WHERE m.player="'. intval($playerId) .'"
 		AND m.dropped_at IS NULL
 		AND q.status IN ("open","locked","voting","drafting","launching","launched")
+		ORDER BY (q.status="open"), (q.id="'. intval($queueId) .'") DESC, m.joined_at, q.id
 		LIMIT 1'
 	));
+}
+
+function lounge_get_committed_queue($playerId) {
+	$queue = lounge_get_active_queue_for_player($playerId);
+	return ($queue && ($queue['status'] !== 'open')) ? $queue : null;
+}
+
+// A write that failed inside a transaction may have rolled the whole of it back, and the
+// statements after it would then run on their own: it has to stop there.
+function lounge_write($sql) {
+	global $q;
+	$q = mysql_query($sql);
+	if ($q === false)
+		throw new RuntimeException('lounge: '. mysql_error());
+	return mysql_affected_rows();
+}
+
+// Every change to who stands in a gathering lineup, or to whether it has gathered, goes through
+// here: one lock for all the queues, because a lineup gathering takes players out of the others.
+// Taken before the transaction starts, it makes everything read inside current. No other lock is
+// taken under it and nothing in there talks to Discord. Without $wait, null when it is busy.
+function lounge_change_lineups($change, $wait = true) {
+	$lock = 'mkpc-lounge-lineups';
+	if ($wait)
+		lounge_get_lock($lock);
+	else {
+		$row = mysql_fetch_array(mysql_query('SELECT GET_LOCK("'. $lock .'", 0) AS got'));
+		if (!$row || !$row['got'])
+			return null;
+	}
+	try {
+		for ($attempt = 1; ; $attempt++) {
+			try {
+				lounge_write('START TRANSACTION');
+				$result = $change();
+				lounge_write('COMMIT');
+				return $result;
+			}
+			catch (RuntimeException $e) {
+				mysql_query('ROLLBACK');
+				if ($attempt >= 3)
+					throw $e;
+			}
+		}
+	}
+	finally {
+		mysql_query('SELECT RELEASE_LOCK("'. $lock .'")');
+	}
+}
+
+// The open lineups a player was taken out of when the given one gathered around them. Nothing
+// else can remove them from a queue after that: a committed player is in no other.
+function lounge_released_tiers($queueId, $playerId) {
+	$tiers = array();
+	$res = mysql_query(
+		'SELECT t.label FROM `mklounge_queue_members` m
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue
+		INNER JOIN `mklounge_queue_members` r ON r.player=m.player AND r.queue!=m.queue
+			AND r.dropped_at >= GREATEST(m.joined_at, q.locked_at)
+		INNER JOIN `mklounge_queues` rq ON rq.id=r.queue AND rq.launched_at IS NULL
+		INNER JOIN `mklounge_tiers` t ON t.id=rq.tier
+		WHERE m.queue="'. intval($queueId) .'" AND m.player="'. intval($playerId) .'" AND m.dropped_at IS NULL
+		GROUP BY t.id ORDER BY t.ordering'
+	);
+	while ($row = mysql_fetch_array($res))
+		$tiers[] = $row['label'];
+	return $tiers;
+}
+
+function lounge_tiers_for($mmr) {
+	$counts = array();
+	$res = mysql_query(
+		'SELECT q.tier, COUNT(*) AS n FROM `mklounge_queue_members` m
+		INNER JOIN `mklounge_queues` q ON m.queue=q.id
+		WHERE q.status IN ("open","locked","voting","drafting")
+		AND m.dropped_at IS NULL
+		GROUP BY q.tier'
+	);
+	while ($row = mysql_fetch_array($res))
+		$counts[intval($row['tier'])] = intval($row['n']);
+
+	$tiers = array();
+	$res = mysql_query(
+		'SELECT id, code, label, min_mmr, max_mmr, min_players
+		FROM `mklounge_tiers` ORDER BY ordering'
+	);
+	while ($tier = mysql_fetch_array($res)) {
+		$tierId = intval($tier['id']);
+		$tiers[] = array(
+			'id' => $tierId,
+			'code' => $tier['code'],
+			'label' => $tier['label'],
+			'min_mmr' => intval($tier['min_mmr']),
+			'max_mmr' => is_null($tier['max_mmr']) ? null : intval($tier['max_mmr']),
+			'min_players' => intval($tier['min_players']) ? intval($tier['min_players']) : lounge_setting('default_min_players'),
+			'eligible' => lounge_tier_eligible($tier, $mmr),
+			'queue_count' => isset($counts[$tierId]) ? $counts[$tierId] : 0
+		);
+	}
+	return $tiers;
 }
 
 // What a member still has to wait before dropping out, or before being dropped for not
@@ -768,7 +873,7 @@ function lounge_queue_timers_sql($alias) {
 // failed: no answer is not the same as not being queued, which would stop the widget's heartbeat.
 function lounge_player_queues_summary($playerId) {
 	$res = mysql_query(
-		'SELECT q.id, q.status, q.locked_at, q.ready_at, q.privgame_key, t.label AS tier_label,
+		'SELECT q.id, q.tier, q.status, q.locked_at, q.ready_at, q.privgame_key, t.label AS tier_label, t.min_players,
 			'. lounge_queue_timers_sql('q') .',
 			'. lounge_member_timers_sql('m') .',
 			(SELECT COUNT(*) FROM `mklounge_queue_members` c
@@ -778,7 +883,7 @@ function lounge_player_queues_summary($playerId) {
 			AND q.status IN ("open","locked","voting","drafting","launching","launched")
 		INNER JOIN `mklounge_tiers` t ON t.id=q.tier
 		WHERE m.player="'. intval($playerId) .'" AND m.dropped_at IS NULL
-		ORDER BY m.joined_at'
+		ORDER BY (q.status="open"), m.joined_at, q.id'
 	);
 	if (!$res)
 		return null;
@@ -792,9 +897,12 @@ function lounge_player_queues_summary($playerId) {
 		}
 		$queues[] = array(
 			'id' => intval($row['id']),
+			'tier' => intval($row['tier']),
 			'tier_label' => $row['tier_label'],
 			'status' => $row['status'],
 			'players' => intval($row['players']),
+			'lock_threshold' => intval($row['min_players']) ? intval($row['min_players']) : lounge_setting('default_min_players'),
+			'released' => ($row['status'] === 'open') ? array() : lounge_released_tiers($row['id'], $playerId),
 			'ready_threshold' => lounge_setting('ready_threshold'),
 			'locked_at' => $row['locked_at'],
 			'lock_seconds_left' => is_null($row['locked_at']) ? null : intval($row['lock_seconds_left']),
@@ -810,15 +918,26 @@ function lounge_player_queues_summary($playerId) {
 	return $queues;
 }
 
-function lounge_player_heartbeat($playerId, $minAge) {
-	mysql_query(
-		'UPDATE `mklounge_queue_members` m
+// Row by row on the primary key, so that a poll never holds one membership while it waits for
+// another that a gathering lineup is busy releasing.
+function lounge_player_heartbeat($playerId, $minAge, $confirmed = false) {
+	$res = mysql_query(
+		'SELECT m.queue FROM `mklounge_queue_members` m
 		INNER JOIN `mklounge_queues` q ON q.id=m.queue
 			AND q.status IN ("open","locked","voting","drafting","launching","launched")
-		SET m.last_heartbeat=NOW()
 		WHERE m.player="'. intval($playerId) .'" AND m.dropped_at IS NULL
-		AND m.last_heartbeat < (NOW() - INTERVAL '. intval($minAge) .' SECOND)'
+		AND m.last_heartbeat <= (NOW() - INTERVAL '. intval($minAge) .' SECOND)
+		ORDER BY m.queue'
 	);
+	$queueIds = array();
+	while ($row = mysql_fetch_array($res))
+		$queueIds[] = intval($row['queue']);
+	foreach ($queueIds as $queueId) {
+		mysql_query(
+			'UPDATE `mklounge_queue_members` SET last_heartbeat=NOW()'. ($confirmed ? ', confirmed_at=NOW()' : '') .'
+			WHERE queue="'. $queueId .'" AND player="'. intval($playerId) .'" AND dropped_at IS NULL'
+		);
+	}
 }
 
 function lounge_active_member_count($queueId) {
@@ -909,6 +1028,7 @@ function lounge_queue_state($queueId, $forPlayerId = null) {
 		'privgame_key' => $queue['privgame_key'] ? intval($queue['privgame_key']) : null,
 		'members' => $members,
 		'allowed_modes' => lounge_allowed_modes(count($members)),
+		'released' => ($forPlayerId && ($queue['status'] !== 'open')) ? lounge_released_tiers($queueId, $forPlayerId) : array(),
 		'my_vote' => $myVote,
 		'votes' => $votes,
 		'lock_threshold' => intval($queue['min_players']) ? intval($queue['min_players']) : lounge_setting('default_min_players'),
@@ -1274,12 +1394,13 @@ function lounge_close_vote($queueId) {
 }
 
 function lounge_start_voting($queueId) {
-	global $q;
-	$q = mysql_query(
-		'UPDATE `mklounge_queues` SET status="voting", ready_at=NOW()
-		WHERE id="'. intval($queueId) .'" AND status IN ("open","locked")'
-	);
-	if (!mysql_affected_rows())
+	$started = lounge_change_lineups(function() use ($queueId) {
+		return lounge_write(
+			'UPDATE `mklounge_queues` SET status="voting", ready_at=NOW()
+			WHERE id="'. intval($queueId) .'" AND status="locked"'
+		);
+	}, false);
+	if (!$started)
 		return;
 	$lineup = lounge_active_member_count($queueId);
 	lounge_log('vote_started', array('queue' => $queueId), array(
@@ -3272,6 +3393,7 @@ function lounge_queue_min_players($queueId) {
 	return intval($row['min_players']);
 }
 
+// Only within lounge_change_lineups().
 function lounge_update_queue_status($queueId) {
 	$queue = mysql_fetch_array(mysql_query(
 		'SELECT status FROM `mklounge_queues` WHERE id="'. intval($queueId) .'"'
@@ -3281,92 +3403,141 @@ function lounge_update_queue_status($queueId) {
 	$status = $queue['status'];
 	$minPlayers = lounge_queue_min_players($queueId);
 
-	global $q;
 	if ($status === 'open' && $count >= $minPlayers) {
-		$q = mysql_query(
+		lounge_write(
 			'UPDATE `mklounge_queues` SET status="locked", locked_at=NOW()
 			WHERE id="'. intval($queueId) .'" AND status="open"'
 		);
-		if (mysql_affected_rows())
-			lounge_log('queue_locked', array('queue' => $queueId), array('players' => $count));
+		lounge_log('queue_locked', array('queue' => $queueId), array('players' => $count));
+		lounge_commit_lineup($queueId);
 	}
 	elseif ($status === 'locked' && $count < $minPlayers) {
-		$q = mysql_query(
+		lounge_write(
 			'UPDATE `mklounge_queues` SET status="open", locked_at=NULL
 			WHERE id="'. intval($queueId) .'" AND status="locked"'
 		);
-		if (mysql_affected_rows())
-			lounge_log('queue_reopened', array('queue' => $queueId), array('players' => $count));
+		lounge_log('queue_reopened', array('queue' => $queueId), array('players' => $count));
 	}
+	elseif ($status === 'locked')
+		lounge_commit_lineup($queueId);
 	if ($count === 0 && ($status === 'open' || $status === 'locked')) {
-		$q = mysql_query(
+		lounge_write(
 			'UPDATE `mklounge_queues` SET status="cancelled"
 			WHERE id="'. intval($queueId) .'" AND status IN ("open","locked")'
 		);
-		if (mysql_affected_rows())
-			lounge_log('queue_cancelled', array('queue' => $queueId));
+		lounge_log('queue_cancelled', array('queue' => $queueId));
 	}
 }
 
+// A lineup that has gathered can no longer be dropped, so its members leave every other queue
+// they were waiting in. Not a drop of their doing: nothing is charged, and nothing is announced.
+function lounge_commit_lineup($queueId) {
+	$released = array();
+	$res = mysql_query(
+		'SELECT o.queue, o.player FROM `mklounge_queue_members` m
+		INNER JOIN `mklounge_queue_members` o ON o.player=m.player AND o.queue!=m.queue AND o.dropped_at IS NULL
+		INNER JOIN `mklounge_queues` q ON q.id=o.queue AND q.status="open"
+		WHERE m.queue="'. intval($queueId) .'" AND m.dropped_at IS NULL
+		ORDER BY o.queue, o.player'
+	);
+	while ($row = mysql_fetch_array($res))
+		$released[intval($row['queue'])][] = intval($row['player']);
+	foreach ($released as $otherId => $playerIds) {
+		foreach ($playerIds as $playerId) {
+			lounge_write(
+				'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
+				WHERE queue="'. $otherId .'" AND player="'. $playerId .'" AND dropped_at IS NULL'
+			);
+			lounge_log('queue_released', array('queue' => $otherId, 'player' => $playerId), array(
+				'reason' => 'mogi_gathered', 'for_queue' => intval($queueId)
+			));
+		}
+	}
+	foreach ($released as $otherId => $_)
+		lounge_update_queue_status($otherId);
+}
+
+// Members who stopped responding, or never answered the "still there?" prompt. Both are about
+// the player, not about one of their queues: a sign of life in any of them counts for all, and
+// silence takes them out of all of them at the price of one strike.
+function lounge_silent_players() {
+	$res = mysql_query(
+		'SELECT m.player, MAX(m.last_heartbeat) AS last_heartbeat,
+			(MAX(m.last_heartbeat) < (NOW() - INTERVAL '. intval(lounge_setting('afk_seconds')) .' SECOND)) AS afk,
+			(MAX(m.confirmed_at) < (NOW() - INTERVAL '. intval(lounge_setting('confirm_seconds') + lounge_setting('confirm_grace_seconds')) .' SECOND)) AS unconfirmed
+		FROM `mklounge_queue_members` m
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status IN ("open","locked")
+		WHERE m.dropped_at IS NULL
+		GROUP BY m.player
+		HAVING afk OR unconfirmed'
+	);
+	$players = array();
+	while ($row = mysql_fetch_array($res))
+		$players[] = $row;
+	return $players;
+}
+
+function lounge_drop_silent_players() {
+	if (!lounge_silent_players())
+		return;
+	$strikes = lounge_change_lineups(function() {
+		$strikes = array();
+		$affected = array();
+		foreach (lounge_silent_players() as $silent) {
+			$playerId = intval($silent['player']);
+			// left the queue rather than misbehaved, so no strike - the spec only removes them
+			$reason = $silent['unconfirmed'] ? 'unconfirmed' : 'afk';
+			$column = $silent['unconfirmed'] ? 'confirmed_at' : 'last_heartbeat';
+			$cutoff = $silent['unconfirmed']
+				? lounge_setting('confirm_seconds') + lounge_setting('confirm_grace_seconds')
+				: lounge_setting('afk_seconds');
+			// polls and answers do not wait for the lock: held from here on, and read again
+			$queueIds = array();
+			$isBack = false;
+			$res = mysql_query(
+				'SELECT m.queue, (m.'. $column .' >= (NOW() - INTERVAL '. intval($cutoff) .' SECOND)) AS fresh
+				FROM `mklounge_queue_members` m
+				INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status IN ("open","locked")
+				WHERE m.player="'. $playerId .'" AND m.dropped_at IS NULL
+				ORDER BY m.queue FOR UPDATE'
+			);
+			if ($res === false)
+				throw new RuntimeException('lounge: '. mysql_error());
+			while ($row = mysql_fetch_array($res)) {
+				$queueIds[] = intval($row['queue']);
+				if ($row['fresh'])
+					$isBack = true;
+			}
+			if ($isBack || !$queueIds)
+				continue;
+			foreach ($queueIds as $queueId) {
+				$affected[$queueId] = true;
+				lounge_write(
+					'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
+					WHERE queue="'. $queueId .'" AND player="'. $playerId .'" AND dropped_at IS NULL'
+				);
+				$data = array('reason' => $reason);
+				if ($reason === 'afk')
+					$data['last_heartbeat'] = $silent['last_heartbeat'];
+				lounge_log('queue_dropped', array('queue' => $queueId, 'player' => $playerId), $data);
+			}
+			if ($reason === 'afk')
+				$strikes[$playerId] = $queueIds[0];
+		}
+		foreach ($affected as $queueId => $_)
+			lounge_update_queue_status($queueId);
+		return $strikes;
+	}, false);
+	if (!$strikes)
+		return;
+	foreach ($strikes as $playerId => $queueId)
+		lounge_add_strike($playerId, 'afk', array('queue' => $queueId));
+}
+
 function lounge_tick() {
-	global $q;
 	if (mt_rand(1, 1000) === 1)
 		lounge_prune_events();
-	$cutoff = intval(lounge_setting('afk_seconds'));
-	$confirmCutoff = intval(lounge_setting('confirm_seconds') + lounge_setting('confirm_grace_seconds'));
-	$afkRes = mysql_query(
-		'SELECT m.queue, m.player, m.last_heartbeat FROM `mklounge_queue_members` m
-		INNER JOIN `mklounge_queues` q ON q.id=m.queue
-		WHERE m.dropped_at IS NULL
-		AND m.last_heartbeat < (NOW() - INTERVAL '. $cutoff .' SECOND)
-		AND q.status IN ("open","locked")'
-	);
-	$unconfirmed = mysql_query(
-		'SELECT m.queue, m.player FROM `mklounge_queue_members` m
-		INNER JOIN `mklounge_queues` q ON q.id=m.queue
-		WHERE m.dropped_at IS NULL
-		AND m.confirmed_at < (NOW() - INTERVAL '. $confirmCutoff .' SECOND)
-		AND q.status IN ("open","locked")'
-	);
-	$stale = array();
-	while ($row = mysql_fetch_array($unconfirmed)) {
-		$stale[intval($row['queue'])] = true;
-		// left the queue rather than misbehaved, so no strike - the spec only removes them
-		$q = mysql_query(
-			'UPDATE `mklounge_queue_members` m
-			INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status IN ("open","locked")
-			SET m.dropped_at=NOW()
-			WHERE m.queue="'. intval($row['queue']) .'" AND m.player="'. intval($row['player']) .'"
-			AND m.dropped_at IS NULL AND m.confirmed_at < (NOW() - INTERVAL '. $confirmCutoff .' SECOND)'
-		);
-		if (!mysql_affected_rows())
-			continue;
-		lounge_log('queue_dropped', array('queue' => $row['queue'], 'player' => $row['player']), array('reason' => 'unconfirmed'));
-	}
-	foreach ($stale as $queueId => $_)
-		lounge_update_queue_status($queueId);
-
-	$affected = array();
-	while ($row = mysql_fetch_array($afkRes)) {
-		$affected[intval($row['queue'])] = true;
-		// Dropping the member is the claim, as for no-shows: an overlapping tick, or the
-		// unconfirmed sweep above, may already have removed them. The expiry is checked
-		// again, so a heartbeat that came in since the select keeps them in.
-		$q = mysql_query(
-			'UPDATE `mklounge_queue_members` m
-			INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status IN ("open","locked")
-			SET m.dropped_at=NOW()
-			WHERE m.queue="'. intval($row['queue']) .'" AND m.player="'. intval($row['player']) .'"
-			AND m.dropped_at IS NULL AND m.last_heartbeat < (NOW() - INTERVAL '. $cutoff .' SECOND)'
-		);
-		if (!mysql_affected_rows())
-			continue;
-		lounge_log('queue_dropped', array('queue' => $row['queue'], 'player' => $row['player']), array('reason' => 'afk', 'last_heartbeat' => $row['last_heartbeat']));
-		lounge_add_strike($row['player'], 'afk', array('queue' => $row['queue']));
-	}
-	foreach ($affected as $queueId => $_) {
-		lounge_update_queue_status($queueId);
-	}
+	lounge_drop_silent_players();
 
 	$launched = mysql_query(
 		'SELECT q.id, q.privgame_key, IFNULL(d.raceCount, 0) AS races,
