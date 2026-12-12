@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { createCircuit } from './helpers/mkpc';
+import { sql } from './helpers/db';
 import {
   CHALLENGER, ensureChallenger, ensureValidator, newMember, playerId, loginAs, challengesOf, publisherOf, creatorWins, finishRaceOn,
 } from './helpers/challenges';
@@ -156,5 +157,55 @@ test('a collab link lets another member manage the track challenges', async ({ b
     await publish(collaborator, '/challenges.php?cl=' + challenge.clist + '&collab=' + collabKey, 'The challenge has been published');
     expect((await challengesOf(circuitId))[0].status).toBe('active');
     expect(await publisherOf(challenge.id)).toBe(adminId);
+  });
+});
+
+test('the Knockout constraint carries the number of participants', async ({ browser }) => {
+  const author = await newMember(browser);
+  await loginAs(author.request, ADMIN_USER, ADMIN_PASSWORD);
+  const circuitId = await createCircuit(author.request, { author: 'e2e-challenges-knockout' });
+  const participants = author.getByLabel('Number of participants:');
+  const rows = author.locator('.challenge-contraint');
+  const addRule = (ruleClass: string, ruleId: string) => author.evaluate(([ruleClass, ruleId]) => {
+    (window as any).addConstraintRule(ruleClass).find('.challenge-constraint-select').val(ruleId).change();
+  }, [ruleClass, ruleId]);
+  const submit = async (message: string) => {
+    await author.getByRole('button', { name: 'Confirm!' }).click();
+    await expect(author.locator('body')).toContainText(message);
+    const [challenge] = await challengesOf(circuitId);
+    const [{ data }]: any = await sql('SELECT data FROM mkchallenges WHERE id = ?', [challenge.id]);
+    return JSON.parse(data).constraints;
+  };
+
+  await test.step('it takes over a participants constraint added before it', async () => {
+    await author.goto('/challengeEdit.php?page=circuit&id=' + circuitId);
+    await author.locator('#challenge-main-rule').selectOption('finish_circuit');
+    await author.getByLabel('Difficulty:').selectOption('0');
+    await addRule('extra', 'participants');
+    await author.locator('[name="scope[participants][value]"]').fill('10');
+    const knockoutClass = await author.evaluate(() => Object.keys((window as any).clRules).find((ruleClass) => (window as any).clRules[ruleClass].knockout)!);
+    await addRule(knockoutClass, 'knockout');
+    await expect(rows).toHaveCount(1);
+    await expect(participants).toHaveValue('10');
+    expect(await submit('Your challenge has been created')).toEqual([
+      { type: 'knockout', value: 0 },
+      { type: 'participants', value: '10' },
+    ]);
+    await expect(author.locator('body')).toContainText('with 10 participants');
+  });
+
+  await test.step('it is restored on edit, and can be cleared', async () => {
+    await author.locator('.challenge-action-edit').click();
+    await expect(rows).toHaveCount(1);
+    await expect(participants).toHaveValue('10');
+    await participants.fill('');
+    expect(await submit('Your challenge has been edited')).toEqual([{ type: 'knockout', value: 0 }]);
+  });
+
+  await test.step('removing it frees the participants constraint', async () => {
+    await author.locator('.challenge-action-edit').click();
+    await expect(participants).toHaveValue('');
+    await rows.locator('.challenge-action-del').click();
+    expect(await author.evaluate(() => (window as any).selectedConstraints)).toEqual({});
   });
 });

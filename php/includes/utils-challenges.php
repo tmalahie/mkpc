@@ -3,6 +3,7 @@ require_once('touch.php');
 require_once('challenge-consts.php');
 require_once('cache_creations.php');
 require_once('rosterNames.php');
+require_once('knockout.php');
 $clRulesByType = array(
 	'main' => array(
 		'finish_circuit_first' => array(
@@ -315,6 +316,48 @@ $clRulesByType = array(
 			'this_class' => function(&$scope) {
 				return ($scope->value == 8);
 			}
+		),
+		'knockout' => array(
+			'description' => $language ? 'in Knockout Tour mode':'en mode Survie',
+			'description_lambda' => function($language,&$scope) {
+				$details = array();
+				if (!empty($scope->laps))
+					$details[] = $language ? "$scope->laps laps":"$scope->laps tours";
+				$interval = empty($scope->interval) ? 1 : intval($scope->interval);
+				if ($language)
+					$every = ($interval > 1) ? "every $interval laps" : "per lap";
+				else
+					$every = ($interval > 1) ? "tous les $interval tours" : "par tour";
+				if (!empty($scope->value)) {
+					$value = intval($scope->value);
+					$s = ($value > 1) ? 's':'';
+					$details[] = $language ? "$value eliminated $every":"$value éliminé$s $every";
+				}
+				elseif ($interval > 1)
+					$details[] = $language ? "eliminations $every":"éliminations $every";
+				if (empty($details))
+					return null;
+				$mode = $language ? 'in Knockout Tour mode':'en mode Survie';
+				return $mode .' ('. implode(', ', $details) .')';
+			},
+			'parser' => function(&$scope) {
+				$scope['value'] = intval($scope['value']);
+				foreach (array('laps' => 2, 'interval' => 2) as $key => $min) {
+					if (isset($scope[$key]) && (intval($scope[$key]) >= $min))
+						$scope[$key] = intval($scope[$key]);
+					else
+						unset($scope[$key]);
+				}
+			},
+			'autoset' => function(&$res, $scope) {
+				$res['knockoutSettings'] = array(
+					'elims' => isset($scope->value) ? intval($scope->value):0,
+					'laps' => isset($scope->laps) ? intval($scope->laps):0,
+					'interval' => isset($scope->interval) ? intval($scope->interval):1
+				);
+			},
+			'available' => 'isKnockoutAvailable',
+			'course' => array('vs', 'cup', 'mcup')
 		),
 		'cc' => array(
 			'description' => $language ? 'in ${value}cc':'en ${value}cc',
@@ -1434,6 +1477,8 @@ function getRewardedPlayers($filters) {
 	return $res;
 }
 function isRuleElligible(&$rule,&$course) {
+	if (isset($rule['available']) && !$rule['available']())
+		return false;
 	return in_array($course, $rule['course']);
 }
 function getChallengeDecorName($key, &$name, $nb=0) {
