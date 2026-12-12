@@ -48,6 +48,7 @@ if (isset($_GET['id'])) {
 <link rel="stylesheet" href="styles/decor-editor.css?reload=1" />
 <script type="text/javascript" src="scripts/decor-editor.js?reload=1"></script>
 <title><?php echo $language ? 'Decor editor':'Éditeur de décors'; ?></title>
+<?php include('../includes/lounge/widget.php'); ?>
 </head>
 <body>
     <?php

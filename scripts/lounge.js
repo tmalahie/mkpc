@@ -43,8 +43,6 @@
 	var actionInFlight = false;
 	// Kept out of the DOM so a poll-driven re-render does not wipe a pending choice.
 
-	var ALERT_SOUND = 'musics/events/ctalert.mp3';
-	var ALERT_STORAGE_KEY = 'lounge.alerts';
 	var announcedStatus = null;
 	var unloadGuarded = false;
 	var announcedConfirm = false;
@@ -1724,10 +1722,47 @@
 		return targets;
 	}
 
+	// While the lineup gathers, the mini-player holds the place on every other page of the
+	// site: going there costs nothing. From the vote on, it has to be answered here.
+	var loadedAt = new Date().getTime();
+	var internalLeaveAt = 0;
+
+	function noteLeave(url) {
+		var link = document.createElement('a');
+		link.href = url;
+		var staysOnSite = (link.host === location.host) && /(\/|\.php)$/.test(link.pathname)
+			&& !/\/(signout|logout)\.php$/.test(link.pathname);
+		internalLeaveAt = staysOnSite ? new Date().getTime() : 0;
+	}
+
+	function onNavigate(e) {
+		noteLeave(e.destination.url);
+	}
+
+	function onLinkClick(e) {
+		var link = (e.target && e.target.closest) ? e.target.closest('a[href]') : null;
+		if (link) noteLeave(link.href);
+	}
+
+	function miniPlayerElsewhere() {
+		try {
+			var polledAt = +localStorage.getItem('lounge.widget.polled') || 0;
+			return (polledAt > loadedAt) && (new Date().getTime() - polledAt < 10000);
+		}
+		catch (e) { return false; }
+	}
+
+	function placeIsKept() {
+		if (!currentQueue || ((currentQueue.status !== 'open') && (currentQueue.status !== 'locked')))
+			return false;
+		return (new Date().getTime() - internalLeaveAt < 2000) || miniPlayerElsewhere();
+	}
+
 	function onBeforeUnload(e) {
+		if (placeIsKept()) return;
 		var message = toLanguage(
-			'You are queued for a ranked mogi. Leaving now will drop you from the lineup.',
-			'Vous êtes en file pour un mogi classé. Partir maintenant vous retirera de la partie.'
+			'You are in a ranked lineup. Closing MKPC now can drop you from it and cost you a strike.',
+			'Vous êtes dans un effectif classé. Fermer MKPC maintenant peut vous en retirer et vous coûter un strike.'
 		);
 		e.preventDefault();
 		e.returnValue = message;
@@ -1739,8 +1774,10 @@
 		unloadGuarded = on;
 		var targets = unloadGuardTargets();
 		for (var i = 0; i < targets.length; i++) {
-			if (on) targets[i].addEventListener('beforeunload', onBeforeUnload);
-			else targets[i].removeEventListener('beforeunload', onBeforeUnload);
+			var method = on ? 'addEventListener' : 'removeEventListener';
+			targets[i][method]('beforeunload', onBeforeUnload);
+			targets[i].document[method]('click', onLinkClick, true);
+			if (targets[i].navigation) targets[i].navigation[method]('navigate', onNavigate);
 		}
 	}
 
@@ -1750,23 +1787,6 @@
 		setUnloadGuard(false);
 		syncVoteMusic(null);
 	});
-
-	function alertsEnabled() {
-		try { return localStorage.getItem(ALERT_STORAGE_KEY) !== '0'; }
-		catch (e) { return true; }
-	}
-
-	function setAlertsEnabled(on) {
-		try { localStorage.setItem(ALERT_STORAGE_KEY, on ? '1' : '0'); } catch (e) {}
-	}
-
-	function alertVolume() {
-		try {
-			var settings = JSON.parse(localStorage.getItem('settings.vol'));
-			if (settings && settings.sfx != null) return settings.sfx;
-		} catch (e) {}
-		return 1;
-	}
 
 	// The mode vote is where players kept going missing, so it plays music the whole way
 	// through - from its own element, which neither the game's music toggle nor its pause on
@@ -1830,8 +1850,16 @@
 	document.addEventListener('pointerdown', onGestureForVoteMusic, true);
 	document.addEventListener('keydown', onGestureForVoteMusic, true);
 
+	// What the other pages go by to bring up the mini-player, without asking the server.
+	function setQueuedHint(on) {
+		try {
+			if (!on) localStorage.removeItem('lounge.queued');
+			else if (!localStorage.getItem('lounge.queued')) localStorage.setItem('lounge.queued', '1');
+		} catch (e) {}
+	}
+
 	function syncVoteMusic(status) {
-		voteMusicWanted = (status === 'voting') && alertsEnabled();
+		voteMusicWanted = (status === 'voting') && loungeAlerts.enabled();
 		if (voteMusicWanted)
 			tryPlayVoteMusic();
 		else if (voteMusic && !voteMusic.paused) {
@@ -1840,33 +1868,18 @@
 		}
 	}
 
-	var STATUS_ALERTS = {
-		locked: {
-			title: ['Lineup complete', 'File complète'],
-			body: ['Everyone is here — the mode vote is about to open.', 'Tout le monde est là — le vote du mode va s\'ouvrir.']
-		},
-		voting: {
-			title: ['Time to vote!', 'À vous de voter !'],
-			body: ['Pick the game mode before the timer runs out.', 'Choisissez le mode de jeu avant la fin du chrono.']
-		},
-		confirm: {
-			title: ['Still there?', 'Toujours là ?'],
-			body: ['Confirm you are still queuing, or you will be taken out of the list.', 'Confirmez que vous êtes toujours en file, sinon vous en serez retiré.']
-		},
-		launched: {
-			title: ['The race is starting!', 'La course commence !'],
-			body: ['Your mogi is launching — get back to the game.', 'Votre mogi se lance — revenez sur le jeu.']
-		}
-	};
-
-	function announceStatus(status) {
+	function announceStatus(queue) {
+		var status = queue.status;
 		if (announcedStatus === status) return;
 		var wasKnown = (announcedStatus !== null);
 		announcedStatus = status;
 		// the start is announced off the recap rather than off the status, so it lands when
 		// the lineup is told what it is playing rather than a beat later
-		if (!wasKnown || (status === 'launched') || !STATUS_ALERTS[status] || !alertsEnabled()) return;
-		fireAlert(status);
+		if ((status === 'launched') || (status === 'drafting') || !loungeAlerts.has(status)) return;
+		// claimed even when nothing is played, so the mini-player does not announce it either
+		var isFirst = loungeAlerts.claimStatus(queue);
+		if (isFirst && wasKnown && loungeAlerts.enabled())
+			loungeAlerts.fire(status, language);
 	}
 
 	// The recap is where a waiting player finds out the mogi is on, so it carries the alert the
@@ -1878,21 +1891,9 @@
 		if (!settled) return;
 		announcedStart = true;
 		sawRecap = (queue.status !== 'launched');
-		if (wasWatching && alertsEnabled())
-			fireAlert('launched');
-	}
-
-	function fireAlert(key) {
-		var alertData = STATUS_ALERTS[key];
-		if (!alertData) return;
-		mkNotify.fire({
-			title: 'CT Lounge — ' + toLanguage(alertData.title[0], alertData.title[1]),
-			body: toLanguage(alertData.body[0], alertData.body[1]),
-			flash: '\u25B6 ' + toLanguage(alertData.title[0], alertData.title[1]),
-			tag: 'lounge-queue',
-			sound: ALERT_SOUND,
-			volume: alertVolume()
-		});
+		var isFirst = loungeAlerts.claim(queue.id, 'launched');
+		if (isFirst && wasWatching && loungeAlerts.enabled())
+			loungeAlerts.fire('launched', language);
 	}
 
 	// "tout les 10-15 min on reçoit un message d'alerte demandant si on est encore dans la
@@ -1927,6 +1928,7 @@
 			announcedConfirm = false;
 			mkNotify.clear();
 			if (data && data.queue) {
+				loungeAlerts.release(data.queue.id, 'confirm');
 				currentQueue = data.queue;
 				renderWaiting(currentQueue);
 			}
@@ -1938,15 +1940,16 @@
 			announcedConfirm = false;
 			return;
 		}
-		if (announcedConfirm || !alertsEnabled()) return;
+		if (announcedConfirm || !loungeAlerts.enabled()) return;
 		announcedConfirm = true;
-		fireAlert('confirm');
+		if (loungeAlerts.claim(queue.id, 'confirm', queue.confirm_seconds_left + 1))
+			loungeAlerts.fire('confirm', language);
 	}
 
 	function renderAlertControls() {
 		var controls = document.createDocumentFragment();
 		var toggle = document.createElement('button');
-		var on = alertsEnabled();
+		var on = loungeAlerts.enabled();
 		toggle.type = 'button';
 		toggle.className = 'lounge-alerts-toggle' + (on ? ' is-on' : '');
 		toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -1981,8 +1984,8 @@
 	}
 
 	function onAlertToggle() {
-		var on = !alertsEnabled();
-		setAlertsEnabled(on);
+		var on = !loungeAlerts.enabled();
+		loungeAlerts.setEnabled(on);
 		// synchronously, while the click still counts as the user gesture a prompt needs
 		if (on) requestAlertPermission();
 		else mkNotify.clear();
@@ -1991,7 +1994,7 @@
 	}
 
 	function requestAlertPermission() {
-		if (!alertsEnabled()) return;
+		if (!loungeAlerts.enabled()) return;
 		mkNotify.request(function() {
 			if (currentQueue) renderWaiting(currentQueue);
 		});
@@ -2002,9 +2005,11 @@
 		if (!container) return;
 
 		var wasWatching = (announcedStatus !== null);
-		announceStatus(queue.status);
+		loungeAlerts.claim(queue.id, 'seen');
+		announceStatus(queue);
 		announceStart(queue, wasWatching);
 		syncVoteMusic(queue.status);
+		setQueuedHint(true);
 		setUnloadGuard(queue.status !== 'launched');
 
 		if (queue.status === 'launched' && queue.privgame_key) {
@@ -2117,7 +2122,23 @@
 				container.appendChild(renderDraft(queue.draft));
 		} else {
 			container.appendChild(renderQueueActions(queue));
+			container.appendChild(renderBrowseHint());
 		}
+	}
+
+	function renderBrowseHint() {
+		var hint = document.createElement('p');
+		hint.className = 'lounge-browse';
+		hint.appendChild(document.createTextNode(toLanguage(
+			'No need to wait here: your place is kept on every page of the site.',
+			'Pas besoin d\'attendre ici : votre place est gardée sur toutes les pages du site.'
+		) + ' '));
+		var link = document.createElement('a');
+		link.href = 'index.php';
+		link.target = '_top';
+		link.textContent = toLanguage('Browse MKPC', 'Parcourir MKPC');
+		hint.appendChild(link);
+		return hint;
 	}
 
 	// "2v2" is the ladder's name for pairs, however many pairs that makes, so a lineup of eight
@@ -2272,8 +2293,8 @@
 			var note = document.createElement('p');
 			note.className = 'lounge-waiting-note';
 			note.textContent = toLanguage(
-				'You can no longer drop. Leaving now will count as a strike.',
-				'Vous ne pouvez plus quitter. Partir maintenant comptera comme un strike.'
+				'You can no longer drop. Closing MKPC now will count as a strike.',
+				'Vous ne pouvez plus quitter. Fermer MKPC maintenant comptera comme un strike.'
 			);
 			actions.appendChild(note);
 		}
@@ -2415,6 +2436,7 @@
 		announcedStart = false;
 		sawRecap = false;
 		setUnloadGuard(false);
+		setQueuedHint(false);
 		syncVoteMusic(null);
 		mkNotify.clear();
 	}
@@ -2592,6 +2614,7 @@
 				currentQueue = data.queue;
 				switchView('waiting');
 			} else {
+				setQueuedHint(false);
 				switchView('tiers');
 			}
 		});
