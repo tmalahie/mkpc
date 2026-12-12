@@ -14,6 +14,8 @@
 	var REQUEST_TIMEOUT = 15000;
 	var STALE_AFTER = 45000;
 	var SHARED_FOR = 25000;
+	// one question for all the player's queues, so one alert
+	var CONFIRM_CLAIM = 'player';
 	// a background tab only gets to run once a minute
 	var ROOM_ALIVE = 70000;
 
@@ -56,7 +58,7 @@
 		try { return JSON.parse(load(key)); } catch (e) { return null; }
 	}
 
-	function post(endpoint, cb) {
+	function post(endpoint, cb, params) {
 		var request = new XMLHttpRequest();
 		request.open('POST', 'api/lounge/' + endpoint, true);
 		request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
@@ -69,7 +71,7 @@
 			cb(data);
 		};
 		request.onerror = request.ontimeout = function() { cb(null); };
-		request.send('from=widget');
+		request.send('from=widget' + (params ? '&' + params : ''));
 	}
 
 	function isGamePage() {
@@ -107,6 +109,12 @@
 
 	function apply(data, at) {
 		queues = data;
+		// one answer holds for every queue, so only the first of them asks
+		var asked = false;
+		for (var i = 0; i < queues.length; i++) {
+			if (asked) queues[i].confirm_due = false;
+			else asked = queues[i].confirm_due;
+		}
 		receivedAt = at;
 	}
 
@@ -224,13 +232,13 @@
 			if (!event) continue;
 			var isFirst;
 			if (event === 'confirm')
-				isFirst = loungeAlerts.claim(queue.id, event, queue.confirm_seconds_left + 1);
+				isFirst = loungeAlerts.claim(CONFIRM_CLAIM, event, queue.confirm_seconds_left + 1);
 			else if ((event === 'locked') || (event === 'voting'))
 				isFirst = loungeAlerts.claimStatus(queue);
 			else
 				isFirst = loungeAlerts.claim(queue.id, event);
 			if (isFirst && (!isNew || (event === 'confirm')) && loungeAlerts.enabled())
-				loungeAlerts.fire(event, widget.language);
+				loungeAlerts.fire(event, widget.language, queue.tier_label);
 		}
 	}
 
@@ -242,10 +250,15 @@
 			left = formatCountdown(secondsLeft(queue.confirm_seconds_left));
 			res.urgent = 'confirm';
 			res.short = text('Still there? ', 'Toujours là ? ') + left;
-			res.status = text(
-				'Still there? Confirm within ' + left + ' or you will be dropped.',
-				'Toujours là ? Confirmez sous ' + left + ' ou vous serez retiré.'
-			);
+			res.status = (queues.length > 1)
+				? text(
+					'Still there? Confirm within ' + left + ' or you will be dropped from all your queues.',
+					'Toujours là ? Confirmez sous ' + left + ' ou vous serez retiré de toutes vos files.'
+				)
+				: text(
+					'Still there? Confirm within ' + left + ' or you will be dropped.',
+					'Toujours là ? Confirmez sous ' + left + ' ou vous serez retiré.'
+				);
 			return res;
 		}
 		switch (queue.status) {
@@ -258,6 +271,11 @@
 					? text('Lineup complete — vote in ' + left + '.', 'File complète — vote dans ' + left + '.')
 					: text('Lineup complete — the vote is about to open.', 'File complète — le vote va s\'ouvrir.');
 				if (left) res.short = text('Vote in ', 'Vote dans ') + left;
+				if (queue.released && queue.released.length)
+					res.status += ' ' + text(
+						'You are no longer queued in ' + queue.released.join(', ') + ', with no penalty.',
+						'Vous n\'êtes plus en file dans ' + queue.released.join(', ') + ', sans pénalité.'
+					);
 				break;
 			case 'voting':
 				left = (queue.vote_seconds_left === null) ? '' : ' ' + formatCountdown(secondsLeft(queue.vote_seconds_left));
@@ -362,26 +380,22 @@
 		setText(row.confirm, text('Keep me in', 'Je reste !'));
 		row.confirm.addEventListener('click', function() {
 			this.blur();
-			act(row, 'confirm.php', function(data) {
-				loungeAlerts.exclusively(function() { loungeAlerts.release(queueId, 'confirm'); });
+			act(row, 'confirm.php', queueId, function(data) {
+				loungeAlerts.exclusively(function() { loungeAlerts.release(CONFIRM_CLAIM, 'confirm'); });
 				mkNotify.clear();
-				if (!data.queue)
-					receive([]);
-				else {
-					for (var i = 0; i < queues.length; i++) queues[i].confirm_due = false;
-				}
+				if (data.queues) receive(data.queues);
 			});
 		});
 		row.link = el('a', 'lounge-widget-btn lounge-widget-link', actions);
 		row.drop = el('button', 'lounge-widget-btn lounge-widget-drop', actions);
 		row.drop.addEventListener('click', function() {
 			this.blur();
-			act(row, 'leave.php', function(data) {
+			act(row, 'leave.php', queueId, function(data) {
 				if (data.error)
 					showError(row, dropError(data));
 				else {
 					mkNotify.clear();
-					receive([]);
+					if (data.queues) receive(data.queues);
 				}
 			});
 		});
@@ -408,7 +422,7 @@
 		}
 	}
 
-	function act(row, endpoint, cb) {
+	function act(row, endpoint, queueId, cb) {
 		if (acting) return;
 		acting = true;
 		epoch++;
@@ -424,10 +438,10 @@
 				save(POLLED_KEY, '0');
 			}
 			update();
-		});
+		}, 'queue=' + queueId);
 	}
 
-	function renderRow(row, queue, info) {
+	function renderRow(row, queue, info, isFirst) {
 		var isStale = (now() - receivedAt > STALE_AFTER) && (queue.status !== 'launched');
 		setText(row.tier, queue.tier_label);
 		setText(row.count, text(info.count + ' players', info.count + ' joueurs'));
@@ -448,6 +462,8 @@
 		if (row.link.getAttribute('href') !== href) row.link.setAttribute('href', href);
 		row.link.target = hasWorkInProgress() ? '_blank' : '';
 		setText(row.link, info.link);
+		// the lounge shows every queue: one way in is enough
+		setShown(row.link, isFirst || !!info.urgent);
 		row.link.classList.toggle('is-primary', !!info.urgent && !queue.confirm_due);
 
 		var wait = secondsLeft(queue.drop_seconds_left);
@@ -509,7 +525,7 @@
 			var queue = shown[i], info = describe(queue);
 			alive[queue.id] = true;
 			if (!rows[queue.id]) rows[queue.id] = createRow(queue.id);
-			renderRow(rows[queue.id], queue, info);
+			renderRow(rows[queue.id], queue, info, !i);
 			if (info.urgent && !urgent) {
 				urgent = queue.id + ':' + info.urgent;
 				label = info.short;
@@ -530,6 +546,8 @@
 			lastUrgent = urgent;
 			forcedOpen = urgent && !isCompactPage();
 		}
+		if (!urgent && (shown.length > 1))
+			label += ' (+' + (shown.length - 1) + ')';
 		var collapsed = isCollapsed();
 		setText(pill, label);
 		setShown(pill, collapsed);

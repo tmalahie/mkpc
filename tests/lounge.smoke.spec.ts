@@ -1454,7 +1454,7 @@ test('leaving the page while queued is guarded, and released on drop', async ({ 
 	await ageJoins();
 	await expect(page.locator('.lounge-drop')).toBeEnabled();
 	await page.locator('.lounge-drop').click();
-	await expect(page.locator('.lounge-tier').first()).toBeVisible();
+	await expect(page.locator('#lounge-tiers .lounge-tier').first()).toBeVisible();
 	const guardedAfterDrop = await page.evaluate(() => {
 		const event = new Event('beforeunload', { cancelable: true });
 		window.dispatchEvent(event);
@@ -3642,12 +3642,11 @@ test('a pick racing the auto-pick takes the turn once', async ({ page, browser }
 	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [queueId]);
 });
 
-// Two sessions of one account, each joining a different tier at the same moment.
-test('one account joining two tiers at once ends up in one queue', async ({ browser }) => {
+// Two sessions of one account, joining the same tier at the same moment.
+test('one account joining a tier twice at once ends up in one queue', async ({ browser }) => {
 	await cleanupLoungeQueues();
 	const [player] = await createLoungeBots(1, 'heldjoin');
 	const [all]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	const [tierB]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'B'`);
 	const sessions = [];
 	for (let i = 0; i < 2; i++) {
 		const session = await (await browser.newContext()).newPage();
@@ -3657,11 +3656,11 @@ test('one account joining two tiers at once ends up in one queue', async ({ brow
 
 	const queued = async () => Number((await sql(
 		`SELECT COUNT(*) AS n FROM mklounge_queue_members WHERE player = ? AND dropped_at IS NULL`, [player]))[0].n);
-	const release = await holdLock('mkpc-lounge-join-' + player);
+	const release = await holdLock('mkpc-lounge-lineups');
 	let joins;
 	try {
-		joins = Promise.all([all.id, tierB.id].map((tier, i) =>
-			sessions[i].request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: String(tier) } })));
+		joins = Promise.all([0, 1].map(i =>
+			sessions[i].request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: String(all.id) } })));
 		await sessions[0].waitForTimeout(1500);
 		expect(await queued()).toBe(0);
 	}
@@ -3669,7 +3668,7 @@ test('one account joining two tiers at once ends up in one queue', async ({ brow
 		await release();
 	}
 	const bodies = await Promise.all((await joins).map((res: any) => res.json()));
-	expect(bodies.filter((b: any) => b.queue)).toHaveLength(1);
+	expect(bodies.filter((b: any) => !b.error)).toHaveLength(1);
 	expect(bodies.filter((b: any) => b.error === 'already_queued')).toHaveLength(1);
 	expect(await queued()).toBe(1);
 

@@ -6,8 +6,8 @@ $loungeWidgetAssets = array(
 	'language' => !empty($language),
 	'css' => 'styles/lounge-widget.css',
 	'scripts' => array(
-		'scripts/lounge-alerts.js',
-		'scripts/lounge-widget.js'
+		'scripts/lounge-alerts.js?reload=2',
+		'scripts/lounge-widget.js?reload=2'
 	),
 	'notify' => 'scripts/notify.js?reload=1'
 );
