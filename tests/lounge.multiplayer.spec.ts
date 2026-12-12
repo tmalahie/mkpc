@@ -11,7 +11,11 @@ const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 test.describe.configure({ mode: 'serial' });
 sweepLoungeFixturesOnRetry();
 
-test.afterEach(async () => {
+// The browser outlives the file: a page left open would go on racing, and ticking the lounge,
+// through every spec that runs after this one.
+test.afterEach(async ({ browser }) => {
+	for (const context of browser.contexts())
+		await context.close();
 	await sql(`DELETE FROM mklounge_settings`);
 });
 
