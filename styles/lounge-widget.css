@@ -210,7 +210,7 @@ body:has(#coliste) .lounge-widget.is-game {
 }
 
 /* A fullscreen race keeps its places and laps in the corners: the sky is free. */
-:fullscreen > .lounge-widget.is-game {
+#mariokartcontainer:fullscreen > .lounge-widget.is-game {
 	top: 6px;
 	right: auto;
 	bottom: auto;

@@ -236,8 +236,13 @@ test('the widget survives the game going fullscreen and rewriting the page', asy
 	await page.goto(BASE_URL + '/mariokart.php');
 	await expect(widgetOf(page)).toBeVisible();
 
-	await page.evaluate(() => document.getElementById('mariokartcontainer')!.requestFullscreen());
-	await expect(page.locator('#mariokartcontainer .lounge-widget-pill')).toBeVisible();
+	// the way the game's own fullscreen button does it, zooming its screen to fit
+	await page.evaluate(() => document.getElementById('mariokartcontainer')!.requestFullscreen()
+		.then(() => (window as any).updateCtnFullScreen(true)));
+	const pill = page.locator('#mariokartcontainer .lounge-widget-pill');
+	await expect(pill).toBeVisible();
+	await expect.poll(async () => (await pill.boundingBox())!.width).toBeLessThan(200);
+	expect((await pill.boundingBox())!.width).toBeGreaterThan(60);
 	await page.evaluate(() => document.exitFullscreen());
 	await expect(page.locator('body > #lounge-widget')).toBeVisible();
 

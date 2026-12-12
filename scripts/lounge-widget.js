@@ -462,6 +462,23 @@
 		return (fullscreen && (fullscreen !== document.documentElement)) ? fullscreen : document.body;
 	}
 
+	// the game zooms its own container to fill the screen
+	function hostZoom(element) {
+		var zoom = 1;
+		for (; element && (element !== document.documentElement); element = element.parentNode) {
+			var value = parseFloat(element.style.zoom);
+			if (value > 0) zoom *= /%$/.test(element.style.zoom) ? value / 100 : value;
+		}
+		return zoom;
+	}
+
+	function removeCopies() {
+		var copies = document.querySelectorAll('.lounge-widget');
+		for (var i = 0; i < copies.length; i++) {
+			if (copies[i] !== root) copies[i].parentNode.removeChild(copies[i]);
+		}
+	}
+
 	function removeRoot() {
 		if (root.parentNode) root.parentNode.removeChild(root);
 		root = null;
@@ -474,6 +491,7 @@
 		});
 		if (!shown.length) {
 			if (root) removeRoot();
+			removeCopies();
 			return;
 		}
 		if (!root) build();
@@ -481,11 +499,10 @@
 		if (root.parentNode !== host()) {
 			host().appendChild(root);
 			// rewriting the page's HTML can leave a copy of the widget that answers to nothing
-			var copies = document.querySelectorAll('.lounge-widget');
-			for (var c = 0; c < copies.length; c++) {
-				if (copies[c] !== root) copies[c].parentNode.removeChild(copies[c]);
-			}
+			removeCopies();
 		}
+		var zoom = hostZoom(root.parentNode);
+		root.style.zoom = (zoom === 1) ? '' : String(1 / zoom);
 
 		var alive = {}, urgent = '', label = '';
 		for (var i = 0; i < shown.length; i++) {
