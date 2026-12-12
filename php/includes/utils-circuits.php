@@ -439,7 +439,7 @@ function addCircuitData(&$circuit,&$lCups,&$mCups) {
 		foreach ($linksCached as $link) {
 			$filename = cachePath($link);
 			if (file_exists($filename))
-				touch_async($filename);
+				touch_cache_file($filename);
 			else {
 				$allCached = false;
 				break;
