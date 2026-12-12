@@ -513,6 +513,13 @@ a {
 	cursor: not-allowed;
 }
 
+.lounge-browse {
+	margin: 10px 0 0;
+	text-align: right;
+	font-size: 13px;
+	text-shadow: var(--lounge-outline-thin);
+}
+
 /* Miss this one and you are out of the lineup, so it is the one thing on the screen that
    does not wear the panel's colours: a lit warning block that cannot be read past. */
 .lounge-confirm {

@@ -18,5 +18,6 @@ mysql_query(
 	'UPDATE `mklounge_queue_members` SET confirmed_at=NOW(), last_heartbeat=NOW()
 	WHERE queue="'. intval($queue['id']) .'" AND player="'. intval($id) .'" AND dropped_at IS NULL'
 );
+lounge_log('queue_confirmed', array('player' => $id, 'queue' => $queue['id']));
 echo json_encode(array('queue' => lounge_queue_state($queue['id'], $id)));
 mysql_close();
