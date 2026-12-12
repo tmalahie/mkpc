@@ -775,3 +775,13 @@
 		<a href="forum.php"<?php if ($page=='forum') echo ' id="thispage"'; ?> role="menuitem">Forum</a>
 	</div>
 </nav>
+<?php
+// Queued from another device, where the browser's own record of it says nothing.
+if ($id && mysql_fetch_array(mysql_query(
+	'SELECT 1 FROM `mklounge_queue_members` m
+	INNER JOIN `mklounge_queues` q ON q.id=m.queue
+		AND q.status IN ("open","locked","voting","drafting","launching","launched")
+	WHERE m.player="'. intval($id) .'" AND m.dropped_at IS NULL LIMIT 1'
+)))
+	echo '<script type="text/javascript">if (window.mkLoungeWidget) mkLoungeWidget.show();</script>';
+?>

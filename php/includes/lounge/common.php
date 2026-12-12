@@ -7,6 +7,9 @@ define('LOUNGE_DEFAULT_MIN_PLAYERS', 4);
 define('LOUNGE_QUEUE_READY_THRESHOLD', 8);
 define('LOUNGE_AFK_SECONDS', 300);
 define('LOUNGE_HEARTBEAT_POLL_SECONDS', 5);
+// The mini-player's polls share one tick, and only write a heartbeat once it has aged.
+define('LOUNGE_WIDGET_TICK_SECONDS', 3);
+define('LOUNGE_WIDGET_HEARTBEAT_SECONDS', 10);
 // Rule 3aa: wait 5 minutes after a lineup gathers, to let a 5th-8th player join.
 define('LOUNGE_LOCK_WAIT_SECONDS', 300);
 define('LOUNGE_VOTE_WAIT_SECONDS', 120);
@@ -86,6 +89,8 @@ function lounge_log($event, $refs = array(), $data = null) {
 		return;
 	if (is_null($request))
 		$request = bin2hex(random_bytes(4));
+	if (isset($_POST['from']) && ($_POST['from'] === 'widget') && isset($refs['player']) && (intval($refs['player']) === intval($id)))
+		$data = array_merge(is_array($data) ? $data : array(), array('from' => 'widget'));
 	$columns = array(
 		'event' => $event,
 		'request' => $request,
@@ -742,6 +747,80 @@ function lounge_get_active_queue_for_player($playerId) {
 	));
 }
 
+// What a member still has to wait before dropping out, or before being dropped for not
+// answering the "still there?" prompt.
+function lounge_member_timers_sql($alias) {
+	$confirm = intval(lounge_setting('confirm_seconds'));
+	$confirmLimit = intval(lounge_setting('confirm_seconds') + lounge_setting('confirm_grace_seconds'));
+	return '('. $alias .'.confirmed_at < (NOW() - INTERVAL '. $confirm .' SECOND)) AS confirm_due,
+		GREATEST(0, UNIX_TIMESTAMP('. $alias .'.confirmed_at) + '. $confirmLimit .'
+			- UNIX_TIMESTAMP(NOW())) AS confirm_seconds_left,
+		GREATEST(0, UNIX_TIMESTAMP('. $alias .'.joined_at) + '. intval(lounge_setting('drop_delay_seconds')) .'
+			- UNIX_TIMESTAMP(NOW())) AS drop_seconds_left';
+}
+
+function lounge_queue_timers_sql($alias) {
+	return 'GREATEST(0, UNIX_TIMESTAMP('. $alias .'.locked_at) + '. intval(lounge_setting('lock_wait_seconds')) .' - UNIX_TIMESTAMP(NOW())) AS lock_seconds_left,
+		GREATEST(0, UNIX_TIMESTAMP('. $alias .'.ready_at) + '. intval(lounge_setting('vote_wait_seconds')) .' - UNIX_TIMESTAMP(NOW())) AS vote_seconds_left';
+}
+
+// The lineups a player is in, down to what the mini-player shows of them. null when the query
+// failed: no answer is not the same as not being queued, which would stop the widget's heartbeat.
+function lounge_player_queues_summary($playerId) {
+	$res = mysql_query(
+		'SELECT q.id, q.status, q.locked_at, q.ready_at, q.privgame_key, t.label AS tier_label,
+			'. lounge_queue_timers_sql('q') .',
+			'. lounge_member_timers_sql('m') .',
+			(SELECT COUNT(*) FROM `mklounge_queue_members` c
+				WHERE c.queue=q.id AND c.dropped_at IS NULL) AS players
+		FROM `mklounge_queue_members` m
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue
+			AND q.status IN ("open","locked","voting","drafting","launching","launched")
+		INNER JOIN `mklounge_tiers` t ON t.id=q.tier
+		WHERE m.player="'. intval($playerId) .'" AND m.dropped_at IS NULL
+		ORDER BY m.joined_at'
+	);
+	if (!$res)
+		return null;
+	$queues = array();
+	while ($row = mysql_fetch_array($res)) {
+		$gathering = in_array($row['status'], array('open', 'locked'));
+		$picking = false;
+		if ($row['status'] === 'drafting') {
+			$draft = lounge_draft_state($row['id']);
+			$picking = $draft && count($draft['available']);
+		}
+		$queues[] = array(
+			'id' => intval($row['id']),
+			'tier_label' => $row['tier_label'],
+			'status' => $row['status'],
+			'players' => intval($row['players']),
+			'ready_threshold' => lounge_setting('ready_threshold'),
+			'locked_at' => $row['locked_at'],
+			'lock_seconds_left' => is_null($row['locked_at']) ? null : intval($row['lock_seconds_left']),
+			'vote_seconds_left' => is_null($row['ready_at']) ? null : intval($row['vote_seconds_left']),
+			'draft_picking' => (bool) $picking,
+			'drop_seconds_left' => intval($row['drop_seconds_left']),
+			'confirm_due' => $gathering && intval($row['confirm_due']),
+			'confirm_seconds_left' => intval($row['confirm_seconds_left']),
+			'multicup_id' => ($row['status'] === 'launched') ? lounge_get_season_multicup() : null,
+			'privgame_key' => $row['privgame_key'] ? intval($row['privgame_key']) : null
+		);
+	}
+	return $queues;
+}
+
+function lounge_player_heartbeat($playerId, $minAge) {
+	mysql_query(
+		'UPDATE `mklounge_queue_members` m
+		INNER JOIN `mklounge_queues` q ON q.id=m.queue
+			AND q.status IN ("open","locked","voting","drafting","launching","launched")
+		SET m.last_heartbeat=NOW()
+		WHERE m.player="'. intval($playerId) .'" AND m.dropped_at IS NULL
+		AND m.last_heartbeat < (NOW() - INTERVAL '. intval($minAge) .' SECOND)'
+	);
+}
+
 function lounge_active_member_count($queueId) {
 	$row = mysql_fetch_array(mysql_query(
 		'SELECT COUNT(*) AS n FROM `mklounge_queue_members`
@@ -778,8 +857,7 @@ function lounge_queue_state($queueId, $forPlayerId = null) {
 	$queue = mysql_fetch_array(mysql_query(
 		'SELECT q.*, t.code AS tier_code, t.label AS tier_label,
 			t.min_players,
-			GREATEST(0, UNIX_TIMESTAMP(q.locked_at) + '. intval(lounge_setting('lock_wait_seconds')) .' - UNIX_TIMESTAMP(NOW())) AS lock_seconds_left,
-			GREATEST(0, UNIX_TIMESTAMP(q.ready_at) + '. intval(lounge_setting('vote_wait_seconds')) .' - UNIX_TIMESTAMP(NOW())) AS vote_seconds_left
+			'. lounge_queue_timers_sql('q') .'
 		FROM `mklounge_queues` q
 		INNER JOIN `mklounge_tiers` t ON t.id=q.tier
 		WHERE q.id="'. intval($queueId) .'"'
@@ -791,18 +869,14 @@ function lounge_queue_state($queueId, $forPlayerId = null) {
 	$dropSecondsLeft = 0;
 	if ($forPlayerId) {
 		$me = mysql_fetch_array(mysql_query(
-			'SELECT (confirmed_at < (NOW() - INTERVAL '. intval(lounge_setting('confirm_seconds')) .' SECOND)) AS due,
-				GREATEST(0, UNIX_TIMESTAMP(confirmed_at) + '. intval(lounge_setting('confirm_seconds') + lounge_setting('confirm_grace_seconds')) .'
-					- UNIX_TIMESTAMP(NOW())) AS seconds_left,
-				GREATEST(0, UNIX_TIMESTAMP(joined_at) + '. intval(lounge_setting('drop_delay_seconds')) .'
-					- UNIX_TIMESTAMP(NOW())) AS drop_wait
-			FROM `mklounge_queue_members`
+			'SELECT '. lounge_member_timers_sql('m') .'
+			FROM `mklounge_queue_members` m
 			WHERE queue="'. intval($queueId) .'" AND player="'. intval($forPlayerId) .'" AND dropped_at IS NULL'
 		));
 		if ($me) {
-			$confirmDue = (bool) intval($me['due']);
-			$confirmSecondsLeft = intval($me['seconds_left']);
-			$dropSecondsLeft = intval($me['drop_wait']);
+			$confirmDue = (bool) intval($me['confirm_due']);
+			$confirmSecondsLeft = intval($me['confirm_seconds_left']);
+			$dropSecondsLeft = intval($me['drop_seconds_left']);
 		}
 	}
 	$myVote = null;
@@ -3241,7 +3315,7 @@ function lounge_tick() {
 	$cutoff = intval(lounge_setting('afk_seconds'));
 	$confirmCutoff = intval(lounge_setting('confirm_seconds') + lounge_setting('confirm_grace_seconds'));
 	$afkRes = mysql_query(
-		'SELECT m.queue, m.player FROM `mklounge_queue_members` m
+		'SELECT m.queue, m.player, m.last_heartbeat FROM `mklounge_queue_members` m
 		INNER JOIN `mklounge_queues` q ON q.id=m.queue
 		WHERE m.dropped_at IS NULL
 		AND m.last_heartbeat < (NOW() - INTERVAL '. $cutoff .' SECOND)
@@ -3287,7 +3361,7 @@ function lounge_tick() {
 		);
 		if (!mysql_affected_rows())
 			continue;
-		lounge_log('queue_dropped', array('queue' => $row['queue'], 'player' => $row['player']), array('reason' => 'afk'));
+		lounge_log('queue_dropped', array('queue' => $row['queue'], 'player' => $row['player']), array('reason' => 'afk', 'last_heartbeat' => $row['last_heartbeat']));
 		lounge_add_strike($row['player'], 'afk', array('queue' => $row['queue']));
 	}
 	foreach ($affected as $queueId => $_) {

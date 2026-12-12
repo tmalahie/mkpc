@@ -326,6 +326,7 @@ include('../includes/handleCupOptions.php');
 </script>
 <?php include('../includes/mk/main.php') ?>
 <script type="text/javascript">document.addEventListener("DOMContentLoaded", MarioKart);</script>
+<?php include('../includes/lounge/widget.php'); ?>
 </head>
 <body>
 <div id="mariokartcontainer"></div>
