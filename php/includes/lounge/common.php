@@ -2197,10 +2197,10 @@ function lounge_ladder_rows($limit = 0) {
 	return $rows;
 }
 
-// Who the ladder lists: a player is on it once rated, or as soon as staff place them, as on
-// Lorenzi - so a placed season opens with its ladder already set out.
+// Who the ladder lists: as on Lorenzi, only who has played a rated mogi. A player staff have
+// placed joins it with their first one.
 function lounge_on_ladder_sql($alias) {
-	return '('. $alias .'.games>0 OR '. $alias .'.placed=1)';
+	return $alias .'.games>0';
 }
 
 function lounge_ladder_places() {
@@ -3094,13 +3094,9 @@ function lounge_recompute_season() {
 	$ratings = array();
 	$peaks = array();
 	$ranked = array();
-	// Staff's placements are on the ladder before their first mogi, so they count in its
-	// places. A start recorded when a player was first rated is not: they enter at that mogi.
 	foreach ($staffPlaced as $playerId => $_) {
 		$ratings[$playerId] = $placements[$playerId];
 		$peaks[$playerId] = $placements[$playerId];
-		if (!isset($deleted[$playerId]))
-			$ranked[$playerId] = true;
 	}
 	foreach ($matches as $matchId => $match) {
 		$participants = array();
