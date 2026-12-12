@@ -99,6 +99,27 @@ test('lounge page renders tiers for logged-in user', async ({ page }) => {
 	await expect(tiers.nth(0)).not.toHaveClass(/is-locked/);
 });
 
+test('Tier B is recommended for beginners only to who can queue in it', async ({ page }) => {
+	await login(page);
+	await resetLoungeState(page.request);
+	let eligible = true;
+	await page.route('**/api/lounge/tiers.php', async (route) => {
+		const response = await route.fetch();
+		const state = await response.json();
+		state.tiers.find((t: any) => t.code === 'B').eligible = eligible;
+		await route.fulfill({ response, json: state });
+	});
+
+	await page.goto('http://127.0.0.1:8080/lounge.php');
+	await expect(page.locator('.lounge-tier-advice')).toHaveCount(1);
+	await expect(page.locator('.lounge-tier', { hasText: 'Tier B' }).locator('.lounge-tier-advice')).toBeVisible();
+
+	eligible = false;
+	await page.reload();
+	await expect(page.locator('.lounge-tier', { hasText: 'Tier B' })).toHaveClass(/is-locked/);
+	await expect(page.locator('.lounge-tier-advice')).toHaveCount(0);
+});
+
 test('lounge tab switching works', async ({ page }) => {
 	await login(page);
 	await page.goto('http://127.0.0.1:8080/lounge.php');
