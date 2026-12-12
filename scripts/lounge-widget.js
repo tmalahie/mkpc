@@ -190,8 +190,8 @@
 		if (timer) clearTimeout(timer);
 		timer = null;
 		render();
-		if (!isLoungeOpen())
-			announce();
+		if (queues.length && !isLoungeOpen())
+			loungeAlerts.exclusively(announce);
 		// nothing left to follow, until the lounge says otherwise
 		if (queues.length || !receivedAt || polling)
 			timer = setTimeout(tick, 1000);
@@ -346,7 +346,6 @@
 			setCollapsed(true);
 		});
 		list = el('div', 'lounge-widget-queues', panel);
-		document.body.appendChild(root);
 	}
 
 	function createRow(queueId) {
@@ -364,7 +363,7 @@
 		row.confirm.addEventListener('click', function() {
 			this.blur();
 			act(row, 'confirm.php', function(data) {
-				loungeAlerts.release(queueId, 'confirm');
+				loungeAlerts.exclusively(function() { loungeAlerts.release(queueId, 'confirm'); });
 				mkNotify.clear();
 				if (!data.queue)
 					receive([]);
@@ -457,19 +456,36 @@
 		setText(row.drop, text('Drop', 'Quitter') + (wait ? ' (' + wait + 's)' : ''));
 	}
 
+	// Only the fullscreen element and what is inside it is drawn.
+	function host() {
+		var fullscreen = document.fullscreenElement || document.webkitFullscreenElement;
+		return (fullscreen && (fullscreen !== document.documentElement)) ? fullscreen : document.body;
+	}
+
+	function removeRoot() {
+		if (root.parentNode) root.parentNode.removeChild(root);
+		root = null;
+		rows = {};
+	}
+
 	function render() {
 		var shown = isLoungeOpen() ? [] : queues.filter(function(queue) {
 			return !isInRoom(queue) && !isRoomOpenElsewhere(queue);
 		});
 		if (!shown.length) {
-			if (root) {
-				root.parentNode.removeChild(root);
-				root = null;
-				rows = {};
-			}
+			if (root) removeRoot();
 			return;
 		}
 		if (!root) build();
+		// the game empties the page for its podium, and goes in and out of fullscreen
+		if (root.parentNode !== host()) {
+			host().appendChild(root);
+			// rewriting the page's HTML can leave a copy of the widget that answers to nothing
+			var copies = document.querySelectorAll('.lounge-widget');
+			for (var c = 0; c < copies.length; c++) {
+				if (copies[c] !== root) copies[c].parentNode.removeChild(copies[c]);
+			}
+		}
 
 		var alive = {}, urgent = '', label = '';
 		for (var i = 0; i < shown.length; i++) {

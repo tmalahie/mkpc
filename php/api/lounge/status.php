@@ -17,6 +17,11 @@ if (apcu_add('lounge_widget_tick', 1, LOUNGE_WIDGET_TICK_SECONDS))
 	lounge_tick();
 
 $queues = lounge_player_queues_summary($id);
+if (is_null($queues)) {
+	echo json_encode(array('error' => 'unavailable'));
+	mysql_close();
+	exit;
+}
 if ($queues)
 	lounge_player_heartbeat($id, LOUNGE_WIDGET_HEARTBEAT_SECONDS);
 

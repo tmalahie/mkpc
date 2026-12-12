@@ -762,7 +762,8 @@ function lounge_queue_timers_sql($alias) {
 		GREATEST(0, UNIX_TIMESTAMP('. $alias .'.ready_at) + '. intval(lounge_setting('vote_wait_seconds')) .' - UNIX_TIMESTAMP(NOW())) AS vote_seconds_left';
 }
 
-// The lineups a player is in, down to what the mini-player shows of them.
+// The lineups a player is in, down to what the mini-player shows of them. null when the query
+// failed: no answer is not the same as not being queued, which would stop the widget's heartbeat.
 function lounge_player_queues_summary($playerId) {
 	$res = mysql_query(
 		'SELECT q.id, q.status, q.locked_at, q.ready_at, q.privgame_key, t.label AS tier_label,
@@ -777,6 +778,8 @@ function lounge_player_queues_summary($playerId) {
 		WHERE m.player="'. intval($playerId) .'" AND m.dropped_at IS NULL
 		ORDER BY m.joined_at'
 	);
+	if (!$res)
+		return null;
 	$queues = array();
 	while ($row = mysql_fetch_array($res)) {
 		$gathering = in_array($row['status'], array('open', 'locked'));

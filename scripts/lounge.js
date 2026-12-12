@@ -1724,7 +1724,6 @@
 
 	// While the lineup gathers, the mini-player holds the place on every other page of the
 	// site: going there costs nothing. From the vote on, it has to be answered here.
-	var loadedAt = new Date().getTime();
 	var internalLeaveAt = 0;
 
 	function noteLeave(url) {
@@ -1744,18 +1743,10 @@
 		if (link) noteLeave(link.href);
 	}
 
-	function miniPlayerElsewhere() {
-		try {
-			var polledAt = +localStorage.getItem('lounge.widget.polled') || 0;
-			return (polledAt > loadedAt) && (new Date().getTime() - polledAt < 10000);
-		}
-		catch (e) { return false; }
-	}
-
 	function placeIsKept() {
 		if (!currentQueue || ((currentQueue.status !== 'open') && (currentQueue.status !== 'locked')))
 			return false;
-		return (new Date().getTime() - internalLeaveAt < 2000) || miniPlayerElsewhere();
+		return new Date().getTime() - internalLeaveAt < 2000;
 	}
 
 	function onBeforeUnload(e) {
@@ -1877,9 +1868,11 @@
 		// the lineup is told what it is playing rather than a beat later
 		if ((status === 'launched') || (status === 'drafting') || !loungeAlerts.has(status)) return;
 		// claimed even when nothing is played, so the mini-player does not announce it either
-		var isFirst = loungeAlerts.claimStatus(queue);
-		if (isFirst && wasKnown && loungeAlerts.enabled())
-			loungeAlerts.fire(status, language);
+		loungeAlerts.exclusively(function() {
+			var isFirst = loungeAlerts.claimStatus(queue);
+			if (isFirst && wasKnown && loungeAlerts.enabled())
+				loungeAlerts.fire(status, language);
+		});
 	}
 
 	// The recap is where a waiting player finds out the mogi is on, so it carries the alert the
@@ -1891,9 +1884,11 @@
 		if (!settled) return;
 		announcedStart = true;
 		sawRecap = (queue.status !== 'launched');
-		var isFirst = loungeAlerts.claim(queue.id, 'launched');
-		if (isFirst && wasWatching && loungeAlerts.enabled())
-			loungeAlerts.fire('launched', language);
+		loungeAlerts.exclusively(function() {
+			var isFirst = loungeAlerts.claim(queue.id, 'launched');
+			if (isFirst && wasWatching && loungeAlerts.enabled())
+				loungeAlerts.fire('launched', language);
+		});
 	}
 
 	// "tout les 10-15 min on reçoit un message d'alerte demandant si on est encore dans la
@@ -1928,7 +1923,7 @@
 			announcedConfirm = false;
 			mkNotify.clear();
 			if (data && data.queue) {
-				loungeAlerts.release(data.queue.id, 'confirm');
+				loungeAlerts.exclusively(function() { loungeAlerts.release(data.queue.id, 'confirm'); });
 				currentQueue = data.queue;
 				renderWaiting(currentQueue);
 			}
@@ -1942,8 +1937,10 @@
 		}
 		if (announcedConfirm || !loungeAlerts.enabled()) return;
 		announcedConfirm = true;
-		if (loungeAlerts.claim(queue.id, 'confirm', queue.confirm_seconds_left + 1))
-			loungeAlerts.fire('confirm', language);
+		loungeAlerts.exclusively(function() {
+			if (loungeAlerts.claim(queue.id, 'confirm', queue.confirm_seconds_left + 1))
+				loungeAlerts.fire('confirm', language);
+		});
 	}
 
 	function renderAlertControls() {
@@ -2005,7 +2002,8 @@
 		if (!container) return;
 
 		var wasWatching = (announcedStatus !== null);
-		loungeAlerts.claim(queue.id, 'seen');
+		if (!wasWatching)
+			loungeAlerts.exclusively(function() { loungeAlerts.claim(queue.id, 'seen'); });
 		announceStatus(queue);
 		announceStart(queue, wasWatching);
 		syncVoteMusic(queue.status);

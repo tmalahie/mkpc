@@ -229,6 +229,45 @@ test('the widget stands down where the lounge or the ranked room is already open
 	expect(polls).toBe(1);
 });
 
+test('the widget survives the game going fullscreen and rewriting the page', async ({ page }) => {
+	await stageQueue();
+	await page.goto(BASE_URL + '/index.php');
+	await expect(widgetOf(page)).toBeVisible();
+	await page.goto(BASE_URL + '/mariokart.php');
+	await expect(widgetOf(page)).toBeVisible();
+
+	await page.evaluate(() => document.getElementById('mariokartcontainer')!.requestFullscreen());
+	await expect(page.locator('#mariokartcontainer .lounge-widget-pill')).toBeVisible();
+	await page.evaluate(() => document.exitFullscreen());
+	await expect(page.locator('body > #lounge-widget')).toBeVisible();
+
+	// what the Grand Prix podium does
+	await page.evaluate(() => {
+		document.body.innerHTML = 'podium';
+		document.body.innerHTML += '!';
+	});
+	await expect(widgetOf(page)).toHaveCount(1);
+	await page.evaluate(() => { document.body.innerHTML += '!'; });
+	await page.waitForTimeout(1500);
+	await expect(widgetOf(page)).toHaveCount(1);
+	await widgetOf(page).locator('.lounge-widget-drop').click();
+	await expect(widgetOf(page)).toHaveCount(0);
+});
+
+test('a poll the server could not answer does not end the tracking', async ({ page }) => {
+	await stageQueue();
+	await page.goto(BASE_URL + '/index.php');
+	await expect(widgetOf(page)).toBeVisible();
+	let failed = 0;
+	await page.route('**/api/lounge/status.php', route => {
+		failed++;
+		return route.fulfill({ contentType: 'application/json', body: '{"error":"unavailable"}' });
+	});
+	await expect.poll(() => failed, { timeout: 10000 }).toBeGreaterThan(0);
+	await expect(widgetOf(page)).toBeVisible();
+	expect(await page.evaluate(() => localStorage.getItem('lounge.queued'))).toBe('1');
+});
+
 test('leaving the lounge for the site is free until the vote opens', async ({ page }) => {
 	const queueId = await stageQueue();
 	const dialogs: string[] = [];

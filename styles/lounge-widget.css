@@ -208,3 +208,12 @@ body:has(#coliste) .lounge-widget.is-game {
 		right: 5px;
 	}
 }
+
+/* A fullscreen race keeps its places and laps in the corners: the sky is free. */
+:fullscreen > .lounge-widget.is-game {
+	top: 6px;
+	right: auto;
+	bottom: auto;
+	left: 50%;
+	transform: translateX(-50%);
+}

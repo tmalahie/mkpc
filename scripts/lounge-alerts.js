@@ -97,7 +97,16 @@ var loungeAlerts = (function() {
 		});
 	}
 
+	// Reading the claims and writing one back has to happen in one tab at a time.
+	function exclusively(callback) {
+		if (navigator.locks)
+			navigator.locks.request('lounge.alerts', callback);
+		else
+			callback();
+	}
+
 	return {
+		exclusively: exclusively,
 		enabled: enabled,
 		setEnabled: setEnabled,
 		has: function(key) { return !!MESSAGES[key]; },
