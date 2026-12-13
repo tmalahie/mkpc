@@ -1672,7 +1672,7 @@
 		if (tier.eligible && (tier.code === 'B')) {
 			var advice = document.createElement('p');
 			advice.className = 'lounge-tier-advice';
-			advice.textContent = toLanguage('Recommended for beginners', 'Recommandé pour les débutants');
+			advice.textContent = toLanguage('Recommended for beginners', 'Recommandé aux débutants');
 			card.appendChild(advice);
 		}
 		return card;
