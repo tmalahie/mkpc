@@ -156,7 +156,7 @@ for ($i=0;$category=mysql_fetch_array($categories);$i++) {
 	$beginMonth = new DateTime('now', $timeZone);
 	$beginMonth->modify('first day of this month');
 
-	$getNbMessages = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS nb FROM `mkmessages`'));
+	$getNbMessages = mysql_fetch_array(mysql_query('SELECT SUM(nbmsgs) AS nb FROM `mktopics`'));
 
 	$getTopPlayer = mysql_fetch_array(mysql_query('SELECT j.id,j.nom,p.nbmessages AS nb FROM `mkprofiles` p INNER JOIN `mkjoueurs` j ON p.id=j.id ORDER BY p.nbmessages DESC, p.id ASC LIMIT 1'));
 
