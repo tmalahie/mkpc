@@ -2735,6 +2735,41 @@ test('a gathering lineup is narrated to the tier channel', async ({ page }) => {
 	await cleanupLoungeQueues(loungeBotPattern('discord'));
 });
 
+// A member the tick takes out has left the lineup as surely as one who dropped, and the tier
+// channel's list is what players read to know who they will play with.
+test('a member removed for silence is announced to the tier channel', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	await enableDiscord();
+	const bots = await createLoungeBots(2, 'silentdrop');
+	for (let i = 1; i <= 2; i++) {
+		await login(page, loungeBotName('silentdrop', i), LOUNGE_BOT_PASSWORD);
+		await page.request.post('http://127.0.0.1:8080/api/lounge/join.php', { form: { tier: '1' } });
+	}
+	const sent = async () =>
+		(await sql(`SELECT content FROM mklounge_discord_log WHERE content LIKE '%Mogi List%' ORDER BY id`)) as any[];
+
+	await sql(`DELETE FROM mklounge_discord_log`);
+	await sql(`UPDATE mklounge_queue_members SET confirmed_at = NOW() - INTERVAL 1 DAY WHERE player = ? AND dropped_at IS NULL`, [bots[0]]);
+	await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php');
+	let log = await sent();
+	expect(log).toHaveLength(1);
+	expect(log[0].content).toContain(loungeBotName('silentdrop', 1) + ' has been removed from the mogi (inactive) -- 1 player');
+	expect(log[0].content).not.toContain(loungeBotName('silentdrop', 1) + ']');
+	expect(log[0].content).not.toContain('@here');
+
+	await sql(`DELETE FROM mklounge_discord_log`);
+	await sql(`UPDATE mklounge_queue_members SET last_heartbeat = NOW() - INTERVAL 1 DAY WHERE player = ? AND dropped_at IS NULL`, [bots[1]]);
+	await page.request.post('http://127.0.0.1:8080/api/lounge/tiers.php');
+	log = await sent();
+	expect(log).toHaveLength(1);
+	expect(log[0].content).toContain(loungeBotName('silentdrop', 2) + ' has been removed from the mogi (inactive) -- 0 players');
+
+	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
+	await cleanupLoungeQueues(loungeBotPattern('silentdrop'));
+});
+
 // @here goes out when the lineup becomes a real mogi and when it is one short of full, once
 // each per queue: a player dropping and rejoining around a threshold must not ping it again.
 test('the tier channel is pinged at the minimum and one short of full, once each', async ({ page }) => {
