@@ -146,6 +146,7 @@
 	"forum.register": "Inscription",
 	"forum.forgot_password": "Mot de passe perdu",
 	"forum.search": "Recherche :",
+	"forum.search_log_in_to_see_more_pages": "<a href=\"{url}\">Connectez-vous</a> pour voir les résultats au-delà de la page {page}.",
 	"forum.topic_title": "Titre du topic",
 	"forum.advanced_search": "Recherche avancée",
 	"forum.category": "Catégorie",
