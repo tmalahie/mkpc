@@ -3476,7 +3476,7 @@ function lounge_silent_players() {
 function lounge_drop_silent_players() {
 	if (!lounge_silent_players())
 		return;
-	$strikes = lounge_change_lineups(function() {
+	$result = lounge_change_lineups(function() {
 		$strikes = array();
 		$affected = array();
 		foreach (lounge_silent_players() as $silent) {
@@ -3507,7 +3507,7 @@ function lounge_drop_silent_players() {
 			if ($isBack || !$queueIds)
 				continue;
 			foreach ($queueIds as $queueId) {
-				$affected[$queueId] = true;
+				$affected[$queueId][] = $playerId;
 				lounge_write(
 					'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
 					WHERE queue="'. $queueId .'" AND player="'. $playerId .'" AND dropped_at IS NULL'
@@ -3522,12 +3522,35 @@ function lounge_drop_silent_players() {
 		}
 		foreach ($affected as $queueId => $_)
 			lounge_update_queue_status($queueId);
-		return $strikes;
+		return array('strikes' => $strikes, 'dropped' => $affected);
 	}, false);
-	if (!$strikes)
+	if (!$result)
 		return;
-	foreach ($strikes as $playerId => $queueId)
+	foreach ($result['strikes'] as $playerId => $queueId)
 		lounge_add_strike($playerId, 'afk', array('queue' => $queueId));
+	lounge_announce_silent_drops($result['dropped']);
+}
+
+// The tier channel's list is the one players watch to know who they will play with, so a
+// member taken out for silence is announced like one who dropped.
+function lounge_announce_silent_drops($dropped) {
+	if (!$dropped)
+		return;
+	require_once(__DIR__ .'/discord.php');
+	foreach ($dropped as $queueId => $playerIds) {
+		$names = array();
+		$res = mysql_query('SELECT nom FROM `mkjoueurs` WHERE id IN ('. implode(',', array_map('intval', $playerIds)) .') ORDER BY nom');
+		while ($row = mysql_fetch_array($res))
+			$names[] = $row['nom'];
+		$queue = lounge_queue_state($queueId);
+		if (!$queue || !$names)
+			continue;
+		$count = count($queue['members']);
+		lounge_discord_announce(
+			$queueId,
+			implode(', ', $names) .' '. ((count($names) > 1) ? 'have' : 'has') .' been removed from the mogi (inactive) -- '. $count .' player'. (($count === 1) ? '' : 's')
+		);
+	}
 }
 
 function lounge_tick() {
