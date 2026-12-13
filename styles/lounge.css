@@ -373,7 +373,7 @@ a {
 
 .lounge-tier-advice {
 	margin: 0 auto -5px;
-	padding: 0 5px;
+	padding: 0 4px;
 	height: 14px;
 	line-height: 14px;
 	color: var(--lounge-hot);
@@ -382,6 +382,9 @@ a {
 	text-transform: uppercase;
 	white-space: nowrap;
 	text-shadow: 0 1px 2px #000, 0 0 4px #000;
+  max-width: 100%;
+  overflow: hidden;
+	text-overflow: ellipsis;
 }
 
 .lounge-tier-title {
