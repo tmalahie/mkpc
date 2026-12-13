@@ -23,7 +23,7 @@ if ($id) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>CT Lounge - Mario Kart PC</title>
-<link rel="stylesheet" type="text/css" href="styles/lounge.css?reload=15" />
+<link rel="stylesheet" type="text/css" href="styles/lounge.css?reload=16" />
 <script type="text/javascript">
 var language = <?php echo $language ? 'true':'false'; ?>;
 var mId = <?php echo $id ? intval($id) : 'null'; ?>;
@@ -33,7 +33,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 <script type="text/javascript" src="scripts/xhr.js"></script>
 <script type="text/javascript" src="scripts/notify.js?reload=1"></script>
 <script type="text/javascript" src="scripts/lounge-alerts.js?reload=2"></script>
-<script type="text/javascript" src="scripts/lounge.js?reload=21" defer></script>
+<script type="text/javascript" src="scripts/lounge.js?reload=22" defer></script>
 </head>
 <body>
 <?php if (!$id) { ?>
