@@ -1634,8 +1634,16 @@
 	}
 
 	function tierCard(tier) {
-		var card = document.createElement('div');
+		var card = document.createElement('fieldset');
 		card.className = 'lounge-tier' + (tier.eligible ? '' : ' is-locked');
+
+		if (tier.eligible && (tier.code === 'B')) {
+			card.className += ' has-advice';
+			var advice = document.createElement('legend');
+			advice.className = 'lounge-tier-advice';
+			advice.textContent = toLanguage('Recommended for beginners', 'Recommandé aux débutants');
+			card.appendChild(advice);
+		}
 
 		var title = document.createElement('h3');
 		title.className = 'lounge-tier-title';
@@ -1668,13 +1676,6 @@
 			btn.addEventListener('click', onJoinClick);
 		}
 		card.appendChild(btn);
-
-		if (tier.eligible && (tier.code === 'B')) {
-			var advice = document.createElement('p');
-			advice.className = 'lounge-tier-advice';
-			advice.textContent = toLanguage('Recommended for beginners', 'Recommandé aux débutants');
-			card.appendChild(advice);
-		}
 		return card;
 	}
 
