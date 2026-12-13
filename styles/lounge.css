@@ -359,26 +359,28 @@ a {
 	color: var(--lounge-off);
 }
 
-/* Under the card rather than in it, so every tier card keeps the same height. */
-.lounge-tiers.has-advice {
-	row-gap: 28px;
-	padding-bottom: 20px;
+/* A legend in the card's top border, the way the editor's fieldsets are labelled: the border
+   is drawn through the legend's middle, so the card is raised and its content pulled up by
+   half the legend's height to stay level with the other cards. */
+.lounge-tier {
+	margin: 0;
+	min-width: 0;
 }
 
 .lounge-tier.has-advice {
-	position: relative;
+	margin-top: -7px;
 }
 
 .lounge-tier-advice {
-	position: absolute;
-	top: 100%;
-	left: 0;
-	right: 0;
-	margin: 5px 0 0;
+	margin: 0 auto -5px;
+	padding: 0 5px;
+	height: 14px;
+	line-height: 14px;
 	color: var(--lounge-hot);
 	font-size: 11px;
 	font-weight: bold;
 	text-transform: uppercase;
+	white-space: nowrap;
 	text-shadow: 0 1px 2px #000, 0 0 4px #000;
 }
 
