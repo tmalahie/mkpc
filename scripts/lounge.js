@@ -1670,6 +1670,7 @@
 		card.appendChild(btn);
 
 		if (tier.eligible && (tier.code === 'B')) {
+			card.className += ' has-advice';
 			var advice = document.createElement('p');
 			advice.className = 'lounge-tier-advice';
 			advice.textContent = toLanguage('Recommended for beginners', 'Recommandé aux débutants');
@@ -1678,12 +1679,17 @@
 		return card;
 	}
 
+	function markAdvice(grid) {
+		grid.classList.toggle('has-advice', !!grid.querySelector('.lounge-tier-advice'));
+	}
+
 	function renderTiers(tiers) {
 		var container = $('lounge-tiers');
 		if (!container) return;
 		container.innerHTML = '';
 		for (var i = 0; i < tiers.length; i++)
 			container.appendChild(tierCard(tiers[i]));
+		markAdvice(container);
 	}
 
 	// What else a waiting player could queue in: nothing once a lineup has gathered around them.
@@ -1712,6 +1718,7 @@
 		grid.className = 'lounge-tiers';
 		for (var i = 0; i < others.length; i++)
 			grid.appendChild(tierCard(others[i]));
+		markAdvice(grid);
 		container.appendChild(grid);
 	}
 
