@@ -9533,11 +9533,10 @@ var itemBehaviors = {
 						fSprite.aimap = 0;
 						aipoints = lMap.aipoints[fSprite.aimap] || [];
 					}
-					if (!aipoints.length)
-						fSprite.aipoint = -1;
+					var noRoute = !aipoints.length;
 					var dSpeed = 15*relSpeed * spdMult;
 					var aX = fSprite.x, aY = fSprite.y;
-					while (dSpeed > 0) {
+					while (dSpeed > 0 && !noRoute) {
 						var target = aipoints[fSprite.aipoint];
 						if (!target) {
 							fSprite.aipoint = 0;
@@ -9565,15 +9564,15 @@ var itemBehaviors = {
 					cible = findFirstRacingPlayer(fSprite);
 				var oKart = aKarts[cible];
 				var fDist2 = (oKart.x-fSprite.x)*(oKart.x-fSprite.x) + (oKart.y-fSprite.y)*(oKart.y-fSprite.y);
-				if ((fDist2 < 20000) || isBB) {
-					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB) {
+				if ((fDist2 < 20000) || isBB || noRoute) {
+					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB || noRoute) {
 						fSprite.target = oKart.id;
 						if (isOnline)
 							syncItems.push(fSprite);
 					}
 					if (fSprite.target != -1) {
 						var aDist2 = (oKart.x-aX)*(oKart.x-aX) + (oKart.y-aY)*(oKart.y-aY);
-						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB)
+						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB || noRoute)
 							fSprite.aipoint = -1;
 					}
 				}
@@ -9719,13 +9718,11 @@ var itemBehaviors = {
 				var isBB = (course == "BB");
 				if (!isBB) {
 					var aipoints = oMap.aipoints[fSprite.aimap] || [];
-					if (!aipoints.length)
-						fSprite.aipoint = -1;
+					var noRoute = !aipoints.length;
 					var dSpeed = 15*relSpeed * spdMult;
 					var aX = fSprite.x, aY = fSprite.y;
-					while (dSpeed > 0) {
+					while (dSpeed > 0 && !noRoute) {
 						var target = aipoints[fSprite.aipoint];
-						if (!target) break;
 						var dist = Math.hypot(target[0]-fSprite.x, target[1]-fSprite.y);
 						if (dist > dSpeed) {
 							fSprite.x += (target[0]-fSprite.x)*dSpeed/dist;
@@ -9758,15 +9755,15 @@ var itemBehaviors = {
 				}
 				var oKart = aKarts[cible];
 				var fDist2 = (oKart.x-fSprite.x)*(oKart.x-fSprite.x) + (oKart.y-fSprite.y)*(oKart.y-fSprite.y);
-				if ((fDist2 < 20000) || isBB) {
-					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB) {
+				if ((fDist2 < 20000) || isBB || noRoute) {
+					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB || noRoute) {
 						fSprite.target = oKart.id;
 						if (isOnline)
 							syncItems.push(fSprite);
 					}
 					if (fSprite.target != -1) {
 						var aDist2 = (oKart.x-aX)*(oKart.x-aX) + (oKart.y-aY)*(oKart.y-aY);
-						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB)
+						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB || noRoute)
 							fSprite.aipoint = -1;
 					}
 				}
