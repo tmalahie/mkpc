@@ -266,8 +266,12 @@ if ($id) {
 				}
 				if ($spectatorId)
 					mysql_query('UPDATE `mkspectators` SET state="joined" WHERE id="'. $spectatorId .'" AND state="pending"');
+				function getRankRatio($i,$nbScores) {
+					// a lone scorer is both first and last: count them as first
+					return ($nbScores > 1) ? ($nbScores-$i-1)/($nbScores-1) : 1;
+				}
 				function getScoreInc($i,$score,$nbScores,$total) {
-					$coeff = (($nbScores-$i-1)/($nbScores-1))-($score/$total);
+					$coeff = getRankRatio($i,$nbScores)-($score/$total);
 					$coeff *= pow(2,$coeff);
 					return $coeff*(($coeff<0)?$score:max(20000-$score,5000))/80;
 				}
@@ -351,7 +355,7 @@ if ($id) {
 							if ($isLocal) {
 								if (empty($courseRules->ptDistrib->value)) {
 									$maxPts = round($nbScores*1.25);
-									$xPts = ($nbScores-$i-1)/($nbScores-1);
+									$xPts = getRankRatio($i,$nbScores);
 									$inc = round($maxPts*(exp($xPts)-1)/(M_E-1));
 									if ($nbScores == 12) {
 										// hardcoded scores to fit wii point system
