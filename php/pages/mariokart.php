@@ -34,6 +34,7 @@ include('../includes/o_online.php');
 var page = "MK";
 var selectedPlayers = <?php echo (isset($_COOKIE['mkplayers']) && preg_match('#^[0-9]+$#', $_COOKIE['mkplayers']) ? $_COOKIE['mkplayers']:8); ?>;
 var selectedTeams = <?php echo (isset($_COOKIE['mkteam']) ? intval($_COOKIE['mkteam']):0); ?>;
+var knockoutAvailable = <?php require_once('../includes/knockout.php'); echo isKnockoutAvailable() ? 'true':'false'; ?>;
 var selectedDifficulty = <?php echo (isset($_COOKIE['mkdifficulty']) ? intval($_COOKIE['mkdifficulty']):1); ?>;
 var language = <?php echo ($language ? 'true':'false'); ?>;
 var loungeRegular = <?php echo $loungeRegular ? 'true':'false'; ?>;
