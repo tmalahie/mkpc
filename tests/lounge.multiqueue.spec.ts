@@ -232,7 +232,7 @@ test('players joining, leaving, answering and polling all at once never end up i
 
 test('silence in three queues costs one strike, and a sign of life in one counts for all', async () => {
 	const [player, witness, second] = await createPlayers(3);
-	await sql(`UPDATE mklounge_players SET mmr = 1200 WHERE player = ?`, [player.id]);
+	await sql(`UPDATE mklounge_players SET mmr = 1100 WHERE player = ?`, [player.id]);
 	for (const tier of ['all', 'B', 'A']) await join(player, tier);
 	expect(await tiersOf(player)).toEqual(['all', 'B', 'A']);
 
@@ -338,7 +338,7 @@ test('the waiting screen shows every queue, lets the player join another and dro
 
 test('on a phone, in French, the waiting screen fits with several queues', async ({ page }) => {
 	const [player] = await createPlayers(1);
-	await sql(`UPDATE mklounge_players SET mmr = 1200 WHERE player = ?`, [player.id]);
+	await sql(`UPDATE mklounge_players SET mmr = 1100 WHERE player = ?`, [player.id]);
 	await join(player, 'all');
 	await join(player, 'B');
 	await page.setViewportSize({ width: 360, height: 640 });

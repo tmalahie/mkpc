@@ -69,6 +69,7 @@ A few rules keep them painless:
 - **Keep the previous code working**: the deploy pulls the code a few seconds before the migrations run. Add before you remove, and remove a column only once no deployed code reads it.
 - **Use a `.php` migration for data changes that need logic**. It runs with the site's database connection (`$dbh`, `mysql_query()`), and any error stops it.
 - **Never edit a migration that has been deployed**: write a new one.
+- **Delete migrations once production has run them**, along with their `mkmigrations` rows in `setup.sql`. Production is the only long-lived database (the test server shares it), and `setup.sql` already holds the end state. If your local database is older than the migrations removed, rebuild it from `setup.sql`, or run them from git history.
 
 # Translations
 
