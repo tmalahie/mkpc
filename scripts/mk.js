@@ -3888,7 +3888,7 @@ function startGame() {
 			size : 1,
 			sprite : new Sprite(joueur),
 			cpu : false,
-			aipoints : oMap.aipoints[0],
+			aipoints : oMap.aipoints[0] || [],
 			conditionOverrides : [],
 
 			tourne : 0,
@@ -4008,7 +4008,7 @@ function startGame() {
 			cpu : true,
 			aipoint : 0,
 			lastAItime : 0,
-			aipoints : oMap.aipoints[0],
+			aipoints : oMap.aipoints[0] || [],
 			maxspeed : 5.7,
 			maxspeed0: 5.7,
 			conditionOverrides: oMap.initialConditionOverrides ? oMap.initialConditionOverrides.slice() : [],
@@ -4264,7 +4264,7 @@ function startGame() {
 
 					cpu : false,
 					aipoint : 0,
-					aipoints : oMap.aipoints[0],
+					aipoints : oMap.aipoints[0] || [],
 					maxspeed : 5.7,
 					maxspeed0 : 5.7,
 					conditionOverrides: oMap.initialConditionOverrides ? oMap.initialConditionOverrides.slice() : [],
@@ -9531,11 +9531,12 @@ var itemBehaviors = {
 					var aipoints = lMap.aipoints[fSprite.aimap];
 					if (!aipoints) {
 						fSprite.aimap = 0;
-						aipoints = lMap.aipoints[fSprite.aimap];
+						aipoints = lMap.aipoints[fSprite.aimap] || [];
 					}
+					var noRoute = !aipoints.length;
 					var dSpeed = 15*relSpeed * spdMult;
 					var aX = fSprite.x, aY = fSprite.y;
-					while (dSpeed > 0) {
+					while (dSpeed > 0 && !noRoute) {
 						var target = aipoints[fSprite.aipoint];
 						if (!target) {
 							fSprite.aipoint = 0;
@@ -9563,15 +9564,15 @@ var itemBehaviors = {
 					cible = findFirstRacingPlayer(fSprite);
 				var oKart = aKarts[cible];
 				var fDist2 = (oKart.x-fSprite.x)*(oKart.x-fSprite.x) + (oKart.y-fSprite.y)*(oKart.y-fSprite.y);
-				if ((fDist2 < 20000) || isBB) {
-					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB) {
+				if ((fDist2 < 20000) || isBB || noRoute) {
+					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB || noRoute) {
 						fSprite.target = oKart.id;
 						if (isOnline)
 							syncItems.push(fSprite);
 					}
 					if (fSprite.target != -1) {
 						var aDist2 = (oKart.x-aX)*(oKart.x-aX) + (oKart.y-aY)*(oKart.y-aY);
-						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB)
+						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB || noRoute)
 							fSprite.aipoint = -1;
 					}
 				}
@@ -9716,10 +9717,11 @@ var itemBehaviors = {
 			else {
 				var isBB = (course == "BB");
 				if (!isBB) {
-					var aipoints = oMap.aipoints[fSprite.aimap];
+					var aipoints = oMap.aipoints[fSprite.aimap] || [];
+					var noRoute = !aipoints.length;
 					var dSpeed = 15*relSpeed * spdMult;
 					var aX = fSprite.x, aY = fSprite.y;
-					while (dSpeed > 0) {
+					while (dSpeed > 0 && !noRoute) {
 						var target = aipoints[fSprite.aipoint];
 						var dist = Math.hypot(target[0]-fSprite.x, target[1]-fSprite.y);
 						if (dist > dSpeed) {
@@ -9753,15 +9755,15 @@ var itemBehaviors = {
 				}
 				var oKart = aKarts[cible];
 				var fDist2 = (oKart.x-fSprite.x)*(oKart.x-fSprite.x) + (oKart.y-fSprite.y)*(oKart.y-fSprite.y);
-				if ((fDist2 < 20000) || isBB) {
-					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB) {
+				if ((fDist2 < 20000) || isBB || noRoute) {
+					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB || noRoute) {
 						fSprite.target = oKart.id;
 						if (isOnline)
 							syncItems.push(fSprite);
 					}
 					if (fSprite.target != -1) {
 						var aDist2 = (oKart.x-aX)*(oKart.x-aX) + (oKart.y-aY)*(oKart.y-aY);
-						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB)
+						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB || noRoute)
 							fSprite.aipoint = -1;
 					}
 				}
@@ -20313,7 +20315,7 @@ function move(getId, triggered) {
 					if ($speedometers[getId])
 						$speedometers[getId].style.display = "none";
 					oKart.aipoint = 0;
-					oKart.aipoints = lMap.aipoints[0];
+					oKart.aipoints = lMap.aipoints[0] || [];
 					oKart.lastAItime = 0;
 					oKart.maxspeed = 5.7;
 					oKart.maxspeed0 = oKart.maxspeed;
@@ -22927,9 +22929,14 @@ function runOneFrame() {
 					oKart.cpu = true;
 					oKart.aipoint = 0;
 					var lMap = getCurrentLMap(lMaps.length);
-					oKart.aipoints = lMap.aipoints[0];
+					oKart.aipoints = lMap.aipoints[0] || [];
 					oKart.tours = oMap.tours+1;
 					oKart.demitours = 0;
+					oKart.lastcp = {
+						x: oKart.x,
+						y: oKart.y,
+						rotation: oKart.rotation
+					};
 					oKart.lastAItime = 0;
 					oKart.arme = false;
 					oKart.stopDrifting();
