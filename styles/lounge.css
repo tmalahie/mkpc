@@ -267,7 +267,7 @@ a {
 
 .lounge-tiers {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
 	gap: 10px;
 }
 
@@ -377,7 +377,7 @@ a {
 	height: 14px;
 	line-height: 14px;
 	color: var(--lounge-hot);
-	font-size: 11px;
+	font-size: 10px;
 	font-weight: bold;
 	text-transform: uppercase;
 	white-space: nowrap;
