@@ -271,6 +271,8 @@ if ($id) {
 					return ($nbScores > 1) ? ($nbScores-$i-1)/($nbScores-1) : 1;
 				}
 				function getScoreInc($i,$score,$nbScores,$total) {
+					if (!$total)
+						return 0;
 					$coeff = getRankRatio($i,$nbScores)-($score/$total);
 					$coeff *= pow(2,$coeff);
 					return $coeff*(($coeff<0)?$score:max(20000-$score,5000))/80;
@@ -377,10 +379,8 @@ if ($id) {
 							$team = $player['team'];
 							$inc = $ptsPerTeam[$team]*$ptsProrata[$i]/$ptsProrataTotal[$team];
 						}
-						elseif ($total)
-							$inc = getScoreInc($i,$score,$nbScores,$total);
 						else
-							$inc = 0;
+							$inc = getScoreInc($i,$score,$nbScores,$total);
 						$inc = round($inc);
 						$i++;
 					}
