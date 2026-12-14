@@ -75,7 +75,7 @@ CREATE TABLE `ip_bans` (
   `ip3` int(10) unsigned NOT NULL,
   `ip4` int(10) unsigned NOT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp() INVISIBLE,
-  UNIQUE KEY `player` (`player`,`ip1`,`ip2`,`ip3`,`ip4`)
+  PRIMARY KEY (`player`,`ip1`,`ip2`,`ip3`,`ip4`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -165,7 +165,7 @@ CREATE TABLE `mkavis` (
   `identifiant3` int(11) unsigned NOT NULL,
   `identifiant4` int(11) unsigned NOT NULL,
   `note` float NOT NULL,
-  UNIQUE KEY `circuit` (`circuit`,`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`)
+  PRIMARY KEY (`circuit`,`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -174,7 +174,7 @@ CREATE TABLE `mkawarded` (
   `user` int(11) NOT NULL,
   `award` int(11) NOT NULL,
   `value` varchar(255) NOT NULL,
-  UNIQUE KEY `user` (`user`,`award`)
+  PRIMARY KEY (`user`,`award`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -239,7 +239,7 @@ CREATE TABLE `mkbans` (
   `msg` text NOT NULL,
   `ban_date` timestamp NOT NULL DEFAULT current_timestamp(),
   `end_date` date DEFAULT NULL,
-  UNIQUE KEY `player` (`player`)
+  PRIMARY KEY (`player`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -268,7 +268,7 @@ CREATE TABLE `mkbgs` (
 CREATE TABLE `mkbrowsers` (
   `player` int(11) NOT NULL,
   `browser` varchar(255) CHARACTER SET latin1 COLLATE latin1_general_ci NOT NULL,
-  UNIQUE KEY `id` (`player`,`browser`)
+  PRIMARY KEY (`player`,`browser`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -725,7 +725,7 @@ CREATE TABLE `mkf` (
 CREATE TABLE `mkfollowers` (
   `user` int(11) NOT NULL,
   `topic` int(11) NOT NULL,
-  UNIQUE KEY `user` (`user`,`topic`)
+  PRIMARY KEY (`user`,`topic`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -914,7 +914,7 @@ CREATE TABLE `mkidentifiants` (
 CREATE TABLE `mkignores` (
   `ignorer` int(10) unsigned NOT NULL,
   `ignored` int(10) unsigned NOT NULL,
-  UNIQUE KEY `ignorer` (`ignorer`,`ignored`)
+  PRIMARY KEY (`ignorer`,`ignored`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -926,7 +926,7 @@ CREATE TABLE `mkinvitations` (
   `connecte` int(10) unsigned NOT NULL,
   `message` text NOT NULL,
   `battle` tinyint(1) NOT NULL,
-  UNIQUE KEY `demandeur` (`demandeur`,`receveur`,`battle`)
+  PRIMARY KEY (`demandeur`,`receveur`,`battle`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -946,7 +946,7 @@ CREATE TABLE `mkips` (
   `ip2` int(10) unsigned NOT NULL,
   `ip3` int(10) unsigned NOT NULL,
   `ip4` int(10) unsigned NOT NULL,
-  UNIQUE KEY `player` (`player`,`ip1`,`ip2`,`ip3`,`ip4`)
+  PRIMARY KEY (`player`,`ip1`,`ip2`,`ip3`,`ip4`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1257,7 +1257,7 @@ CREATE TABLE `mkmcups_tracks` (
   `mcup` int(11) NOT NULL,
   `ordering` tinyint(4) NOT NULL,
   `cup` int(11) NOT NULL,
-  UNIQUE KEY `mcup` (`mcup`,`ordering`)
+  PRIMARY KEY (`mcup`,`ordering`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1387,7 +1387,7 @@ CREATE TABLE `mknotes` (
   `identifiant3` int(10) unsigned NOT NULL,
   `identifiant4` int(10) unsigned NOT NULL,
   `note` tinyint(1) NOT NULL,
-  UNIQUE KEY `id` (`circuit`,`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`)
+  PRIMARY KEY (`circuit`,`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1718,7 +1718,7 @@ CREATE TABLE `mkrecords_bkp` (
   `type` enum('circuits','mkcircuits') CHARACTER SET latin1 COLLATE latin1_general_ci NOT NULL,
   `circuit` int(10) NOT NULL,
   `temps` smallint(6) unsigned NOT NULL,
-  UNIQUE KEY `ip` (`nom`,`type`,`circuit`),
+  PRIMARY KEY (`nom`,`type`,`circuit`),
   KEY `date` (`date`),
   KEY `perso` (`perso`(250))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -1755,7 +1755,7 @@ CREATE TABLE `mkreportshist` (
 CREATE TABLE `mkrights` (
   `player` int(11) NOT NULL,
   `privilege` enum('admin','moderator','organizer','publisher','clvalidator','lounge') CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL,
-  UNIQUE KEY `player` (`player`,`privilege`)
+  PRIMARY KEY (`player`,`privilege`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1916,7 +1916,7 @@ CREATE TABLE `mkvisites` (
   `ip3` tinyint(11) unsigned NOT NULL,
   `ip4` tinyint(11) unsigned NOT NULL,
   `page` enum('mariokart','index') CHARACTER SET latin1 COLLATE latin1_general_ci NOT NULL,
-  UNIQUE KEY `ip1` (`ip1`,`ip2`,`ip3`,`ip4`)
+  PRIMARY KEY (`ip1`,`ip2`,`ip3`,`ip4`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1978,7 +1978,7 @@ CREATE TABLE `notes` (
   `identifiant3` int(10) unsigned NOT NULL,
   `identifiant4` int(10) unsigned NOT NULL,
   `note` float NOT NULL,
-  UNIQUE KEY `circuit` (`circuit`,`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`)
+  PRIMARY KEY (`circuit`,`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1996,7 +1996,7 @@ CREATE TABLE `ratings` (
   `identifiant3` int(10) unsigned NOT NULL,
   `identifiant4` int(10) unsigned NOT NULL,
   `note` tinyint(1) NOT NULL,
-  UNIQUE KEY `id` (`circuit`,`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`)
+  PRIMARY KEY (`circuit`,`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -2011,7 +2011,7 @@ CREATE TABLE `records_bkp` (
   `perso` varchar(255) NOT NULL,
   `circuit` enum('Circuit Mario 1','Plaine Donut 1','Plage Koopa 1','Île Choco 1','Lac Vanille 1','Vallée Fantôme 1','Circuit Mario 2','Château de Bowser 1','Plaine Donut 2','Château de Bowser 2','Île Choco 2','Circuit Mario 3','Plage Koopa 2','Lac Vanille 2','Vallée Fantôme 2','Plaine Donut 3','Vallée Fantôme 3','Circuit Mario 4','Château de Bowser 3','Route Arc-en-Ciel','Circuit Peach','Plage Maskass','Bord du Fleuve','Château de Bowser I','Circuit Mario','Lac Boo','Pays Fromage','Château de Bowser II','Circuit Luigi','Jardin volant','Île Cheep-Cheep','Pays Crépuscule','Royaume Sorbet','Route Ruban','Désert Yoshi','Château de Bowser III','Bord du Lac','Jetée cassée','Château de Bowser IV','Route  Arc-en-Ciel') CHARACTER SET latin1 COLLATE latin1_general_ci NOT NULL,
   `temps` smallint(6) unsigned NOT NULL,
-  UNIQUE KEY `nom` (`nom`,`circuit`) USING BTREE,
+  PRIMARY KEY (`nom`,`circuit`) USING BTREE,
   KEY `perso` (`perso`(250)),
   KEY `circuit` (`circuit`,`temps`),
   KEY `ip` (`identifiant`,`identifiant2`,`identifiant3`,`identifiant4`),
@@ -2462,3 +2462,24 @@ INSERT INTO mkmigrations SET name="20261207-1900-lounge-match-players-arrived.sq
 INSERT INTO mkmigrations SET name="20261207-2200-lounge-disconnect-grace.sql";
 INSERT INTO mkmigrations SET name="20261207-2300-lounge-discord-threshold-pings.sql";
 INSERT INTO mkmigrations SET name="20261208-2330-mkmessages-topic-author-date-indexes.sql";
+INSERT INTO mkmigrations SET name="20261214-0100-innodb-small-tables.sql";
+INSERT INTO mkmigrations SET name="20261214-0101-innodb-medium-tables.sql";
+INSERT INTO mkmigrations SET name="20261214-0102-innodb-mkcomments.sql";
+INSERT INTO mkmigrations SET name="20261214-0103-innodb-mkprofiles.sql";
+INSERT INTO mkmigrations SET name="20261214-0104-innodb-mkcircuits.sql";
+INSERT INTO mkmigrations SET name="20261214-0105-innodb-mkracehist.sql";
+INSERT INTO mkmigrations SET name="20261214-0106-innodb-circuits.sql";
+INSERT INTO mkmigrations SET name="20261214-0107-innodb-mkjoueurs.sql";
+INSERT INTO mkmigrations SET name="20261214-0108-innodb-mkprivgame.sql";
+INSERT INTO mkmigrations SET name="20261214-0109-innodb-mko.sql";
+INSERT INTO mkmigrations SET name="20261214-0110-innodb-mkbrowsers.sql";
+INSERT INTO mkmigrations SET name="20261214-0111-innodb-mkt.sql";
+INSERT INTO mkmigrations SET name="20261214-0112-innodb-mkchisto.sql";
+INSERT INTO mkmigrations SET name="20261214-0113-innodb-mkchat.sql";
+INSERT INTO mkmigrations SET name="20261214-0114-innodb-previouspages.sql";
+INSERT INTO mkmigrations SET name="20261214-0115-innodb-mkp.sql";
+INSERT INTO mkmigrations SET name="20261214-0116-innodb-mksaves.sql";
+INSERT INTO mkmigrations SET name="20261214-0117-innodb-mkmessages.sql";
+INSERT INTO mkmigrations SET name="20261214-0118-innodb-mknotifs.sql";
+INSERT INTO mkmigrations SET name="20261214-0119-innodb-mkmatches.sql";
+INSERT INTO mkmigrations SET name="20261214-0120-innodb-mkchats.sql";
