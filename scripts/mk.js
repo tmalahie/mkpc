@@ -7419,7 +7419,7 @@ function Sprite(strSprite) {
 			//var oY = iY-fSpriteHeight*((this.z?window.aaa:0)+1) + fSpriteSize/2;
 
 			var iLeft = Math.round(iX - fSpriteSize/2);
-			if (isNaN(oY) || oY > iHeight * iScreenScale || (iY+iZ*iScreenScale) < 9 * iScreenScale || (this.cullOffscreen && ((iLeft+Math.round(fSpriteSize) <= 0) || (iLeft >= iWidth * iScreenScale)))) {
+			if (isNaN(oY) || oY > iHeight * iScreenScale || (iY+iZ*iScreenScale) < 9 * iScreenScale || (this.cullOffscreen && !oCtSprites[i][0].style.transform && ((iLeft+Math.round(fSpriteSize) <= 0) || (iLeft >= iWidth * iScreenScale)))) {
 				oCtSprites[i][0].style.display = "none";
 				return;
 			}
