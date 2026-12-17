@@ -336,7 +336,7 @@ function includeShareLib() {
     if (isset($nid))
         echo 'var commentCircuit = '.$nid.', commentType = "'. $creationType.'", circuitPrefix = "'. ($cPrefix ? addSlashes(htmlspecialchars($cPrefix)) : '') .'";';
     ?>
-	circuitName = "<?php echo addSlashes(htmlEscapeCircuitNames($cName)) ?>", circuitAuthor = "<?php echo addSlashes(htmlEscapeCircuitNames($cAuteur)) ?>", circuitDesc = <?php echo json_encode($cDesc) ?>, commentsLocked = <?php echo $commentsLocked ? 'true':'false' ?>, circuitNote = <?php echo $pNote ?>, circuitNotes = <?php echo $pNotes ?>,
+	circuitName = "<?php echo addSlashes(htmlEscapeCircuitNames($cName)) ?>", circuitAuthor = "<?php echo addSlashes(htmlEscapeCircuitNames($cAuteur)) ?>", circuitDesc = <?php echo json_encode($cDesc) ?>, commentsLocked = <?php echo intval($commentsLocked) ?>, circuitNote = <?php echo $pNote ?>, circuitNotes = <?php echo $pNotes ?>,
 	circuitDate = "<?php echo formatDate($cDate); ?>";
 	var circuitUser = <?php echo findCircuitUser($cAuteur,$nid,$creationType); ?>;
     <?php
