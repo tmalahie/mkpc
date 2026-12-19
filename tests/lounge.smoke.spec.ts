@@ -1542,6 +1542,7 @@ test('the launched link carries the lounge lightning settings', async ({ page })
 
 	const distrib = (await rulesFor(queueId)).itemDistrib;
 	expect(distrib.lightningx2).toBe(1);
+	expect(distrib.lightningrank).toBe(1);
 	// "leave all other categories ticked": every other flag must stay at its default,
 	// which the options screen expresses by leaving the key out entirely.
 	expect(distrib.lightninglast).toBeUndefined();
