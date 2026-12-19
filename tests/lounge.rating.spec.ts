@@ -527,13 +527,19 @@ test('a lineup too small to race is voided instead, at the absentees\' expense',
 	expect(match.cancelled_reason).toBe('no_show');
 
 	const rows: any = await sql(
-		`SELECT mp.player, mp.mmr_before, mp.mmr_after, mp.mmr_penalty, p.mmr
+		`SELECT mp.player, mp.mmr_before, mp.mmr_after, mp.mmr_penalty, mp.strike_reason, p.mmr, p.strikes,
+			(SELECT COUNT(*) FROM mklounge_strikes s WHERE s.player = mp.player AND s.\`match\` = mp.\`match\`) AS strike_rows
 		 FROM mklounge_match_players mp JOIN mklounge_players p ON p.player = mp.player AND p.season = 1
 		 WHERE mp.\`match\` = ? ORDER BY mp.player`, [matchId]);
 	const present = rows.find((r: any) => r.player === players[0]);
 	expect(present.mmr_after).toBeNull();
 	expect(Number(present.mmr)).toBe(600);
+	expect(present.strikes).toBe(0);
+	// "en cas de cancel c'est tjrs -50 + 2 strikes": the no-show strike plus one, not three
 	for (const absent of rows.filter((r: any) => r.player !== players[0])) {
+		expect(absent.strike_reason).toBe('no_show');
+		expect(absent.strikes).toBe(2);
+		expect(Number(absent.strike_rows)).toBe(2);
 		expect(Number(absent.mmr_penalty)).toBe(-50);
 		expect(Number(absent.mmr_after)).toBe(Number(absent.mmr_before) - 50);
 		expect(Number(absent.mmr)).toBe(Number(absent.mmr_after));
@@ -1406,7 +1412,7 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 		 WHERE mp.\`match\` = ? AND mp.player = ?`, [matchId, absentee]);
 	expect(Number(charged.mmr_penalty)).toBe(-50);
 	expect(charged.strike_reason).toBe('no_show');
-	expect(charged.strikes).toBe(1);
+	expect(charged.strikes).toBe(2);
 
 	// the player's own list carries the void and what it cost; the ladder's list names it, unnumbered
 	const profile = (await (await page.request.post('/api/lounge/player.php', { form: { player: String(absentee) } })).json()).player;
@@ -1415,7 +1421,7 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 	expect(listed.number).toBeNull();
 	const mine = listed.players.find((p: any) => p.id === absentee);
 	expect(mine.mmr_delta).toBe(-50);
-	expect(mine.charge).toEqual({ penalty: -50, refunded: false, strike: 'no_show', strikes: 1, strike_waived: false });
+	expect(mine.charge).toEqual({ penalty: -50, refunded: false, strike: 'no_show', strikes: 2, strike_waived: false });
 	const ladder = (await (await page.request.post('/api/lounge/matches.php', { form: { limit: '500' } })).json()).matches;
 	expect(ladder.find((m: any) => m.id === matchId)).toMatchObject({ number: null, cancelled_reason: 'no_show' });
 
@@ -1486,7 +1492,7 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 	const refundedProfile = (await (await page.request.post('/api/lounge/player.php', { form: { player: String(absentee) } })).json()).player;
 	const refundedMine = refundedProfile.matches.find((m: any) => m.id === matchId).players.find((p: any) => p.id === absentee);
 	expect(refundedMine.mmr_delta).toBe(0);
-	expect(refundedMine.charge).toEqual({ penalty: -50, refunded: true, strike: 'no_show', strikes: 1, strike_waived: true });
+	expect(refundedMine.charge).toEqual({ penalty: -50, refunded: true, strike: 'no_show', strikes: 2, strike_waived: true });
 
 	// and a refund given by mistake can be taken back
 	await page.goto('/admin-lounge.php');

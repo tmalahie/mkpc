@@ -2909,8 +2909,10 @@ function lounge_handle_join_timeout_locked($queueId) {
 		'UPDATE `mklounge_matches` SET ended_at=NOW(), cancelled_reason="'. ($roomFailed ? 'room_failed' : 'no_show') .'"
 		WHERE queue="'. intval($queueId) .'" AND ended_at IS NULL'
 	);
-	if ($match && !$roomFailed)
+	if ($match && !$roomFailed) {
 		lounge_charge_cancellation_locked(intval($match['id']), array_keys($arrived));
+		lounge_strike_void_absentees(intval($match['id']), $queue['privgame_key'], array_keys($arrived));
+	}
 	mysql_query(
 		'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
 		WHERE queue="'. intval($queueId) .'" AND dropped_at IS NULL'
