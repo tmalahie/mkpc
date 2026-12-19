@@ -13233,7 +13233,7 @@ function correctCamZ(z,iDeltaX) {
 function direction(fDir, rotation) {
 	return Math[["sin","cos"][fDir]](rotation * Math.PI / 180)
 }
-function getItemDistributionRange(oKart) {
+function getItemDistributionRange(oKart, algorithm) {
 	var a = (oKart.place-1)/aKarts.length, b = oKart.place/aKarts.length;
 	if (course != "BB") {
 		var x, d;
@@ -13248,8 +13248,8 @@ function getItemDistributionRange(oKart) {
 			d = 0.07;
 		}
 		var a2 = Math.min(1,x), b2 = Math.min(1,x+d);
-		a = getItemAvgRange(a2,a);
-		b = getItemAvgRange(b2,b);
+		a = getItemAvgRange(a2,a,algorithm);
+		b = getItemAvgRange(b2,b,algorithm);
 	}
 	else {
 		var maxBalloons = 0;
@@ -13259,14 +13259,14 @@ function getItemDistributionRange(oKart) {
 		var x = (maxBalloons-myBalloons)/2.5;
 		var d = 0.07;
 		var a2 = x, b2 = x+d;
-		a = getItemAvgRange(a2,a);
-		b = getItemAvgRange(b2,b);
+		a = getItemAvgRange(a2,a,algorithm);
+		b = getItemAvgRange(b2,b,algorithm);
 	}
 	return [a*itemDistribution.value.length,b*itemDistribution.value.length];
 }
-function getItemAvgRange(x1,x2) {
+function getItemAvgRange(x1,x2,algorithm) {
 	var res;
-	switch (itemDistribution.algorithm) {
+	switch (algorithm) {
 	case "dist":
 		res = x1;
 		break;
@@ -13278,8 +13278,24 @@ function getItemAvgRange(x1,x2) {
 	}
 	return Math.min(0.99999, res);
 }
+function isLightningRankBased() {
+	return (itemDistribution.lightningrank == 1) && (itemDistribution.algorithm != "rank") && (course != "BB");
+}
 function randObj(oKart) {
-	var distrib = getItemDistributionRange(oKart);
+	var distrib = getItemDistributionRange(oKart, itemDistribution.algorithm);
+	if (isLightningRankBased()) {
+		var rankObj = randObjInRange(getItemDistributionRange(oKart, "rank"));
+		if ((rankObj === "eclair") || !hasObjsInRange(distrib, {eclair:1}))
+			return rankObj;
+		var iObj;
+		do {
+			iObj = randObjInRange(distrib);
+		} while (iObj === "eclair");
+		return iObj;
+	}
+	return randObjInRange(distrib);
+}
+function randObjInRange(distrib) {
 	var a = distrib[0], b = distrib[1];
 	/*if (oKart == oPlayers[0]) { // Uncomment to test item distribution
 		var pdf = {};
@@ -13317,7 +13333,36 @@ function randObj(oKart) {
 	}
 }
 function possibleObjs(oKart, except) {
-	var distrib = getItemDistributionRange(oKart);
+	var distrib = getItemDistributionRange(oKart, itemDistribution.algorithm);
+	if (isLightningRankBased()) {
+		var rankObjs = objsInRange(getItemDistributionRange(oKart, "rank"), {});
+		var objs = objsInRange(distrib, {eclair:1});
+		if (!hasKeys(objs))
+			objs = rankObjs;
+		else {
+			if (rankObjs.eclair && (Object.keys(rankObjs).length === 1))
+				objs = {};
+			if (rankObjs.eclair)
+				objs.eclair = true;
+		}
+		var res = {};
+		for (var key in objs) {
+			if (!except[key])
+				res[key] = true;
+		}
+		return res;
+	}
+	return objsInRange(distrib, except);
+}
+function hasObjsInRange(distrib, except) {
+	return hasKeys(objsInRange(distrib, except));
+}
+function hasKeys(obj) {
+	for (var key in obj)
+		return true;
+	return false;
+}
+function objsInRange(distrib, except) {
 	var d = 0.005; // Safety belt to avoid infinite loops
 	var a = Math.floor(distrib[0]+d), b = Math.ceil(distrib[1]-d);
 	var res = {};
@@ -28151,6 +28196,7 @@ function selectItemScreen(oScr, callback, options) {
 
 	var advancedOptions = {
 		"algorithm": options.algorithm || "",
+		"lightning-rank": options.lightningrank == 1,
 		"prevent-pow-x2": options.powx2 != 1,
 		"prevent-blueshell-x2": options.blueshellx2 != 1,
 		"prevent-lightning-x2": options.lightningx2 != 1,
@@ -28175,6 +28221,8 @@ function selectItemScreen(oScr, callback, options) {
 	function applyAdvancedOptions(newDistribution) {
 		if (advancedOptions["algorithm"])
 			newDistribution.algorithm = advancedOptions["algorithm"];
+		if (advancedOptions["lightning-rank"] && (advancedOptions["algorithm"] != "rank"))
+			newDistribution.lightningrank = 1;
 		if (!advancedOptions["prevent-pow-x2"])
 			newDistribution.powx2 = 1;
 		if (!advancedOptions["prevent-blueshell-x2"])
@@ -28225,6 +28273,12 @@ function selectItemScreen(oScr, callback, options) {
 									'<option value="">'+ toLanguage("Rank+distance", "Position+distance") +'</option>'+
 								'</select>'+
 							'</div>'+
+						'</div>'+
+						'<div class="item-option item-option-lightning-rank">'+
+							'<div>'+
+								'<input type="checkbox" id="item-options-lightning-rank" name="lightning-rank" />'+
+							'</div>'+
+							'<label for="item-options-lightning-rank">'+ toLanguage("Lightning item always based on player rank", "Éclair toujours basé sur la position du joueur") +'</label>'+
 						'</div>'+
 					'</div>'+
 					'<div class="item-optgroup">'+
@@ -28333,6 +28387,12 @@ function selectItemScreen(oScr, callback, options) {
 				else
 					$input.value = advancedOptions[key];
 			}
+			var $algorithm = $form.elements["algorithm"];
+			var $lightningRankOption = oOptionsScreen.querySelector(".item-option-lightning-rank");
+			$algorithm.onchange = function() {
+				$lightningRankOption.style.display = (this.value === "rank") ? "none" : "";
+			};
+			$algorithm.onchange();
 			if (options.readOnly)
 				oOptionsScreen.querySelector('.item-submit input[type="submit"]').style.display = "none";
 			oScr2.appendChild(oOptionsScreen);

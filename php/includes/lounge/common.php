@@ -1113,9 +1113,11 @@ function lounge_build_game_rules($mode, $playerCount, $tierCode = '', $fixedTeam
 		'itemDistrib' => array(
 			'value' => lounge_item_distribution(),
 			'name' => 'CTP Distrib',
-			// #link-guidelines: untick "Prevent 2 players from having a lightning item" and
-			// nothing else, so every other flag keeps MKPC's default.
-			'lightningx2' => 1
+			// #link-guidelines: untick "Prevent 2 players from having a lightning item", and base
+			// the lightning on rank alone so a teammate trailing on purpose gains no odds for it.
+			// Every other flag keeps MKPC's default.
+			'lightningx2' => 1,
+			'lightningrank' => 1
 		),
 		'ptDistrib' => array(
 			'value' => lounge_point_distribution($playerCount),
