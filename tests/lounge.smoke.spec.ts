@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { login as uiLogin, createCircuits, createCup, createMulticup } from './helpers/mkpc';
 import { sql, holdLock } from './helpers/db';
+import { draw, openGame } from './helpers/item-distribution';
 import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, sweepLoungeFixturesOnRetry, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
@@ -2473,6 +2474,19 @@ test('a 2v2 lineup of six launches as three teams', async ({ page }) => {
 	const rules = await rulesFor(queueId);
 	expect(rules.nbTeams).toBe(3);
 	expect(rules.team).toBe(1);
+
+	// Team rooms: the lightning follows the rank alone, 12% for the last, 8% for the second to
+	// last and none above, however far behind the player is.
+	const distrib = rules.itemDistrib;
+	expect(distrib.lightningrank).toBe(1);
+	// the item box only lets the last place keep a lightning unless this is off
+	expect(distrib.lightninglast).toBe(0);
+	await openGame(page);
+	const last = (await draw(page, distrib, 'VS', 6, 6, 300)).lightning;
+	expect(Math.abs(last - 0.12)).toBeLessThan(0.01);
+	const secondLast = (await draw(page, distrib, 'VS', 6, 5, 2500)).lightning;
+	expect(Math.abs(secondLast - 0.08)).toBeLessThan(0.01);
+	expect((await draw(page, distrib, 'VS', 6, 4, 2500)).lightning).toBe(0);
 
 	await cleanupLoungeQueues();
 	await cleanupLoungeQueues(loungeBotPattern('teams'));
