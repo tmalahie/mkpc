@@ -1712,7 +1712,7 @@ function lounge_waive_cancellation($matchId, $playerId, $waiveStrike) {
 			'UPDATE `mklounge_match_players` SET strike_reason=CONCAT("'. LOUNGE_STRIKE_WAIVED_PREFIX .'", strike_reason)
 			WHERE `match`="'. intval($matchId) .'" AND player="'. intval($playerId) .'"'
 		);
-		$lifted = lounge_clear_strikes($playerId, 'waived', '`match`="'. intval($matchId) .'"');
+		$lifted = lounge_clear_strikes($playerId, 'waived', '`match`="'. intval($matchId) .'"', 0, true);
 	}
 	if ($refund)
 		lounge_edit_ratings_locked($matchId, array(intval($playerId) => -floatval($row['mmr_penalty'])), array());
@@ -2095,12 +2095,13 @@ function lounge_insert_strikes($playerId, $reason, $count, $matchId = null, $que
 }
 
 // Clears the player's strikes that still count, the newest first when $limit is set, and
-// returns how many it cleared.
-function lounge_clear_strikes($playerId, $why, $where = null, $limit = 0) {
+// returns how many it cleared. $evenExpired also clears the ones only expiry stops counting, so
+// that a longer expiry set later does not bring them back.
+function lounge_clear_strikes($playerId, $why, $where = null, $limit = 0, $evenExpired = false) {
 	global $q;
 	$q = mysql_query(
 		'UPDATE `mklounge_strikes` SET cleared_at=NOW(), cleared_reason="'. $why .'"
-		WHERE '. lounge_sql_player_strikes($playerId) .' AND '. lounge_sql_active_strike()
+		WHERE '. lounge_sql_player_strikes($playerId) .' AND '. ($evenExpired ? 'cleared_at IS NULL' : lounge_sql_active_strike())
 		. ($where ? ' AND '. $where : '')
 		. ($limit ? ' ORDER BY created_at DESC, id DESC LIMIT '. intval($limit) : '')
 	);
