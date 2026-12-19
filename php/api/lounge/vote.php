@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: application/json');
 include('../../includes/session.php');
+session_write_close();
 if (!$id) {
 	echo json_encode(array('error' => 'auth'));
 	exit;

@@ -1,6 +1,9 @@
 <?php
 header('Content-Type: application/json');
 include('../../includes/session.php');
+// Nothing below writes the session: releasing its lock keeps this browser's race polls from
+// queueing behind the lounge tick.
+session_write_close();
 if (!$id) {
 	echo json_encode(array('error' => 'auth'));
 	exit;
