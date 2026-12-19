@@ -1096,6 +1096,71 @@ function lounge_item_distribution() {
 	return $distribution;
 }
 
+define('LOUNGE_TEAM_LIGHTNING_LAST', 0.12);
+define('LOUNGE_TEAM_LIGHTNING_SECOND_LAST', 0.08);
+define('LOUNGE_TEAM_LIGHTNING_MIN_PLAYERS', 6);
+
+// Staff, 19 Dec 2026: in team rooms of 6 to 8 a teammate trailing on purpose must not gain
+// lightning odds from the distance. The room turns on "lightning item always based on player
+// rank", so the lightning comes from the rows of the player's rank alone: there only the last
+// two can pull it, at fixed odds whatever the room size. Every other item keeps the CTP odds.
+function lounge_team_lightning_applies($nbTeams, $playerCount) {
+	return $nbTeams && ($playerCount >= LOUNGE_TEAM_LIGHTNING_MIN_PLAYERS);
+}
+
+// How much of each row a place reads when the item is drawn by rank (getItemDistributionRange
+// in mk.js): place p of n covers rows [(p-1)/n, p/n] of the table, in proportion.
+function lounge_rank_row_coverage($place, $playerCount, $nbRows) {
+	$from = ($place - 1) * $nbRows / $playerCount;
+	$to = $place * $nbRows / $playerCount;
+	$coverage = array();
+	for ($i = 0; $i < $nbRows; $i++) {
+		$f = min($to, $i + 1) - max($from, $i);
+		if ($f > 0)
+			$coverage[$i] = $f;
+	}
+	return $coverage;
+}
+
+// The game draws one row across the place's range, then an item within that row (randObjInRange),
+// so a place's lightning odds are the average of its rows' lightning shares, weighted by how
+// much of each row it covers. From 6 players up the second to last only reaches the lightning in
+// the row before last, which fixes that row's share; the last place then fixes the last row's.
+function lounge_team_lightning_shares($playerCount, $nbRows) {
+	$secondLastRow = $nbRows - 2;
+	$lastRow = $nbRows - 1;
+	$secondLast = lounge_rank_row_coverage($playerCount - 1, $playerCount, $nbRows);
+	$last = lounge_rank_row_coverage($playerCount, $playerCount, $nbRows);
+	$secondLastShare = LOUNGE_TEAM_LIGHTNING_SECOND_LAST * array_sum($secondLast) / $secondLast[$secondLastRow];
+	$fromSecondLastRow = isset($last[$secondLastRow]) ? $last[$secondLastRow] * $secondLastShare : 0;
+	$lastShare = (LOUNGE_TEAM_LIGHTNING_LAST * array_sum($last) - $fromSecondLastRow) / $last[$lastRow];
+	return array($secondLastRow => $secondLastShare, $lastRow => $lastShare);
+}
+
+// The item within a row is drawn with Math.floor(Math.random()*total), so weights must stay
+// whole numbers: the row is scaled up by the smallest factor that lands the share within 0.1%.
+function lounge_row_with_lightning_share($row, $share) {
+	$others = array_sum($row);
+	for ($scale = 1; $scale < 100; $scale++) {
+		$lightning = round($share * $others * $scale / (1 - $share));
+		if (abs($lightning / ($others * $scale + $lightning) - $share) < 0.001)
+			break;
+	}
+	foreach ($row as $item => $weight)
+		$row[$item] = $weight * $scale;
+	$row['eclair'] = (int) $lightning;
+	return $row;
+}
+
+function lounge_team_item_distribution($playerCount) {
+	$distribution = lounge_item_distribution();
+	foreach ($distribution as $i => $row)
+		unset($distribution[$i]['eclair']);
+	foreach (lounge_team_lightning_shares($playerCount, count($distribution)) as $i => $share)
+		$distribution[$i] = lounge_row_with_lightning_share($distribution[$i], $share);
+	return $distribution;
+}
+
 function lounge_point_distribution($playerCount) {
 	$distributions = array(
 		4 => array(10,7,3,1),
@@ -1142,6 +1207,10 @@ function lounge_build_game_rules($mode, $playerCount, $tierCode = '', $fixedTeam
 		$rules['team'] = 1;
 		$rules['friendlyFire'] = 1;
 		$rules['nbTeams'] = $nbTeams;
+		if (lounge_team_lightning_applies($nbTeams, $playerCount)) {
+			$rules['itemDistrib']['value'] = lounge_team_item_distribution($playerCount);
+			$rules['itemDistrib']['lightningrank'] = 1;
+		}
 		// A ranked lineup always arrives with its sides settled - drafted by captains, or drawn
 		// at random - so the room skips the team-selection screen. The fallback is for a room
 		// built before the teams were, which only a repaired queue can produce.
