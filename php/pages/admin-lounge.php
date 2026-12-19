@@ -46,10 +46,7 @@ if ($target && isset($_POST['action'])) {
 		break;
 	case 'strikes':
 		$strikes = max(0, intval($_POST['strikes']));
-		mysql_query(
-			'UPDATE `mklounge_players` SET strikes="'. $strikes .'"
-			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
-		);
+		lounge_set_strike_count($playerId, $strikes, $id);
 		loungeLog('LoungeStrikes '. $playerId .' '. $strikes);
 		$notice = ($language ? 'Strikes set to ' : 'Strikes fix&eacute;s &agrave; ') . $strikes;
 		// A count set here means what an earned one means, so it closes ranked at the same
@@ -60,6 +57,15 @@ if ($target && isset($_POST['action'])) {
 				? ', which reached the limit: banned from ranked and the count cleared.'
 				: ', ce qui atteint la limite&nbsp;: banni du class&eacute; et compteur remis &agrave; z&eacute;ro.';
 		}
+		break;
+	case 'lift_strike':
+		if (!lounge_lift_strike($playerId, intval($_POST['strike']))) {
+			$notice = t('admin_lounge.strike_not_active');
+			break;
+		}
+		$strikes = lounge_active_strike_count($playerId);
+		loungeLog('LoungeStrikes '. $playerId .' '. $strikes);
+		$notice = ($language ? 'Strikes set to ' : 'Strikes fix&eacute;s &agrave; ') . $strikes;
 		break;
 	case 'ban':
 		// A timestamp cannot go past 2038, and MariaDB answers an overflowing INTERVAL with
@@ -84,7 +90,7 @@ if ($target && isset($_POST['action'])) {
 			'refunded' => $waived['refunded'], 'strike' => $waived['strike'],
 			'mmr_before' => $state['mmr'], 'mmr_after' => lounge_get_player_state($playerId)['mmr']
 		));
-		$notice = t('admin_lounge.waived', refunded: round($waived['refunded']), strike: $waived['strike'] ? 1 : 0, mmr: lounge_get_player_state($playerId)['mmr']);
+		$notice = t('admin_lounge.waived', refunded: round($waived['refunded']), strike: $waived['strikes_lifted'], mmr: lounge_get_player_state($playerId)['mmr']);
 		break;
 	case 'recharge':
 		$matchId = intval($_POST['match']);
@@ -100,9 +106,10 @@ if ($target && isset($_POST['action'])) {
 		break;
 	case 'unban':
 		mysql_query(
-			'UPDATE `mklounge_players` SET banned_until=NULL, strikes=0
+			'UPDATE `mklounge_players` SET banned_until=NULL
 			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
 		);
+		lounge_clear_strikes($playerId, 'staff');
 		loungeLog('LoungeUnban '. $playerId);
 		$notice = $language ? 'Ban lifted.' : 'Bannissement lev&eacute;.';
 		break;
@@ -257,6 +264,12 @@ main table form {
 	display: inline-block;
 	margin: 2px 4px;
 }
+.lounge-strikes-table {
+	margin-bottom: 12px;
+}
+.lounge-strikes-table td {
+	width: auto;
+}
 .lounge-waive-strike {
 	font-size: 0.85em;
 	margin-right: 4px;
@@ -384,6 +397,46 @@ include('../includes/menu.php');
 		</form>
 	</div>
 	<?php
+	$activeStrikes = lounge_active_strikes(intval($target['id']));
+	?>
+	<h3 id="active-strikes"><?php echo t('admin_lounge.strikes_title'); ?></h3>
+	<?php if (!$activeStrikes) { ?>
+	<p><?php echo t('admin_lounge.strikes_none'); ?></p>
+	<?php } else { ?>
+	<table class="lounge-strikes-table">
+		<tr id="titres">
+			<td><?php echo t('admin_lounge.strike_given'); ?></td>
+			<td><?php echo t('admin_lounge.strike_why'); ?></td>
+			<td><?php echo t('admin_lounge.strike_expires'); ?></td>
+			<td></td>
+		</tr>
+	<?php
+		$dark = false;
+		foreach ($activeStrikes as $activeStrike) {
+			$dark = !$dark;
+	?>
+		<tr class="<?php echo $dark ? 'fonce':'clair'; ?>" data-strike="<?php echo $activeStrike['id']; ?>">
+			<td><?php echo htmlspecialchars($activeStrike['created_at']); ?></td>
+			<td><?php
+				echo t('admin_lounge.strike_reason', reason: $activeStrike['reason']);
+				if ($activeStrike['added_by'])
+					echo ' ('. htmlspecialchars($activeStrike['added_by']) .')';
+				if ($activeStrike['match'])
+					echo ' &ndash; <a href="lounge.php?tab=leaderboard&amp;match='. $activeStrike['match'] .'">mogi #'. $activeStrike['match'] .'</a>'; ?></td>
+			<td><?php echo $activeStrike['expires_at'] ? htmlspecialchars($activeStrike['expires_at']) : t('admin_lounge.strike_never_expires'); ?></td>
+			<td>
+				<form method="post" action="admin-lounge.php">
+					<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
+					<input type="hidden" name="action" value="lift_strike" />
+					<input type="hidden" name="strike" value="<?php echo $activeStrike['id']; ?>" />
+					<input type="submit" class="action_button action_delete" value="<?php echo t('admin_lounge.lift_strike', count: 1); ?>" />
+				</form>
+			</td>
+		</tr>
+	<?php } ?>
+	</table>
+	<?php } ?>
+	<?php
 	$cancellations = lounge_player_cancellations(intval($target['id']));
 	?>
 	<h3 id="voided-mogis"><?php echo t('admin_lounge.voided_title'); ?></h3>
@@ -422,9 +475,9 @@ include('../includes/menu.php');
 				if (!$charge['strike'])
 					echo '&ndash;';
 				elseif ($charge['strike_waived'])
-					echo '<s>'. t('admin_lounge.strike_reason', reason: $charge['strike']) .'</s> '. t('admin_lounge.strike_lifted');
+					echo '<s>'. t('admin_lounge.strike_charge', count: $charge['strikes'], reason: $charge['strike']) .'</s> '. t('admin_lounge.strike_lifted');
 				else
-					echo t('admin_lounge.strike_reason', reason: $charge['strike']); ?></td>
+					echo t('admin_lounge.strike_charge', count: $charge['strikes'], reason: $charge['strike']); ?></td>
 			<td>
 				<?php if ($canRefund || $canLiftStrike) { ?>
 				<form method="post" action="admin-lounge.php">
@@ -433,9 +486,9 @@ include('../includes/menu.php');
 					<input type="hidden" name="match" value="<?php echo $cancellation['id']; ?>" />
 					<?php if ($canLiftStrike) { ?>
 					<label class="lounge-waive-strike"><input type="checkbox" name="waive_strike" value="1" checked="checked" /> <?php
-						echo t('admin_lounge.also_lift_strike'); ?></label>
+						echo t('admin_lounge.also_lift_strike', count: $charge['strikes']); ?></label>
 					<?php } ?>
-					<input type="submit" class="action_button" value="<?php echo $canRefund ? t('admin_lounge.refund') : t('admin_lounge.lift_strike'); ?>" />
+					<input type="submit" class="action_button" value="<?php echo $canRefund ? t('admin_lounge.refund') : t('admin_lounge.lift_strike', count: $charge['strikes']); ?>" />
 				</form>
 				<?php } ?>
 				<?php if ($charge['refunded']) { ?>

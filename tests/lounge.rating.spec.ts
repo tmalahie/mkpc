@@ -234,10 +234,10 @@ test('a partial lineup still plays, and only the absentee is struck', async ({ p
 	expect(active.map((r: any) => r.player).sort()).toEqual(players.slice(0, 3).sort());
 });
 
-// "si un joueur est déconnecté durant la partie [...] il est remplacé par un bot et le
-// joueur reçoit un strike" - the mogi carries on without the player who walked out.
-// Past race 4, that is: before it, staff's grace applies (see the next test).
-test('a player who walks out mid-mogi is struck and replaced', async ({ page }) => {
+// "si un joueur est déconnecté durant la partie [...] il est remplacé par un bot" - the mogi
+// carries on without the player who walked out. Whether that costs a strike depends on how
+// many races they end up missing, which is only known once the mogi is over.
+test('a player who walks out mid-mogi is replaced, and not struck yet', async ({ page }) => {
 	await login(page);
 	const key = LOUNGE_KEY_MIN + 23;
 	const { queueId, players } = await stageLaunchedMatch('walkout', key, 4, 4, 5);
@@ -253,39 +253,85 @@ test('a player who walks out mid-mogi is struck and replaced', async ({ page }) 
 	expect(rules.minPlayers).toBe(3);
 	expect(rules.cpu).toBe(1);
 
-	const [struck]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ?`, [players[3]]);
-	expect(struck.strikes).toBe(1);
+	const [state]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ?`, [players[3]]);
+	expect(state?.strikes ?? 0).toBe(0);
 	const [row]: any = await sql(
 		`SELECT strike_reason FROM mklounge_match_players mp
 		 JOIN mklounge_matches m ON m.id = mp.\`match\`
 		 WHERE m.privgame_key = ? AND mp.player = ?`, [key, players[3]]);
-	expect(row.strike_reason).toBe('disconnect');
-
-	// and running again does not strike them twice
-	await tick(page);
-	const [again]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ?`, [players[3]]);
-	expect(again.strikes).toBe(1);
+	expect(row.strike_reason).toBeNull();
 });
 
-// Before race 4 a walkout is only pending: it waits for race 4 to start to know whether the
-// player came back. A mogi abandoned before then rates nobody, and strikes nobody either.
-test('a walkout before race 4 is pending, and an abandoned mogi clears it', async ({ page }) => {
+// "Normalement quand tu drop + de 4 races t'as -25 + 1 strike" and "tu ne peux pas recevoir
+// deux strikes non plus": however many times a player leaves and comes back, the mogi ends
+// with at most one strike for them, and none unless they missed more than 4 races.
+test('leaving and coming back is judged on the races missed once the mogi is over', async ({ page }) => {
+	await login(page);
+	const key = LOUNGE_KEY_MIN + 140;
+	const { matchId, players } = await stageLaunchedMatch('comeback', key, 4, 4, 2);
+	const [steady, other, light, heavy] = players;
+	const [room]: any = await sql(`SELECT id FROM mariokart WHERE link = ?`, [key]);
+	const setRaces = (n: number) => sql(`UPDATE mkgamedata SET aRaceCount = ?, raceCount = ? WHERE game = ?`, [n, n, key]);
+	const leave = (player: number) => sql(`DELETE FROM mkplayers WHERE id = ?`, [player]);
+	const comeBack = (player: number) => sql(
+		`INSERT INTO mkplayers (id, course, team, finaltime, finalts) VALUES (?, ?, -1, 0, 0)`, [player, room.id]);
+	const strikesOf = async (player: number) => {
+		const [row]: any = await sql(
+			`SELECT COUNT(*) AS n FROM mklounge_strikes WHERE player = ? AND \`match\` = ?`, [player, matchId]);
+		return Number(row.n);
+	};
+
+	// both of them leave twice and come back twice, a race 4 start included
+	for (const [out, back] of [[2, 4], [6, 8]]) {
+		await setRaces(out);
+		await leave(light);
+		await leave(heavy);
+		await tick(page);
+		await setRaces(back);
+		await tick(page);
+		expect(await strikesOf(light)).toBe(0);
+		expect(await strikesOf(heavy)).toBe(0);
+		await comeBack(light);
+		await comeBack(heavy);
+		await tick(page);
+	}
+
+	// what the race-end hook counted: 4 races missed for one, 6 for the other
+	const attendance = [[steady, 12, 120], [other, 12, 90], [light, 8, 60], [heavy, 6, 30]];
+	for (const [player, races, pts] of attendance) {
+		await sql(`UPDATE mklounge_match_players SET races_played = ? WHERE \`match\` = ? AND player = ?`, [races, matchId, player]);
+		await sql(`INSERT INTO mkgamerank (game, player, pts) VALUES (?, ?, ?)`, [key, player, pts]);
+	}
+	await setRaces(12);
+	await tick(page);
+
+	const rows: any[] = await sql(
+		`SELECT mp.player, mp.mmr_penalty, mp.strike_reason, p.strikes FROM mklounge_match_players mp
+		 JOIN mklounge_players p ON p.player = mp.player AND p.season = 1
+		 WHERE mp.\`match\` = ? ORDER BY mp.final_position`, [matchId]);
+	expect(rows.map(r => Math.round(r.mmr_penalty))).toEqual([0, 0, -10, -25]);
+	expect(rows.map(r => r.strike_reason)).toEqual([null, null, null, 'disconnect']);
+	expect(rows.map(r => r.strikes)).toEqual([0, 0, 0, 1]);
+	expect(await strikesOf(heavy)).toBe(1);
+
+	// and the tick that runs again finds nothing left to strike
+	await tick(page);
+	expect(await strikesOf(heavy)).toBe(1);
+	expect(await strikesOf(light)).toBe(0);
+});
+
+// Abandoned is not voided by anyone: it rates nobody, so it strikes nobody either.
+test('a walkout in a mogi abandoned before its end is not struck', async ({ page }) => {
 	await login(page);
 	const key = LOUNGE_KEY_MIN + 118;
 	const { queueId, matchId, players } = await stageLaunchedMatch('gracewalk', key, 4, 4, 2);
 
 	await sql(`DELETE FROM mkplayers WHERE id = ?`, [players[3]]);
 	await tick(page);
-
 	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.status).toBe('launched');
-	const [pending]: any = await sql(
-		`SELECT strike_reason FROM mklounge_match_players WHERE \`match\` = ? AND player = ?`, [matchId, players[3]]);
-	expect(pending.strike_reason).toBe('pending:disconnect');
-	const struck: any = await sql(`SELECT player FROM mklounge_players WHERE player = ? AND strikes > 0`, [players[3]]);
-	expect(struck).toEqual([]);
 
-	// the room is gone, so the mogi is abandoned before race 4 ever starts
+	// the room is gone, so the mogi is abandoned
 	await sql(`DELETE FROM mkplayers WHERE id IN (?)`, [players]);
 	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
 	await tick(page);
@@ -295,8 +341,8 @@ test('a walkout before race 4 is pending, and an abandoned mogi clears it', asyn
 	const [cleared]: any = await sql(
 		`SELECT strike_reason FROM mklounge_match_players WHERE \`match\` = ? AND player = ?`, [matchId, players[3]]);
 	expect(cleared.strike_reason).toBeNull();
-	const stillStruck: any = await sql(`SELECT player FROM mklounge_players WHERE player = ? AND strikes > 0`, [players[3]]);
-	expect(stillStruck).toEqual([]);
+	const struck: any = await sql(`SELECT id FROM mklounge_strikes WHERE player = ?`, [players[3]]);
+	expect(struck).toEqual([]);
 });
 
 // A race nobody can finish makes the game restart it, which empties the room for everyone at
@@ -357,6 +403,15 @@ test('an absence is charged on top of the rating the bot earned', async ({ page 
 	// nothing for the two who raced it all, -10 for one missed race, -25 for missing a third of it
 	expect(rows.map(r => r.mmr_penalty === null ? null : Math.round(r.mmr_penalty))).toEqual([0, 0, -10, -25]);
 	expect(rows.map(r => Math.round(r.mmr_delta))).toEqual([41, 14, -24, -66]);
+
+	// "tu es censé recevoir un strike à partir du moment où tu prends une pénalité" - the -25
+	// one, that is: missing a single race costs MMR and nothing more
+	const struck: any[] = await sql(
+		`SELECT mp.strike_reason, p.strikes FROM mklounge_match_players mp
+		 JOIN mklounge_players p ON p.player = mp.player AND p.season = 1
+		 WHERE mp.\`match\` = ? ORDER BY mp.final_position`, [match.id]);
+	expect(struck.map(r => r.strike_reason)).toEqual([null, null, null, 'disconnect']);
+	expect(struck.map(r => r.strikes)).toEqual([0, 0, 0, 1]);
 });
 
 // The rule is a flat count - "plus de 4 courses ratees" - not a share of the mogi. Staff
@@ -472,13 +527,19 @@ test('a lineup too small to race is voided instead, at the absentees\' expense',
 	expect(match.cancelled_reason).toBe('no_show');
 
 	const rows: any = await sql(
-		`SELECT mp.player, mp.mmr_before, mp.mmr_after, mp.mmr_penalty, p.mmr
+		`SELECT mp.player, mp.mmr_before, mp.mmr_after, mp.mmr_penalty, mp.strike_reason, p.mmr, p.strikes,
+			(SELECT COUNT(*) FROM mklounge_strikes s WHERE s.player = mp.player AND s.\`match\` = mp.\`match\`) AS strike_rows
 		 FROM mklounge_match_players mp JOIN mklounge_players p ON p.player = mp.player AND p.season = 1
 		 WHERE mp.\`match\` = ? ORDER BY mp.player`, [matchId]);
 	const present = rows.find((r: any) => r.player === players[0]);
 	expect(present.mmr_after).toBeNull();
 	expect(Number(present.mmr)).toBe(600);
+	expect(present.strikes).toBe(0);
+	// "en cas de cancel c'est tjrs -50 + 2 strikes": the no-show strike plus one, not three
 	for (const absent of rows.filter((r: any) => r.player !== players[0])) {
+		expect(absent.strike_reason).toBe('no_show');
+		expect(absent.strikes).toBe(2);
+		expect(Number(absent.strike_rows)).toBe(2);
 		expect(Number(absent.mmr_penalty)).toBe(-50);
 		expect(Number(absent.mmr_after)).toBe(Number(absent.mmr_before) - 50);
 		expect(Number(absent.mmr)).toBe(Number(absent.mmr_after));
@@ -1351,7 +1412,7 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 		 WHERE mp.\`match\` = ? AND mp.player = ?`, [matchId, absentee]);
 	expect(Number(charged.mmr_penalty)).toBe(-50);
 	expect(charged.strike_reason).toBe('no_show');
-	expect(charged.strikes).toBe(1);
+	expect(charged.strikes).toBe(2);
 
 	// the player's own list carries the void and what it cost; the ladder's list names it, unnumbered
 	const profile = (await (await page.request.post('/api/lounge/player.php', { form: { player: String(absentee) } })).json()).player;
@@ -1360,7 +1421,7 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 	expect(listed.number).toBeNull();
 	const mine = listed.players.find((p: any) => p.id === absentee);
 	expect(mine.mmr_delta).toBe(-50);
-	expect(mine.charge).toEqual({ penalty: -50, refunded: false, strike: 'no_show', strike_waived: false });
+	expect(mine.charge).toEqual({ penalty: -50, refunded: false, strike: 'no_show', strikes: 2, strike_waived: false });
 	const ladder = (await (await page.request.post('/api/lounge/matches.php', { form: { limit: '500' } })).json()).matches;
 	expect(ladder.find((m: any) => m.id === matchId)).toMatchObject({ number: null, cancelled_reason: 'no_show' });
 
@@ -1431,7 +1492,7 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 	const refundedProfile = (await (await page.request.post('/api/lounge/player.php', { form: { player: String(absentee) } })).json()).player;
 	const refundedMine = refundedProfile.matches.find((m: any) => m.id === matchId).players.find((p: any) => p.id === absentee);
 	expect(refundedMine.mmr_delta).toBe(0);
-	expect(refundedMine.charge).toEqual({ penalty: -50, refunded: true, strike: 'no_show', strike_waived: true });
+	expect(refundedMine.charge).toEqual({ penalty: -50, refunded: true, strike: 'no_show', strikes: 2, strike_waived: true });
 
 	// and a refund given by mistake can be taken back
 	await page.goto('/admin-lounge.php');
@@ -1448,9 +1509,9 @@ test('a voided mogi shows in the charged player\'s history, and staff refund it 
 	await sql(`DELETE FROM mklounge_queues WHERE id = ?`, [laterQueue.insertId]);
 });
 
-// A ban clears the strike counter, so the void's strike is no longer in it: lifting it then
-// must not take off a strike earned since.
-test('lifting a void\'s strike after the counter was reset leaves newer strikes alone', async ({ page }) => {
+// A ban clears the strikes, so the void's strike no longer counts: lifting it then must not
+// take off a strike earned since.
+test('lifting a void\'s strike after a ban cleared it leaves newer strikes alone', async ({ page }) => {
 	await login(page);
 	const key = LOUNGE_KEY_MIN + 103;
 	const { matchId, players } = await stageLaunchedMatch('strikereset', key, 4, 1, 0);
@@ -1458,23 +1519,101 @@ test('lifting a void\'s strike after the counter was reset leaves newer strikes 
 	const absentee = players[1];
 	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [absentee]);
 	await sql(`UPDATE mklounge_matches SET ended_at = NOW() - INTERVAL 10 MINUTE WHERE id = ?`, [matchId]);
-	const [me]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
-	const unban: any = await sql(`INSERT INTO mklogs (date, auteur, log) VALUES (NOW() - INTERVAL 5 MINUTE, ?, ?)`, [me.id, `LoungeUnban ${absentee}`]);
+	await sql(`UPDATE mklounge_strikes SET cleared_at = NOW() - INTERVAL 5 MINUTE, cleared_reason = 'ban' WHERE player = ?`, [absentee]);
 	// struck again since the reset
-	await sql(`UPDATE mklounge_players SET strikes = 1 WHERE player = ? AND season = 1`, [absentee]);
+	await sql(`INSERT INTO mklounge_strikes (player, season, reason) VALUES (?, 1, 'afk')`, [absentee]);
+	await page.request.post('/admin-lounge.php', {
+		form: { player: nom, action: 'waive', match: String(matchId), waive_strike: '1' }
+	});
+	const [row]: any = await sql(`SELECT strike_reason, mmr_adjust FROM mklounge_match_players WHERE \`match\` = ? AND player = ?`, [matchId, absentee]);
+	expect(row.strike_reason).toBe('waived:no_show');
+	expect(Number(row.mmr_adjust)).toBe(50);
+	const [after]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ? AND season = 1`, [absentee]);
+	expect(after.strikes).toBe(1);
+	const [kept]: any = await sql(`SELECT cleared_reason FROM mklounge_strikes WHERE player = ? AND reason = 'no_show'`, [absentee]);
+	expect(kept.cleared_reason).toBe('ban');
+});
+
+// "un strike doit se lever après 1 mois": a strike older than the expiry neither shows nor
+// counts towards a ban, while a ban still clears every strike that does.
+test('a strike expires after a month and no longer counts towards a ban', async ({ page }) => {
+	const [player] = await createLoungeBots(1, 'expiry');
+	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [player]);
+	await sql(`INSERT IGNORE INTO mklounge_players (player, season) VALUES (?, 1)`, [player]);
+	await sql(
+		`INSERT INTO mklounge_strikes (player, season, reason, created_at) VALUES
+		 (?, 1, 'afk', NOW() - INTERVAL 31 DAY), (?, 1, 'no_show', NOW() - INTERVAL 31 DAY), (?, 1, 'afk', NOW() - INTERVAL 29 DAY)`,
+		[player, player, player]);
+
+	await login(page, nom, LOUNGE_BOT_PASSWORD);
+	const strikesShown = async () => (await (await page.request.post('/api/lounge/tiers.php')).json()).player.strikes;
+	expect(await strikesShown()).toBe(1);
+
+	// a fourth strike would ban at three if the expired ones still counted
+	await login(page);
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '2' } });
+	const [notBanned]: any = await sql(`SELECT banned_until, strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
+	expect(notBanned.banned_until).toBeNull();
+	expect(notBanned.strikes).toBe(2);
+
+	// the moderation page lists the two that count, with the day each one stops counting
+	await page.goto('/admin-lounge.php');
+	await page.fill('#player', nom);
+	await page.locator('form:has(#player) input[type="submit"]').click();
+	await expect(page.locator('.lounge-strikes-table tr[data-strike]')).toHaveCount(2);
+
+	// the third one that counts bans, and clears only the ones that counted
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '3' } });
+	const [banned]: any = await sql(`SELECT banned_until, strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
+	expect(banned.banned_until).not.toBeNull();
+	expect(banned.strikes).toBe(0);
+	const cleared: any[] = await sql(
+		`SELECT cleared_reason FROM mklounge_strikes WHERE player = ? ORDER BY created_at, id`, [player]);
+	expect(cleared.map(r => r.cleared_reason)).toEqual([null, null, 'ban', 'ban', 'ban']);
+
+	// a longer expiry set by staff applies to strikes already given
+	await sql(`INSERT INTO mklounge_settings (name, value) VALUES ('strike_expiry_days', 60)
+	           ON DUPLICATE KEY UPDATE value = VALUES(value)`);
 	try {
-		await page.request.post('/admin-lounge.php', {
-			form: { player: nom, action: 'waive', match: String(matchId), waive_strike: '1' }
-		});
-		const [row]: any = await sql(`SELECT strike_reason, mmr_adjust FROM mklounge_match_players WHERE \`match\` = ? AND player = ?`, [matchId, absentee]);
-		expect(row.strike_reason).toBe('waived:no_show');
-		expect(Number(row.mmr_adjust)).toBe(50);
-		const [after]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ? AND season = 1`, [absentee]);
-		expect(after.strikes).toBe(1);
+		await login(page, nom, LOUNGE_BOT_PASSWORD);
+		expect(await strikesShown()).toBe(2);
 	}
 	finally {
-		await sql(`DELETE FROM mklogs WHERE id = ?`, [unban.insertId]);
+		await sql(`DELETE FROM mklounge_settings WHERE name = 'strike_expiry_days'`);
 	}
+});
+
+// Staff hand strikes out and take them back from the moderation page: set as a count, or one
+// strike at a time from the list of those that count.
+test('staff add and lift strikes by hand', async ({ page }) => {
+	await login(page);
+	const [player] = await createLoungeBots(1, 'manualstrike');
+	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [player]);
+	const [me]: any = await sql(`SELECT id FROM mkjoueurs WHERE nom = 'wargor'`);
+	const strikes = () => sql(
+		`SELECT id, reason, added_by, cleared_reason FROM mklounge_strikes WHERE player = ? ORDER BY id`, [player]);
+
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '2' } });
+	const added: any[] = await strikes();
+	expect(added.map(r => [r.reason, r.added_by, r.cleared_reason])).toEqual([['staff', me.id, null], ['staff', me.id, null]]);
+
+	await page.goto('/admin-lounge.php');
+	await page.fill('#player', nom);
+	await page.locator('form:has(#player) input[type="submit"]').click();
+	const listed = page.locator('.lounge-strikes-table tr[data-strike]');
+	await expect(listed).toHaveCount(2);
+	await expect(listed.first()).toContainText(/added by a moderator|ajouté par un modérateur/);
+	await page.locator(`.lounge-strikes-table tr[data-strike="${added[0].id}"] input[type="submit"]`).click();
+	await expect(listed).toHaveCount(1);
+	expect((await strikes()).map((r: any) => r.cleared_reason)).toEqual(['staff', null]);
+	const [state]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
+	expect(state.strikes).toBe(1);
+
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '0' } });
+	expect((await strikes()).map((r: any) => r.cleared_reason)).toEqual(['staff', 'staff']);
+	const logs: any[] = await sql(`SELECT log FROM mklogs WHERE log LIKE ? ORDER BY id`, [`LoungeStrikes ${player} %`]);
+	expect(logs.map(r => r.log)).toEqual([`LoungeStrikes ${player} 2`, `LoungeStrikes ${player} 1`, `LoungeStrikes ${player} 0`]);
+	await sql(`DELETE FROM mklogs WHERE log LIKE ?`, [`LoungeStrikes ${player} %`]);
 });
 
 // A lineup left waiting in the room for players who never come used to stay on "waiting for

@@ -463,13 +463,17 @@
 		return reason;
 	}
 
+	function strikeCountLabel(charge) {
+		return (charge.strikes > 1) ? (charge.strikes + ' strikes') : 'strike';
+	}
+
 	function chargeNotes(charge) {
 		var notes = [];
 		if (!charge) return notes;
 		if ((charge.penalty < 0) && charge.refunded)
 			notes.push(toLanguage('refunded', 'remboursé'));
 		if (charge.strike)
-			notes.push(charge.strike_waived ? toLanguage('strike lifted', 'strike retiré') : toLanguage('strike', 'strike'));
+			notes.push(charge.strike_waived ? toLanguage(strikeCountLabel(charge) + ' lifted', strikeCountLabel(charge) + ' retiré' + ((charge.strikes > 1) ? 's' : '')) : strikeCountLabel(charge));
 		return notes;
 	}
 
@@ -479,7 +483,7 @@
 		if (charge && (charge.penalty < 0))
 			parts.push(charge.penalty + ' MMR' + (charge.refunded ? toLanguage(', refunded by a moderator', ', remboursé par un modérateur') : ''));
 		if (charge && charge.strike)
-			parts.push(toLanguage('strike', 'strike') + ' (' + strikeReasonLabel(charge.strike) + ')'
+			parts.push(strikeCountLabel(charge) + ' (' + strikeReasonLabel(charge.strike) + ')'
 				+ (charge.strike_waived ? toLanguage(', lifted by a moderator', ', retiré par un modérateur') : ''));
 		return parts.length ? parts.join(' — ') : toLanguage('No penalty', 'Aucune pénalité');
 	}
@@ -495,8 +499,12 @@
 		}
 		if (charge && charge.strike) {
 			parts.push(charge.strike_waived
-				? toLanguage('your strike was lifted by a moderator', 'votre strike a été retiré par un modérateur')
-				: toLanguage('you got a strike (' + strikeReasonLabel(charge.strike) + ')', 'vous avez reçu un strike (' + strikeReasonLabel(charge.strike) + ')'));
+				? ((charge.strikes > 1)
+					? toLanguage('your ' + charge.strikes + ' strikes were lifted by a moderator', 'vos ' + charge.strikes + ' strikes ont été retirés par un modérateur')
+					: toLanguage('your strike was lifted by a moderator', 'votre strike a été retiré par un modérateur'))
+				: ((charge.strikes > 1)
+					? toLanguage('you got ' + charge.strikes + ' strikes (' + strikeReasonLabel(charge.strike) + ')', 'vous avez reçu ' + charge.strikes + ' strikes (' + strikeReasonLabel(charge.strike) + ')')
+					: toLanguage('you got a strike (' + strikeReasonLabel(charge.strike) + ')', 'vous avez reçu un strike (' + strikeReasonLabel(charge.strike) + ')')));
 		}
 		if (!parts.length)
 			return toLanguage('It cost you nothing.', 'Cela ne vous a rien coûté.');

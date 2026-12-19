@@ -1905,17 +1905,23 @@ test('a mogi that would need a third bot is voided at the next race', async ({ p
 	await expect(page.locator('.lounge-results-sub')).toContainText('too many players left');
 	await expect(page.locator('.lounge-ratings-row')).toHaveCount(3);
 
-	// the two who never came back before the void are struck for it, as is the one who just left
+	// "en cas de cancel c'est tjrs -50 + 2 strikes": the two who never came back before the
+	// void take two strikes each, as does the one who just left
 	const reasons: any = await sql(
-		`SELECT mp.player, mp.strike_reason, p.strikes FROM mklounge_match_players mp
+		`SELECT mp.player, mp.strike_reason, p.strikes,
+			(SELECT COUNT(*) FROM mklounge_strikes s WHERE s.player = mp.player AND s.\`match\` = mp.\`match\`) AS strike_rows
+		 FROM mklounge_match_players mp
 		 LEFT JOIN mklounge_players p ON p.player = mp.player AND p.season = 1
 		 WHERE mp.\`match\` = ?`, [match.id]);
 	for (const leaver of leavers) {
 		const row = reasons.find((r: any) => r.player === leaver);
 		expect(row.strike_reason).toBe('disconnect');
-		expect(row.strikes).toBe(1);
+		expect(row.strikes).toBe(2);
+		expect(Number(row.strike_rows)).toBe(2);
 	}
-	expect(reasons.find((r: any) => r.player === playerId).strike_reason).toBeNull();
+	const stayed = reasons.find((r: any) => r.player === playerId);
+	expect(stayed.strike_reason).toBeNull();
+	expect(Number(stayed.strike_rows)).toBe(0);
 
 	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?)`, [[playerId, ...leavers]]);
 	await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);
@@ -1923,10 +1929,10 @@ test('a mogi that would need a third bot is voided at the next race', async ({ p
 	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
 });
 
-// Staff's rule of 7 Dec 2026: a member subbed out - usually a tab left in the background
-// through the track vote - is not struck if they are back before race 4 starts. The race-4
-// start strikes whoever is still away, and from then on a walkout is struck at once.
-test('a member subbed out is only struck if still away when race 4 starts', async ({ page }) => {
+// "tu es censé recevoir un strike à partir du moment où tu prends une pénalité": how many races
+// a walkout misses is only known once the mogi is over, so nobody is struck while it runs -
+// before race 4 or after it, back in the room or not.
+test('a member subbed out is not struck while the mogi runs', async ({ page }) => {
 	await login(page);
 	await cleanupLoungeQueues();
 	const key = LOUNGE_KEY_MIN + 117;
@@ -1974,37 +1980,26 @@ test('a member subbed out is only struck if still away when race 4 starts', asyn
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id IN (?)`, [room.insertId, lineup]);
 	expect(await startRace(1)).not.toContain('loungeVoided');
 
-	// two of them are subbed out during race 2: pending, not struck
+	// two of them are subbed out during race 2
 	await leave(returner);
 	await leave(stayer);
 	await tick(page);
-	expect(await state(returner)).toEqual({ reason: 'pending:disconnect', strikes: 0 });
-	expect(await state(stayer)).toEqual({ reason: 'pending:disconnect', strikes: 0 });
-
-	// race 3 starts without them, and nothing is settled yet
+	expect(await state(returner)).toEqual({ reason: null, strikes: 0 });
+	expect(await state(stayer)).toEqual({ reason: null, strikes: 0 });
 	expect(await startRace(2)).not.toContain('loungeVoided');
-	expect(await state(stayer)).toEqual({ reason: 'pending:disconnect', strikes: 0 });
 
 	// one of them is back in the room when race 4 starts, the other is not
 	await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [room.insertId, returner]);
 	expect(await startRace(3)).not.toContain('loungeVoided');
 	expect(await state(returner)).toEqual({ reason: null, strikes: 0 });
-	expect(await state(stayer)).toEqual({ reason: 'disconnect', strikes: 1 });
-	const [graced]: any = await sql(`SELECT disconnect_grace_ended_at FROM mklounge_matches WHERE id = ?`, [match.id]);
-	expect(graced.disconnect_grace_ended_at).not.toBeNull();
-	const [excused]: any = await sql(
-		`SELECT data FROM mklounge_events WHERE event = 'strike_excused' AND player = ? AND privgame_key = ?`, [returner, key]);
-	expect(JSON.parse(excused.data)).toMatchObject({ match: match.id, back: true });
+	expect(await state(stayer)).toEqual({ reason: null, strikes: 0 });
 
-	// a race-4 start seen again settles nothing twice
-	expect(await startRace(3)).not.toContain('loungeVoided');
-	expect(await state(stayer)).toEqual({ reason: 'disconnect', strikes: 1 });
-
-	// past race 4, walking out is struck straight away
+	// past race 4, walking out is not struck on the spot either
 	await leave(late);
 	await tick(page);
-	expect(await state(late)).toEqual({ reason: 'disconnect', strikes: 1 });
-	expect(await state(returner)).toEqual({ reason: null, strikes: 0 });
+	expect(await startRace(5)).not.toContain('loungeVoided');
+	for (const player of [returner, stayer, late])
+		expect(await state(player)).toEqual({ reason: null, strikes: 0 });
 
 	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?)`, [lineup]);
 	await sql(`DELETE FROM mkplayers WHERE course = ?`, [room.insertId]);

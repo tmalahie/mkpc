@@ -74,6 +74,12 @@ export async function cleanupLoungeQueues(namePattern: string = SEEDED_ACCOUNT) 
      WHERE j.nom LIKE ?`,
     [namePattern]
   );
+  await sql(
+    `DELETE s FROM mklounge_strikes s
+     JOIN mkjoueurs j ON j.id = s.player
+     WHERE j.nom LIKE ?`,
+    [namePattern]
+  );
 }
 
 // cleanupLoungeQueues clears mklounge_settings before every case, which also throws away
@@ -121,6 +127,7 @@ async function deleteLoungeBots(where: string, params: any[]) {
     await sql('DELETE FROM mklounge_match_players WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mklounge_queue_members WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mklounge_players WHERE player IN (?)', [ids]);
+    await sql('DELETE FROM mklounge_strikes WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mkgamerank WHERE player IN (?)', [ids]);
     // one row per race per player, and it feeds the site's activity counters - a spec that
     // drives a race to its end has to take its own rows back out

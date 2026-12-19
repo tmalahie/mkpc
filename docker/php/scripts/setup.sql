@@ -1182,6 +1182,24 @@ CREATE TABLE `mklounge_state` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mklounge_strikes` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `player` int(11) NOT NULL,
+  `season` int(10) unsigned NOT NULL,
+  `reason` varchar(32) NOT NULL,
+  `match` int(10) unsigned DEFAULT NULL,
+  `queue` int(10) unsigned DEFAULT NULL,
+  `added_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `cleared_at` timestamp NULL DEFAULT NULL,
+  `cleared_reason` varchar(16) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `player` (`player`,`season`,`cleared_at`,`created_at`),
+  KEY `match` (`match`,`player`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mklounge_tiers` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `code` varchar(8) NOT NULL,
@@ -2444,3 +2462,4 @@ INSERT INTO mkgamecpu VALUES(0,0,1000000000);
 INSERT INTO mkrights VALUES(1, "admin");
 INSERT INTO mkidentifiants SET identifiant=0,disable_cooldown=1;
 INSERT INTO mklounge_seasons SET id=1,name="Season 1",multicup_id=10813;
+INSERT INTO mkmigrations SET name="20261219-2300-lounge-strikes.php";
