@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
-import { cleanupLoungeQueues, createLoungeBots, sweepLoungeFixturesOnRetry, loungeBotName, recordAlerts, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
+import { cleanupLoungeQueues, createLoungeBots, serializeLoungeSpec, loungeBotName, recordAlerts, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 
@@ -9,7 +9,7 @@ const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 // the Random button. The game runs ten times faster (mkDevTimeScale), so the countdown, the
 // results screens and the track vote take a few seconds instead of a minute.
 test.describe.configure({ mode: 'serial' });
-sweepLoungeFixturesOnRetry();
+serializeLoungeSpec();
 
 // The browser outlives the file: a page left open would go on racing, and ticking the lounge,
 // through every spec that runs after this one.

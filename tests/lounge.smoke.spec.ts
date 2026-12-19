@@ -2,16 +2,15 @@ import { test, expect } from '@playwright/test';
 import { login as uiLogin, createCircuits, createCup, createMulticup } from './helpers/mkpc';
 import { sql, holdLock } from './helpers/db';
 import { draw, openGame } from './helpers/item-distribution';
-import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, sweepLoungeFixturesOnRetry, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
+import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, serializeLoungeSpec, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 
-// One file on purpose. join.php puts a player into the tier's existing open queue, so
-// every test here shares that queue whichever account it uses - and Playwright can only
-// serialise tests within a file. Split across files they run in parallel workers and
-// stand in each other's lineups.
+// Serial because join.php puts a player into the tier's existing open queue, so every test
+// here shares that queue whichever account it uses. serializeLoungeSpec keeps the other
+// lounge spec files out of it while this one runs.
 test.describe.configure({ mode: 'serial' });
-sweepLoungeFixturesOnRetry();
+serializeLoungeSpec();
 
 // Owns the fixtures this file builds. The "e2e-" prefix is what cleanupCreations
 // sweeps by, so anything created without it would leak.

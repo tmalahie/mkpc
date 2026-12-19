@@ -9,8 +9,9 @@ import mysql from 'mysql2/promise';
 // databases (see the migration rule in CLAUDE.md).
 //
 // Sibling worktrees share one MariaDB container while each gets its own web port,
-// and the cleanup scope is a name prefix rather than a checkout - so running the
-// suite in two checkouts at once makes them clean up each other's fixtures.
+// and the cleanup scope is a name prefix rather than a checkout. The lounge specs and
+// sweeps queue behind one server-wide lock (see LOUNGE_SPEC_LOCK) for that reason; the
+// other fixtures are still cleaned up by whichever checkout sweeps first.
 const config = {
   host: process.env.MKPC_DB_HOST || '127.0.0.1',
   port: Number(process.env.MKPC_DB_PORT || 8306),
@@ -38,9 +39,9 @@ export async function sql(query: string, params: any[] = []): Promise<any> {
 // release() is called. A spec holds the lock the server is meant to wait on, fires the
 // requests, and checks nothing was written before letting go: the windows those locks close
 // are milliseconds wide, so requests merely fired together would almost never land in one.
-export async function holdLock(name: string): Promise<() => Promise<void>> {
+export async function holdLock(name: string, waitSeconds: number = 10): Promise<() => Promise<void>> {
   const conn = await mysql.createConnection(config);
-  const [[row]]: any = await conn.query('SELECT GET_LOCK(?, 10) AS got', [name]);
+  const [[row]]: any = await conn.query('SELECT GET_LOCK(?, ?) AS got', [name, waitSeconds]);
   if (Number(row.got) !== 1) {
     await conn.end();
     throw new Error('could not take the lock ' + name);

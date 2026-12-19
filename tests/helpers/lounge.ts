@@ -1,5 +1,5 @@
 import { test } from '@playwright/test';
-import { sql } from './db';
+import { sql, holdLock } from './db';
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -164,15 +164,37 @@ export async function cleanupLoungeFixtures() {
   await sql('DELETE FROM mklounge_events WHERE privgame_key BETWEEN ? AND ?', range);
 }
 
-// A retry reruns a serial file from its first case, but without the global setup, so it would
-// meet every queue, room and player its failed attempt staged - and fail on those instead of
-// getting its second chance. CI runs one worker, so nothing else is using them by then.
-export function sweepLoungeFixturesOnRetry() {
+// The lounge specs cannot be isolated from one another: join.php puts every player in the
+// tier's one open queue, the settings, the ladder state and the Discord log are global, and
+// the cleanups close every open lineup. So two of them running at once - in two workers, or
+// in two checkouts sharing the MariaDB container - stand in each other's lineups and wipe
+// each other's fixtures. Each lounge spec file holds this lock from its first case to its
+// last; GET_LOCK is server-wide, and a worker that dies drops its connection and the lock.
+export const LOUNGE_SPEC_LOCK = 'mkpc-e2e-lounge';
+// Longer than every other lounge spec put together, since the last one in line waits for them all.
+const LOUNGE_SPEC_LOCK_WAIT_SECONDS = 30 * 60;
+
+export async function holdLoungeSpecLock() {
+  return holdLock(LOUNGE_SPEC_LOCK, LOUNGE_SPEC_LOCK_WAIT_SECONDS);
+}
+
+// Called at the top of every lounge spec file, before its other hooks. Once the lock is taken,
+// the sweep gives the file the state it would have had running alone after the global setup -
+// which also covers a retry, rerunning a serial file from its first case over whatever its
+// failed attempt staged.
+export function serializeLoungeSpec() {
+  let release: (() => Promise<void>) | null = null;
   test.beforeAll(async ({}, testInfo) => {
-    if (!testInfo.retry) return;
+    testInfo.setTimeout((LOUNGE_SPEC_LOCK_WAIT_SECONDS + 60) * 1000);
+    release = await holdLoungeSpecLock();
     await cleanupLoungeQueues();
     await cleanupLoungeFixtures();
     await acceptLoungeRules();
+  });
+  test.afterAll(async () => {
+    if (!release) return;
+    await release();
+    release = null;
   });
 }
 
