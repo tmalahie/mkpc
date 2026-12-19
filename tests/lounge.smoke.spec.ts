@@ -2479,6 +2479,8 @@ test('a 2v2 lineup of six launches as three teams', async ({ page }) => {
 	// last and none above, however far behind the player is.
 	const distrib = rules.itemDistrib;
 	expect(distrib.lightningrank).toBe(1);
+	// the item box only lets the last place keep a lightning unless this is off
+	expect(distrib.lightninglast).toBe(0);
 	await openGame(page);
 	const last = (await draw(page, distrib, 'VS', 6, 6, 300)).lightning;
 	expect(Math.abs(last - 0.12)).toBeLessThan(0.01);

@@ -1210,6 +1210,8 @@ function lounge_build_game_rules($mode, $playerCount, $tierCode = '', $fixedTeam
 		if (lounge_team_lightning_applies($nbTeams, $playerCount)) {
 			$rules['itemDistrib']['value'] = lounge_team_item_distribution($playerCount);
 			$rules['itemDistrib']['lightningrank'] = 1;
+			// MKPC's default only lets the last place keep a lightning; the second to last needs it too
+			$rules['itemDistrib']['lightninglast'] = 0;
 		}
 		// A ranked lineup always arrives with its sides settled - drafted by captains, or drawn
 		// at random - so the room skips the team-selection screen. The fallback is for a room
