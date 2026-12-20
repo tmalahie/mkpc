@@ -15,6 +15,7 @@ var isFirstLoad = true;
 var webGLContextUnrecoverable = false;
 var webGLContextLossCount = 0;
 var webGLCanvases = [];
+var webGLTextureOutOfMemoryLogged = false;
 var selectedCc = localStorage.getItem("cc") || "150";
 var selectedMirror = !!localStorage.getItem("mirror");
 var selectedNbTeams = localStorage.getItem("nbTeams") || "2";
@@ -8234,26 +8235,40 @@ function redrawCanvas(i, fCamera, lMap) {
 		return;
 	}
 
-	const mapCtx = mapCanvas.getContext("2d");
-	mapCanvas.width = lMap.mapImg.width;
-	mapCanvas.height = lMap.mapImg.height;
+	const glInfo = oScreens[i].glInfo;
+	const drawnMapImg = lMap.mapImg.image || lMap.mapImg;
+	const bgcolorKey = bgcolor.join(",");
+	var textureCacheable = !lapTransitionMap && !lMap.assets.length && !lMap.sea && drawnMapImg.complete !== false && drawnMapImg.width > 0;
+	const textureCache = glInfo.mapTextureCache;
+	if (!textureCacheable || !textureCache || textureCache.img !== drawnMapImg || textureCache.bgcolor !== bgcolorKey) {
+		const mapCtx = mapCanvas.getContext("2d");
+		mapCanvas.width = lMap.mapImg.width;
+		mapCanvas.height = lMap.mapImg.height;
 
-	mapCtx.fillStyle = "rgb("+ bgcolor +")";
-	mapCtx.fillRect(0,0,mapCanvas.width,mapCanvas.height);
-	drawMapImg(mapCtx, lMap, 0, 0);
-	if (lapTransitionMap && (lapTransitionMap.mapImg !== lMap.mapImg)) {
-		mapCtx.globalAlpha = lapTransitionOpacity;
-		drawMapImg(mapCtx, lapTransitionMap, 0, 0);
-		mapCtx.globalAlpha = 1;
+		mapCtx.fillStyle = "rgb("+ bgcolor +")";
+		mapCtx.fillRect(0,0,mapCanvas.width,mapCanvas.height);
+		drawMapImg(mapCtx, lMap, 0, 0);
+		if (lapTransitionMap && (lapTransitionMap.mapImg !== lMap.mapImg)) {
+			mapCtx.globalAlpha = lapTransitionOpacity;
+			drawMapImg(mapCtx, lapTransitionMap, 0, 0);
+			mapCtx.globalAlpha = 1;
+		}
+
+		glInfo.gl.texImage2D(glInfo.gl.TEXTURE_2D, 0, glInfo.gl.RGBA, glInfo.gl.RGBA, glInfo.gl.UNSIGNED_BYTE, mapCanvas);
+		if (textureCacheable && glInfo.gl.getError() === glInfo.gl.OUT_OF_MEMORY) {
+			textureCacheable = false;
+			if (!webGLTextureOutOfMemoryLogged) {
+				webGLTextureOutOfMemoryLogged = true;
+				logGameCrash("WebGL map texture upload out of memory ("+ mapCanvas.width +"x"+ mapCanvas.height +")");
+			}
+		}
+		glInfo.mapTextureCache = textureCacheable ? { img: drawnMapImg, bgcolor: bgcolorKey } : null;
 	}
 
 	const posX = fCamera.x;
 	const posY = fCamera.y;
 
-	const glInfo = oScreens[i].glInfo;
 	glInfo.gl.viewport(0, 0, glInfo.canvas.width, glInfo.canvas.height);
-
-	glInfo.gl.texImage2D(glInfo.gl.TEXTURE_2D, 0, glInfo.gl.RGBA, glInfo.gl.RGBA, glInfo.gl.UNSIGNED_BYTE, mapCanvas);
 
 	glInfo.gl.useProgram(glInfo.prog);
     glInfo.gl.uniform2f(glInfo.positionLoc, posX, posY);
