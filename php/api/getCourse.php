@@ -68,6 +68,11 @@ if ($id) {
 			$switchCourse = true;
 		}
 	}
+	$searchId = 0;
+	if (!$noJoin && !$spectatorId) {
+		require_once('../includes/onlineStats.php');
+		$searchId = online_search_poll($id, $nid, $nmode, $nlink);
+	}
 	$newSpectatorId = 0; $newSpectatorState = null;
 	function switchCourseIfNeeded($newCourse = null) {
 		global $switchCourse,$course,$id, $noJoin,$spectatorId,$newSpectatorId;
@@ -103,7 +108,9 @@ if ($id) {
 		mysql_query('UPDATE `mkplayers` SET team=-1 WHERE id='. $id);
 	}
 	function return_success($remainingTtime) {
-		global $newSpectatorId, $newSpectatorState, $nlink, $nid, $linkOptions;
+		global $newSpectatorId, $newSpectatorState, $nlink, $nid, $linkOptions, $searchId;
+		if ($searchId)
+			online_search_found($searchId, $newSpectatorId);
 		echo '{"found":true,"time":'.max($remainingTtime,12);
 		// The course history has to be here rather than only in setMap.php: the track
 		// selection screen comes first, so a player joining mid-game would otherwise pick

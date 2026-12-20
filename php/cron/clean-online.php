@@ -12,5 +12,6 @@ exit(cron_run('clean-online', array(
 	'DELETE i FROM items i LEFT JOIN mariokart m ON i.course=m.id WHERE m.id IS NULL',
 	'DELETE v,p FROM mkchatvoc v LEFT JOIN mariokart m ON v.course=m.id LEFT JOIN mkchatvocpeer p ON v.id=p.sender OR v.id=p.receiver WHERE m.id IS NULL',
 	'DELETE s FROM mkspectators s LEFT JOIN mariokart m ON s.course=m.id WHERE m.id IS NULL',
-	'UPDATE mkjoueurs j LEFT JOIN mariokart m ON j.course=m.id SET j.course=0 WHERE m.id IS NULL'
+	'UPDATE mkjoueurs j LEFT JOIN mariokart m ON j.course=m.id SET j.course=0 WHERE m.id IS NULL',
+	'DELETE FROM mkonlinesearches WHERE started_at<NOW()-INTERVAL 180 DAY'
 )));

@@ -1464,6 +1464,49 @@ CREATE TABLE `mkoffroads` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mkonlineraceplayers` (
+  `race` int(10) unsigned NOT NULL,
+  `player` int(11) NOT NULL,
+  PRIMARY KEY (`race`,`player`),
+  KEY `player` (`player`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mkonlineraces` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `course` int(10) unsigned NOT NULL,
+  `cup` int(10) unsigned NOT NULL,
+  `mode` tinyint(1) NOT NULL,
+  `link` int(10) unsigned NOT NULL,
+  `players` tinyint(3) unsigned NOT NULL,
+  `started_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `started_at` (`started_at`),
+  KEY `link` (`link`,`started_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mkonlinesearches` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `player` int(11) NOT NULL,
+  `cup` int(10) unsigned NOT NULL,
+  `mode` tinyint(1) NOT NULL,
+  `link` int(10) unsigned NOT NULL,
+  `started_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `last_poll_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `polls` smallint(5) unsigned NOT NULL DEFAULT 1,
+  `found_at` timestamp NULL DEFAULT NULL,
+  `course` int(10) unsigned DEFAULT NULL,
+  `spectator` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `player` (`player`,`found_at`,`last_poll_at`),
+  KEY `started_at` (`started_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mkp` (
   `id` tinyint(2) NOT NULL,
   `circuit` int(10) NOT NULL,
@@ -2464,3 +2507,4 @@ INSERT INTO mkidentifiants SET identifiant=0,disable_cooldown=1;
 INSERT INTO mklounge_seasons SET id=1,name="Season 1",multicup_id=10813;
 INSERT INTO mkmigrations SET name="20261219-2300-lounge-strikes.php";
 INSERT INTO mkmigrations SET name="20261220-1200-lounge-ban-datetime.sql";
+INSERT INTO mkmigrations SET name="20261220-1700-online-usage-history.sql";

@@ -83,6 +83,10 @@ if ($course) {
 		// Published only once the void is settled: a player polling in between would see a race
 		// start without the void flag, and stop on "not enough players" instead of the results.
 		mysql_query('UPDATE `mariokart` SET map='. $map .', time='.$time.' WHERE id='. $course);
+		if (!$loungeVoided) {
+			require_once(__DIR__ .'/onlineStats.php');
+			online_race_log($course, $playerIds);
+		}
 		if (!empty($courseRules->lounge) && $nbPlayers && !$loungeVoided) {
 			foreach (lounge_absent_members($getMap['link'], $course) as $sub) {
 				$toUpate = 'course='.$course.',controller='.$playerIds[count($subIds)%$nbPlayers].',aPts='. $sub['pts'] .','.$toUpdate0;
