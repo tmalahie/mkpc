@@ -148,12 +148,16 @@ CREATE TABLE `mkadvent` (
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mkanalytics` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `date` timestamp NOT NULL DEFAULT current_timestamp(),
-  `event` varchar(255) NOT NULL,
-  `metadata` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL CHECK (json_valid(`metadata`)),
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `created_at` timestamp(3) NOT NULL DEFAULT current_timestamp(3),
+  `event` varchar(64) NOT NULL,
+  `player` int(11) DEFAULT NULL,
+  `identifiant` int(10) unsigned DEFAULT NULL,
+  `data` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL CHECK (json_valid(`data`)),
   PRIMARY KEY (`id`),
-  KEY `event` (`event`,`date`)
+  KEY `event` (`event`,`created_at`),
+  KEY `player` (`player`,`event`,`created_at`),
+  KEY `created_at` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -2464,3 +2468,4 @@ INSERT INTO mkidentifiants SET identifiant=0,disable_cooldown=1;
 INSERT INTO mklounge_seasons SET id=1,name="Season 1",multicup_id=10813;
 INSERT INTO mkmigrations SET name="20261219-2300-lounge-strikes.php";
 INSERT INTO mkmigrations SET name="20261220-1200-lounge-ban-datetime.sql";
+INSERT INTO mkmigrations SET name="20261220-1800-analytics.sql";

@@ -194,6 +194,10 @@ if ($course) {
 	$nbJoueurs = count($joueursData);
 	$enoughPlayers = ($nbPlayers >= $minPlayers);
 	if ($continuer && $enoughPlayers) {
+		if (!$loungeVoided) {
+			require_once(__DIR__ .'/onlineTracking.php');
+			track_online_race_played($course, $time, $playerIds);
+		}
 		if (!empty($courseRules->team)) {
 			foreach ($joueursData as &$joueur)
 				$joueur['score'] = $joueur['pts'];

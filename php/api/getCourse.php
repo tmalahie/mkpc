@@ -68,6 +68,11 @@ if ($id) {
 			$switchCourse = true;
 		}
 	}
+	$trackSearch = !$noJoin && !$spectatorId;
+	if ($trackSearch) {
+		require_once('../includes/onlineTracking.php');
+		track_online_search_poll($nid, $nmode, $nlink);
+	}
 	$newSpectatorId = 0; $newSpectatorState = null;
 	function switchCourseIfNeeded($newCourse = null) {
 		global $switchCourse,$course,$id, $noJoin,$spectatorId,$newSpectatorId;
@@ -103,7 +108,14 @@ if ($id) {
 		mysql_query('UPDATE `mkplayers` SET team=-1 WHERE id='. $id);
 	}
 	function return_success($remainingTtime) {
-		global $newSpectatorId, $newSpectatorState, $nlink, $nid, $linkOptions;
+		global $newSpectatorId, $newSpectatorState, $nlink, $nid, $linkOptions, $trackSearch, $id;
+		if ($trackSearch) {
+			// a player queued for a race already running waits as a spectator, out of mkjoueurs.course
+			$room = mysql_fetch_array(mysql_query($newSpectatorId
+				? 'SELECT course FROM `mkspectators` WHERE id='. intval($newSpectatorId)
+				: 'SELECT course FROM `mkjoueurs` WHERE id="'. intval($id) .'"'));
+			track_online_search_found($room ? $room['course'] : 0, $newSpectatorId);
+		}
 		echo '{"found":true,"time":'.max($remainingTtime,12);
 		// The course history has to be here rather than only in setMap.php: the track
 		// selection screen comes first, so a player joining mid-game would otherwise pick
