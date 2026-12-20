@@ -21,9 +21,8 @@ function handleRateLimit() {
         if (($fail2ban > $rateLimit) && $ip) {
             if (empty($ddosProtect))
                 apcu_store('pending_ddos', 1, $rateLimitTime);
-            file_put_contents('/tmp/fail2ban-'.$ip, json_encode(getallheaders()));
-            $dir = dirname(__FILE__);
-            shell_exec('sudo '. escapeshellarg("$dir/block_ip.sh") .' '. escapeshellarg($ip));
+            require_once(__DIR__.'/reportBan.php');
+            reportBan($ip, 'home-flood');
         }
         exit;
     }

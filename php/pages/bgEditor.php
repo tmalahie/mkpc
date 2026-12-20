@@ -116,6 +116,7 @@ document.addEventListener("DOMContentLoaded", function() {
     addLayer();
 });
 </script>
+<?php include('../includes/lounge/widget.php'); ?>
 </head>
 <body>
 <?php

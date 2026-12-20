@@ -93,6 +93,7 @@ if (isset($_GET['i'])) {
 		?>
 		<script type="text/javascript" src="scripts/editor.js?reload=4"></script>
 		<script type="text/javascript" src="scripts/draw.js"></script>
+		<?php include('../includes/lounge/widget.php'); ?>
 	</head>
 	<body onkeydown="handleKeySortcuts(event)" onbeforeunload="return handlePageExit()" class="editor-body">
 		<div id="editor-wrapper"<?php if (!$hasWriteGrants) echo ' class="readonly"'; ?> oncontextmenu="handleCtxmenu(event)" onmousemove="handleMove(event)" onclick="handleClick(event)">

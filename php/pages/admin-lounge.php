@@ -15,6 +15,22 @@ if (!hasRight('lounge')) {
 include('../includes/lounge/common.php');
 require_once('../includes/utils-logs.php');
 
+function loungeStaffBan($playerId, $until) {
+	$row = mysql_fetch_array(mysql_query(
+		'SELECT j.nom, s.data FROM `mklogs` l
+		INNER JOIN `mklogsnapshots` s ON s.log=l.id
+		LEFT JOIN `mkjoueurs` j ON j.id=l.auteur
+		WHERE l.log LIKE "LoungeBan '. intval($playerId) .' %"
+		ORDER BY l.id DESC LIMIT 1'
+	));
+	if (!$row)
+		return null;
+	$data = json_decode($row['data'], true);
+	if (!is_array($data) || !isset($data['after']) || ($data['after'] !== $until))
+		return null;
+	return array('by' => $row['nom'], 'reason' => isset($data['reason']) ? $data['reason'] : '');
+}
+
 function loungeLog($action) {
 	global $id;
 	mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. intval($id) .', "'. $action .'")');
@@ -46,10 +62,7 @@ if ($target && isset($_POST['action'])) {
 		break;
 	case 'strikes':
 		$strikes = max(0, intval($_POST['strikes']));
-		mysql_query(
-			'UPDATE `mklounge_players` SET strikes="'. $strikes .'"
-			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
-		);
+		lounge_set_strike_count($playerId, $strikes, $id);
 		loungeLog('LoungeStrikes '. $playerId .' '. $strikes);
 		$notice = ($language ? 'Strikes set to ' : 'Strikes fix&eacute;s &agrave; ') . $strikes;
 		// A count set here means what an earned one means, so it closes ranked at the same
@@ -61,16 +74,51 @@ if ($target && isset($_POST['action'])) {
 				: ', ce qui atteint la limite&nbsp;: banni du class&eacute; et compteur remis &agrave; z&eacute;ro.';
 		}
 		break;
+	case 'lift_strike':
+		if (!lounge_lift_strike($playerId, intval($_POST['strike']))) {
+			$notice = t('admin_lounge.strike_not_active');
+			break;
+		}
+		$strikes = lounge_active_strike_count($playerId);
+		loungeLog('LoungeStrikes '. $playerId .' '. $strikes);
+		$notice = ($language ? 'Strikes set to ' : 'Strikes fix&eacute;s &agrave; ') . $strikes;
+		break;
 	case 'ban':
-		// A timestamp cannot go past 2038, and MariaDB answers an overflowing INTERVAL with
-		// NULL - which reads as "not banned". Staff hunted for a duration that worked; cap it.
-		$minutes = min(LOUNGE_BAN_MINUTES_MAX, max(1, intval($_POST['ban_minutes'])));
+		$reason = isset($_POST['reason']) && is_string($_POST['reason']) ? trim(stripslashes($_POST['reason'])) : '';
+		$permanent = !empty($_POST['permanent']);
+		$amount = isset($_POST['ban_amount']) && is_string($_POST['ban_amount']) ? $_POST['ban_amount'] : '';
+		$unit = isset($_POST['ban_unit']) && is_string($_POST['ban_unit']) ? $_POST['ban_unit'] : '';
+		$sqlUnits = array('days' => 'DAY', 'months' => 'MONTH', 'years' => 'YEAR');
+		if ($reason === '') {
+			$notice = t('admin_lounge.ban_reason_required');
+			break;
+		}
+		if ($permanent)
+			$until = LOUNGE_PERMANENT_BAN;
+		else {
+			if (!ctype_digit($amount) || (strlen($amount) > 9) || !intval($amount) || !isset($sqlUnits[$unit])) {
+				$notice = t('admin_lounge.ban_invalid_duration');
+				break;
+			}
+			$end = mysql_fetch_array(mysql_query('SELECT NOW() + INTERVAL '. intval($amount) .' '. $sqlUnits[$unit] .' AS until'));
+			$until = $end ? $end['until'] : null;
+			if (is_null($until) || ($until >= LOUNGE_BAN_LATEST_END)) {
+				$notice = t('admin_lounge.ban_too_long');
+				break;
+			}
+		}
+		$before = lounge_player_ban($playerId);
 		mysql_query(
-			'UPDATE `mklounge_players` SET banned_until=(NOW() + INTERVAL '. $minutes .' MINUTE)
-			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
+			'UPDATE `mklounge_players` SET banned_until=IF(season="'. LOUNGE_CURRENT_SEASON .'", "'. $until .'", NULL)
+			WHERE player="'. $playerId .'"'
 		);
-		loungeLog('LoungeBan '. $playerId .' '. $minutes);
-		$notice = $language ? 'Banned from ranked.' : 'Banni du class&eacute;.';
+		$duration = $permanent ? array('permanent' => true) : array('amount' => intval($amount), 'unit' => $unit);
+		lounge_log('banned', array('player' => $playerId), array_merge(array('by' => 'staff', 'until' => $until, 'reason' => $reason), $duration));
+		insertLog($id, 'LoungeBan '. $playerId .' '. ($permanent ? 'permanent' : intval($amount) .' '. $unit), array_merge(array(
+			'type' => 'lounge_ban', 'player' => snapshotMember($playerId), 'reason' => $reason,
+			'before' => $before['until'], 'after' => $until
+		), $duration));
+		$notice = t('admin_lounge.banned', permanent: $permanent ? 'yes' : 'no', until: $until);
 		break;
 	case 'waive':
 		$matchId = intval($_POST['match']);
@@ -84,7 +132,7 @@ if ($target && isset($_POST['action'])) {
 			'refunded' => $waived['refunded'], 'strike' => $waived['strike'],
 			'mmr_before' => $state['mmr'], 'mmr_after' => lounge_get_player_state($playerId)['mmr']
 		));
-		$notice = t('admin_lounge.waived', refunded: round($waived['refunded']), strike: $waived['strike'] ? 1 : 0, mmr: lounge_get_player_state($playerId)['mmr']);
+		$notice = t('admin_lounge.waived', refunded: round($waived['refunded']), strike: $waived['strikes_lifted'], mmr: lounge_get_player_state($playerId)['mmr']);
 		break;
 	case 'recharge':
 		$matchId = intval($_POST['match']);
@@ -99,10 +147,7 @@ if ($target && isset($_POST['action'])) {
 		$notice = t('admin_lounge.recharged', mmr: lounge_get_player_state($playerId)['mmr']);
 		break;
 	case 'unban':
-		mysql_query(
-			'UPDATE `mklounge_players` SET banned_until=NULL, strikes=0
-			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
-		);
+		lounge_lift_ban($playerId);
 		loungeLog('LoungeUnban '. $playerId);
 		$notice = $language ? 'Ban lifted.' : 'Bannissement lev&eacute;.';
 		break;
@@ -116,11 +161,13 @@ if (isset($_POST['release'])) {
 		if ($queue['status'] === 'launched')
 			lounge_abandon_match($queueId, 'staff');
 		else {
-			mysql_query('UPDATE `mklounge_queues` SET status="cancelled" WHERE id="'. $queueId .'"');
-			mysql_query(
-				'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
-				WHERE queue="'. $queueId .'" AND dropped_at IS NULL'
-			);
+			lounge_change_lineups(function() use ($queueId) {
+				lounge_write('UPDATE `mklounge_queues` SET status="cancelled" WHERE id="'. $queueId .'"');
+				lounge_write(
+					'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
+					WHERE queue="'. $queueId .'" AND dropped_at IS NULL'
+				);
+			});
 		}
 		loungeLog('LoungeRelease '. $queueId);
 		$notice = $language ? 'Queue released.' : 'File lib&eacute;r&eacute;e.';
@@ -220,7 +267,7 @@ h2 {
 	margin: 0 6px;
 	white-space: nowrap;
 }
-.lounge-actions {
+.lounge-actions, .lounge-ban {
 	display: inline-block;
 	text-align: left;
 	background-color: #F90;
@@ -236,6 +283,41 @@ h2 {
 }
 .lounge-actions input[type="number"] {
 	width: 70px;
+}
+.lounge-banned {
+	color: #F44;
+}
+.lounge-ban p {
+	margin: 8px 0;
+}
+.lounge-ban .lounge-banned {
+	color: #900;
+}
+.lounge-ban details {
+	margin-top: 8px;
+}
+.lounge-ban summary {
+	cursor: pointer;
+	font-weight: bold;
+}
+.lounge-ban-row {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+	margin: 6px 0;
+}
+.lounge-ban-label {
+	width: 75px;
+	font-weight: bold;
+}
+.lounge-ban-row input[type="number"] {
+	width: 60px;
+}
+.lounge-ban-row input:disabled, .lounge-ban-row select:disabled {
+	opacity: 0.5;
+}
+.lounge-ban-reason {
+	width: 280px;
 }
 main table form {
 	margin: 0;
@@ -254,6 +336,12 @@ main table form {
 .lounge-voided-table form {
 	display: inline-block;
 	margin: 2px 4px;
+}
+.lounge-strikes-table {
+	margin-bottom: 12px;
+}
+.lounge-strikes-table td {
+	width: auto;
 }
 .lounge-waive-strike {
 	font-size: 0.85em;
@@ -344,8 +432,8 @@ include('../includes/menu.php');
 		<span><?php echo $state['games']; ?> <?php echo $language ? 'mogis':'mogis'; ?></span>
 		<span><?php echo $state['strikes']; ?> strike<?php echo $state['strikes'] > 1 ? 's':''; ?></span>
 		<?php if ($state['banned_until']) { ?>
-		<span style="color:#F44"><strong><?php echo $language ? 'banned until ':'banni jusqu\'au '; ?><?php
-			echo htmlspecialchars($state['banned_until']); ?></strong></span>
+		<span class="lounge-banned"><strong><?php
+			echo t('admin_lounge.banned_state', permanent: $state['banned_permanently'] ? 'yes' : 'no', until: htmlspecialchars($state['banned_until'])); ?></strong></span>
 		<?php } ?>
 	</p>
 	<div class="lounge-actions">
@@ -366,21 +454,99 @@ include('../includes/menu.php');
 			<input type="number" name="strikes" id="strikes" min="0" value="<?php echo $state['strikes']; ?>" />
 			<input type="submit" class="action_button" value="<?php echo $language ? 'Apply':'Appliquer'; ?>" />
 		</form>
-		<form method="post" action="admin-lounge.php">
+	</div>
+	<h3 id="ranked-ban"><?php echo t('admin_lounge.ban_title'); ?></h3>
+	<?php
+	$banForm = function($open) use ($target) { ?>
+		<form method="post" action="admin-lounge.php" class="lounge-ban-form">
 			<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
 			<input type="hidden" name="action" value="ban" />
-			<label for="ban_minutes"><?php echo $language ? 'Ban from ranked for':'Bannir du class&eacute; pendant'; ?></label>
-			<input type="number" name="ban_minutes" id="ban_minutes" min="1" value="<?php echo lounge_setting('ban_minutes'); ?>" />
-			min
-			<input type="submit" class="action_button" value="<?php echo $language ? 'Ban':'Bannir'; ?>" />
+			<div class="lounge-ban-row">
+				<span class="lounge-ban-label"><?php echo t('admin_lounge.ban_duration'); ?></span>
+				<div>
+					<label><input type="radio" name="permanent" value="0" checked="checked" />
+						<input type="number" name="ban_amount" min="1" value="7" aria-label="<?php echo t('admin_lounge.ban_amount'); ?>" />
+						<select name="ban_unit" aria-label="<?php echo t('admin_lounge.ban_unit'); ?>">
+							<option value="days"><?php echo t('admin_lounge.ban_days'); ?></option>
+							<option value="months"><?php echo t('admin_lounge.ban_months'); ?></option>
+							<option value="years"><?php echo t('admin_lounge.ban_years'); ?></option>
+						</select></label><br />
+					<label><input type="radio" name="permanent" value="1" /> <?php echo t('admin_lounge.ban_permanent'); ?></label>
+				</div>
+			</div>
+			<div class="lounge-ban-row">
+				<label class="lounge-ban-label" for="ban_reason_<?php echo $open; ?>"><?php echo t('admin_lounge.ban_reason'); ?></label>
+				<input type="text" name="reason" id="ban_reason_<?php echo $open; ?>" class="lounge-ban-reason" required="required" maxlength="255" />
+			</div>
+			<div class="lounge-ban-row">
+				<span class="lounge-ban-label"></span>
+				<input type="submit" class="action_button" value="<?php echo t('admin_lounge.ban_submit'); ?>" />
+			</div>
 		</form>
+	<?php };
+	if ($state['banned_until']) {
+		$staffBan = loungeStaffBan($target['id'], $state['banned_until']); ?>
+	<div class="lounge-ban">
+		<p class="lounge-banned"><strong><?php
+			echo t('admin_lounge.ban_status', permanent: $state['banned_permanently'] ? 'yes' : 'no', until: htmlspecialchars($state['banned_until'])); ?></strong><?php
+			if ($staffBan) {
+				echo ' &middot; '. t('admin_lounge.ban_by', name: htmlspecialchars($staffBan['by']), reason: htmlspecialchars($staffBan['reason']));
+			} ?></p>
 		<form method="post" action="admin-lounge.php">
 			<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
 			<input type="hidden" name="action" value="unban" />
-			<input type="submit" class="action_button" value="<?php
-				echo $language ? 'Lift ban and clear strikes':'Lever le bannissement et effacer les strikes'; ?>" />
+			<input type="submit" class="action_button" value="<?php echo t('admin_lounge.unban'); ?>" />
 		</form>
+		<details>
+			<summary><?php echo t('admin_lounge.ban_change'); ?></summary>
+			<?php $banForm('change'); ?>
+		</details>
 	</div>
+	<?php } else { ?>
+	<div class="lounge-ban">
+		<?php $banForm('new'); ?>
+	</div>
+	<?php } ?>
+	<?php
+	$activeStrikes = lounge_active_strikes(intval($target['id']));
+	?>
+	<h3 id="active-strikes"><?php echo t('admin_lounge.strikes_title'); ?></h3>
+	<?php if (!$activeStrikes) { ?>
+	<p><?php echo t('admin_lounge.strikes_none'); ?></p>
+	<?php } else { ?>
+	<table class="lounge-strikes-table">
+		<tr id="titres">
+			<td><?php echo t('admin_lounge.strike_given'); ?></td>
+			<td><?php echo t('admin_lounge.strike_why'); ?></td>
+			<td><?php echo t('admin_lounge.strike_expires'); ?></td>
+			<td></td>
+		</tr>
+	<?php
+		$dark = false;
+		foreach ($activeStrikes as $activeStrike) {
+			$dark = !$dark;
+	?>
+		<tr class="<?php echo $dark ? 'fonce':'clair'; ?>" data-strike="<?php echo $activeStrike['id']; ?>">
+			<td><?php echo htmlspecialchars($activeStrike['created_at']); ?></td>
+			<td><?php
+				echo t('admin_lounge.strike_reason', reason: $activeStrike['reason']);
+				if ($activeStrike['added_by'])
+					echo ' ('. htmlspecialchars($activeStrike['added_by']) .')';
+				if ($activeStrike['match'])
+					echo ' &ndash; <a href="lounge.php?tab=leaderboard&amp;match='. $activeStrike['match'] .'">mogi #'. $activeStrike['match'] .'</a>'; ?></td>
+			<td><?php echo $activeStrike['expires_at'] ? htmlspecialchars($activeStrike['expires_at']) : t('admin_lounge.strike_never_expires'); ?></td>
+			<td>
+				<form method="post" action="admin-lounge.php">
+					<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
+					<input type="hidden" name="action" value="lift_strike" />
+					<input type="hidden" name="strike" value="<?php echo $activeStrike['id']; ?>" />
+					<input type="submit" class="action_button action_delete" value="<?php echo t('admin_lounge.lift_strike', count: 1); ?>" />
+				</form>
+			</td>
+		</tr>
+	<?php } ?>
+	</table>
+	<?php } ?>
 	<?php
 	$cancellations = lounge_player_cancellations(intval($target['id']));
 	?>
@@ -420,9 +586,9 @@ include('../includes/menu.php');
 				if (!$charge['strike'])
 					echo '&ndash;';
 				elseif ($charge['strike_waived'])
-					echo '<s>'. t('admin_lounge.strike_reason', reason: $charge['strike']) .'</s> '. t('admin_lounge.strike_lifted');
+					echo '<s>'. t('admin_lounge.strike_charge', count: $charge['strikes'], reason: $charge['strike']) .'</s> '. t('admin_lounge.strike_lifted');
 				else
-					echo t('admin_lounge.strike_reason', reason: $charge['strike']); ?></td>
+					echo t('admin_lounge.strike_charge', count: $charge['strikes'], reason: $charge['strike']); ?></td>
 			<td>
 				<?php if ($canRefund || $canLiftStrike) { ?>
 				<form method="post" action="admin-lounge.php">
@@ -431,9 +597,9 @@ include('../includes/menu.php');
 					<input type="hidden" name="match" value="<?php echo $cancellation['id']; ?>" />
 					<?php if ($canLiftStrike) { ?>
 					<label class="lounge-waive-strike"><input type="checkbox" name="waive_strike" value="1" checked="checked" /> <?php
-						echo t('admin_lounge.also_lift_strike'); ?></label>
+						echo t('admin_lounge.also_lift_strike', count: $charge['strikes']); ?></label>
 					<?php } ?>
-					<input type="submit" class="action_button" value="<?php echo $canRefund ? t('admin_lounge.refund') : t('admin_lounge.lift_strike'); ?>" />
+					<input type="submit" class="action_button" value="<?php echo $canRefund ? t('admin_lounge.refund') : t('admin_lounge.lift_strike', count: $charge['strikes']); ?>" />
 				</form>
 				<?php } ?>
 				<?php if ($charge['refunded']) { ?>
@@ -554,6 +720,17 @@ autocompletePlayer('#player', {
 	onSelect: function(event, term, item) {
 		preventSubmit(event);
 	}
+});
+Array.prototype.forEach.call(document.querySelectorAll('.lounge-ban-form'), function(form) {
+	function update() {
+		var permanent = form.querySelector('input[name="permanent"]:checked').value === '1';
+		form.elements['ban_amount'].disabled = permanent;
+		form.elements['ban_unit'].disabled = permanent;
+	}
+	Array.prototype.forEach.call(form.querySelectorAll('input[name="permanent"]'), function(radio) {
+		radio.onchange = update;
+	});
+	update();
 });
 </script>
 <?php } ?>

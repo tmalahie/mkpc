@@ -106,6 +106,7 @@ function selectDecorType($btn) {
     }
 }
 </script>
+<?php include('../includes/lounge/widget.php'); ?>
 </head>
 <body>
 <?php

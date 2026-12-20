@@ -50,7 +50,7 @@ include('../includes/header.php');
 $page = 'forum';
 include('../includes/menu.php');
 $RES_PER_PAGE = 20;
-$page = isset($_GET['page']) && is_numeric($_GET['page']) ? $_GET['page']:1;
+$page = max(1, $pageNum);
 
 function zerofill($s,$l) {
 	while (strlen($s) < $l)
@@ -72,6 +72,12 @@ $y1 = isset($_GET['y1']) ? $_GET['y1']:'';
 $date1 = $y1 ? zerofill($y1,4).'-'.zerofill($m1?$m1:31,2).'-'.zerofill($d1?$d1:12,2).' 23:59:59':'';
 $topiconly = isset($_GET['type']) && ('topics' === $_GET['type']);
 $oneset = (is_numeric($category)||$title||$author||$message||$date0||$date1||$topiconly);
+if ($date0) {
+	$firstMessage = mysql_fetch_array(mysql_query('SELECT MIN(date) AS date FROM `mkmessages`'));
+	if ($firstMessage && $date0 <= $firstMessage['date'])
+		$date0 = '';
+}
+$guestPageCapped = !$id && ($page > $MAX_INDEXED_PAGE);
 ?>
 <main>
 <h1><?= t('common.mario_kart_pc_forum') ?> - <?php echo $language ? 'Advanced search':'Recherche avancée'; ?></h1>
@@ -161,7 +167,10 @@ function toSQLSearch($search) {
     $search = '%'. $search .'%';
     return $search;
 }
-if ($oneset) {
+if ($oneset && $guestPageCapped) {
+	echo '<h4>'. t('forum.search_log_in_to_see_more_pages', page: $MAX_INDEXED_PAGE, url: 'forum.php') .'</h4>';
+}
+elseif ($oneset) {
 	include('../includes/avatars.php');
 	require_once('../includes/getRights.php');
 	include('../includes/bbCode.php');
@@ -188,7 +197,7 @@ if ($oneset) {
 		$wheres[] = 'm.date <= "'. $date1 .'"';
 	if ($topiconly)
 		$wheres[] = 'm.id=1';
-	$where = implode(' AND ',$wheres);
+	$where = empty($wheres) ? '1' : implode(' AND ',$wheres);
 	$maxRes = ($page+7)*$RES_PER_PAGE;
 	$getNbRes = mysql_fetch_array(mysql_query("SELECT COUNT(*) AS nb FROM (SELECT m.id FROM $from WHERE $where LIMIT $maxRes) t"));
 	$nbres = $getNbRes['nb'];
@@ -210,8 +219,9 @@ if ($oneset) {
 		require_once('../includes/reactions.php');
 		printReactionUI();
 
-		$sql = "SELECT m.id,t.titre,m.topic,m.message,m.auteur,t.private,m.date FROM $from WHERE $where";
-		$sql .= ' ORDER BY t.dernier DESC, m.topic DESC, m.date DESC LIMIT '.(($page-1)*$RES_PER_PAGE).','.$RES_PER_PAGE;
+		$order = 'ORDER BY t.dernier DESC, m.topic DESC, m.date DESC, m.id DESC';
+		$pageIds = "SELECT m.topic,m.id FROM $from WHERE $where $order LIMIT ".(($page-1)*$RES_PER_PAGE).','.$RES_PER_PAGE;
+		$sql = "SELECT m.id,t.titre,m.topic,m.message,m.auteur,t.private,m.date FROM ($pageIds) p INNER JOIN `mkmessages` m ON m.topic=p.topic AND m.id=p.id INNER JOIN `mktopics` t ON t.id=m.topic $order";
 		$search = mysql_query($sql);
 		?>
 		<div class="fMessages">

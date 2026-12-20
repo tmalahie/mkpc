@@ -8,42 +8,52 @@ if (isset($_POST['type']) && isset($_POST['circuit'])) {
         $circuit = $_POST['circuit'];
         if ($getCircuit = mysql_fetch_array(mysql_query('SELECT identifiant FROM `'. $type .'` WHERE id="'. $circuit .'"'))) {
             include('../includes/getId.php');
-            $canLock = false;
+            include('../includes/session.php');
+            require_once('../includes/getRights.php');
+            require_once('../includes/utils-comments.php');
+            $formerSettings = mysql_fetch_array(mysql_query('SELECT lock_comments FROM mktracksettings WHERE circuit="'. $circuit .'" AND type="'. $type .'"'));
+            $formerLock = $formerSettings ? intval($formerSettings['lock_comments']) : COMMENTS_UNLOCKED;
             $unlocking = empty($_POST['locked']);
-            if ($getCircuit['identifiant'] == $identifiants[0]) {
-                $canLock = true;
+            $isOwner = ($getCircuit['identifiant'] == $identifiants[0]);
+            $newLock = null;
+            $keepModeratorLock = false;
+            if ($isOwner && ($formerLock != COMMENTS_LOCKED_BY_MODERATOR)) {
+                $newLock = $unlocking ? COMMENTS_UNLOCKED : COMMENTS_LOCKED_BY_AUTHOR;
+                $keepModeratorLock = true;
             }
-            else {
-                include('../includes/session.php');
-                require_once('../includes/getRights.php');
+            elseif (hasRight('moderator')) {
+                $newLock = $unlocking ? COMMENTS_UNLOCKED : COMMENTS_LOCKED_BY_MODERATOR;
                 require_once('../includes/utils-logs.php');
-                if (hasRight('moderator')) {
-                    $canLock = true;
-                    $action = $unlocking ? 'ULComments' : 'LComments';
-                    $formerSettings = mysql_fetch_array(mysql_query('SELECT lock_comments FROM mktracksettings WHERE circuit="'. $circuit .'" AND type="'. $type .'"'));
-                    insertLog($id, $action .' '. $type .' '. $circuit, array_merge(snapshotTrack($type, $circuit), array(
-                        'before' => array('lock_comments' => $formerSettings ? intval($formerSettings['lock_comments']) : 0),
-                        'after' => array('lock_comments' => $unlocking ? 0 : 1)
-                    )));
-                }
+                $action = $unlocking ? 'ULComments' : 'LComments';
+                insertLog($id, $action .' '. $type .' '. $circuit, array_merge(snapshotTrack($type, $circuit), array(
+                    'before' => array('lock_comments' => $formerLock),
+                    'after' => array('lock_comments' => $newLock)
+                )));
             }
-            if ($canLock) {
-                if ($unlocking) {
+            if (null !== $newLock) {
+                if ($newLock == COMMENTS_UNLOCKED) {
                     mysql_query(
-                        'UPDATE mktracksettings SET lock_comments=0
-                        WHERE circuit="'. $circuit .'" AND type="'. $type .'"'
+                        'UPDATE mktracksettings SET lock_comments='. $newLock .'
+                        WHERE circuit="'. $circuit .'" AND type="'. $type .'"'.
+                        ($keepModeratorLock ? ' AND lock_comments!='. COMMENTS_LOCKED_BY_MODERATOR : '')
                     );
                 }
                 else {
+                    $lockOnDuplicate = $keepModeratorLock
+                        ? 'IF(lock_comments='. COMMENTS_LOCKED_BY_MODERATOR .',lock_comments,VALUES(lock_comments))'
+                        : 'VALUES(lock_comments)';
                     mysql_query(
                         'INSERT INTO mktracksettings
-                        SET circuit="'. $circuit .'", type="'. $type .'", lock_comments=1
-                        ON DUPLICATE KEY UPDATE lock_comments=VALUES(lock_comments)'
+                        SET circuit="'. $circuit .'", type="'. $type .'", lock_comments='. $newLock .'
+                        ON DUPLICATE KEY UPDATE lock_comments='. $lockOnDuplicate
                     );
                 }
+                $storedSettings = mysql_fetch_array(mysql_query('SELECT lock_comments FROM mktracksettings WHERE circuit="'. $circuit .'" AND type="'. $type .'"'));
+                echo $storedSettings ? intval($storedSettings['lock_comments']) : COMMENTS_UNLOCKED;
             }
+            else
+                echo $formerLock;
         }
-        echo 1;
     }
 }
 ?>

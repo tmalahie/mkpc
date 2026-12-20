@@ -1004,15 +1004,10 @@ var oPlanCharacters2 = new Array(), oPlanObjects2 = new Array(), oPlanCoins2 = n
 	oPlanCarapaces2 = new Array(), oPlanCarapacesRouges2 = new Array(), oPlanCarapacesBleues2 = new Array(), oPlanCarapacesNoires2 = new Array(),
 	oPlanEtoiles2 = new Array(), oPlanMegas2 = new Array(), oPlanBillballs2 = new Array(), oPlanTeams2 = new Array();
 var customDecorFetchHandlers = [{plan:oPlanDecor,list:{}},{plan:oPlanDecor2,list:{}}];
+var planDecorLayers = [{plan:oPlanDecor},{plan:oPlanDecor2}];
 
 function posImg(elt, eltX,eltY,eltR, eltW, mapW) {
-	if (bSelectedMirror) {
-		eltX = oMap.w - eltX;
-		eltR = -eltR;
-	}
-	var fRelX = eltX/oPlanRealSize, fRelY = eltY/oPlanRealSize;
-	elt.style.transform = elt.style.WebkitTransform = elt.style.MozTransform = "translate("+ Math.round(mapW*fRelX - eltW/2) +"px, "+ Math.round(mapW*fRelY - eltW/2) +"px) rotate("+ Math.round(180-eltR) +"deg)";
-	return elt;
+	return posImgRel(elt, eltX,eltY,eltR, eltW, mapW, 0,0);
 }
 function posImgRel(elt, eltX,eltY,eltR, eltW, mapW, relX,relY) {
 	if (bSelectedMirror) {
@@ -1020,8 +1015,96 @@ function posImgRel(elt, eltX,eltY,eltR, eltW, mapW, relX,relY) {
 		eltR = -eltR;
 	}
 	var fRelX = eltX/oPlanRealSize, fRelY = eltY/oPlanRealSize;
-	elt.style.transform = elt.style.WebkitTransform = elt.style.MozTransform = "translate("+ (Math.round(relX)+Math.round(mapW*fRelX - eltW/2)) +"px, "+ (Math.round(relY)+Math.round(mapW*fRelY - eltW/2)) +"px) rotate("+ Math.round(180-eltR) +"deg)";
+	var posX = Math.round(relX)+Math.round(mapW*fRelX - eltW/2), posY = Math.round(relY)+Math.round(mapW*fRelY - eltW/2), rotation = Math.round(180-eltR);
+	elt.planPos = [posX,posY,rotation];
+	elt.style.transform = elt.style.WebkitTransform = elt.style.MozTransform = "translate("+ posX +"px, "+ posY +"px) rotate("+ rotation +"deg)";
 	return elt;
+}
+
+// Minimap icons of static decors are drawn on one canvas: hundreds of <img> icons get repainted every frame.
+// The <img> elements stay off-DOM as the icons' model, so the code that updates them is unchanged.
+function getPlanDecorLayer(iPlanDecor, iPlanCtn) {
+	var layer = planDecorLayers.find(function(l) {return l.plan === iPlanDecor});
+	if (!layer.canvas) {
+		layer.canvas = document.createElement("canvas");
+		layer.canvas.className = "pixelated";
+		layer.canvas.style.position = "absolute";
+		iPlanCtn.appendChild(layer.canvas);
+		layer.types = [];
+		layer.dirty = true;
+		layer.markDirty = function() {
+			layer.dirty = true;
+		};
+		layer.observer = new MutationObserver(layer.markDirty);
+	}
+	return layer;
+}
+function createPlanDecorIcon(layer, src, eltW) {
+	var res = document.createElement("img");
+	res.addEventListener("load", layer.markDirty);
+	res.addEventListener("error", layer.markDirty);
+	res.src = "images/map_icons/"+ src +".png";
+	res.style.width = eltW+"px";
+	layer.observer.observe(res, {attributes:true, attributeFilter:["src","style"]});
+	return res;
+}
+function drawPlanDecorLayers() {
+	for (var i=0;i<planDecorLayers.length;i++) {
+		var layer = planDecorLayers[i];
+		if (!layer.canvas) continue;
+		if (layer.observer.takeRecords().length)
+			layer.dirty = true;
+		if (layer.dirty)
+			drawPlanDecorLayer(layer);
+	}
+}
+function drawPlanDecorLayer(layer) {
+	layer.dirty = false;
+	var icons = [];
+	var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+	for (var i=0;i<layer.types.length;i++) {
+		var elts = layer.plan[layer.types[i]];
+		for (var j=0;j<elts.length;j++) {
+			var elt = elts[j];
+			if (!elt.planPos || (elt.style.display === "none") || !elt.complete || !elt.naturalWidth)
+				continue;
+			var w = parseFloat(elt.style.width) || elt.naturalWidth;
+			var h = parseFloat(elt.style.height) || w*elt.naturalHeight/elt.naturalWidth;
+			var cX = elt.planPos[0] + w/2, cY = elt.planPos[1] + h/2;
+			var r = Math.hypot(w,h)/2;
+			minX = Math.min(minX, cX-r);
+			minY = Math.min(minY, cY-r);
+			maxX = Math.max(maxX, cX+r);
+			maxY = Math.max(maxY, cY+r);
+			icons.push([elt, cX,cY, w,h, elt.planPos[2]]);
+		}
+	}
+	var canvas = layer.canvas;
+	if (!icons.length) {
+		canvas.width = canvas.height = 0;
+		return;
+	}
+	var left = Math.floor(minX), top = Math.floor(minY);
+	var cssW = Math.ceil(maxX) - left, cssH = Math.ceil(maxY) - top;
+	var dpr = window.devicePixelRatio || 1;
+	canvas.width = Math.round(cssW*dpr);
+	canvas.height = Math.round(cssH*dpr);
+	canvas.style.left = left +"px";
+	canvas.style.top = top +"px";
+	canvas.style.width = cssW +"px";
+	canvas.style.height = cssH +"px";
+	var ctx = canvas.getContext("2d");
+	ctx.imageSmoothingEnabled = false;
+	ctx.setTransform(canvas.width/cssW,0,0,canvas.height/cssH, 0,0);
+	ctx.translate(-left,-top);
+	for (var i=0;i<icons.length;i++) {
+		var icon = icons[i];
+		ctx.save();
+		ctx.translate(icon[1],icon[2]);
+		ctx.rotate(icon[5]*Math.PI/180);
+		ctx.drawImage(icon[0], -icon[3]/2,-icon[4]/2, icon[3],icon[4]);
+		ctx.restore();
+	}
 }
 var oTeamColors = {
 	primary: ["blue","red","green","#db1","#f80","magenta"],
@@ -1064,12 +1147,15 @@ function setPlanPos(frameState, lMap) {
 		}
 		return elt;
 	}
-	function syncObjects(elts,objs,src, eltW,iPlanCtn) {
+	function syncObjects(elts,objs,src, eltW,iPlanCtn, iPlanLayer) {
 		if (elts.length != objs.length) {
 			while (elts.length < objs.length)
-				elts.push(createObject(src, eltW,iPlanCtn));
+				elts.push(iPlanLayer ? createPlanDecorIcon(iPlanLayer, src, eltW) : createObject(src, eltW,iPlanCtn));
 			while (elts.length > objs.length) {
-				iPlanCtn.removeChild(elts[0]);
+				if (iPlanLayer)
+					iPlanLayer.dirty = true;
+				else
+					iPlanCtn.removeChild(elts[0]);
 				elts.shift();
 			}
 		}
@@ -1240,17 +1326,23 @@ function setPlanPos(frameState, lMap) {
 				if ((frameDecorType.length!=iPlanDecor[type].length) || decorBehavior.movable) {
 					var tObjWidth = iObjWidth;
 					if (decorBehavior.size_ratio) tObjWidth *= decorBehavior.size_ratio.w;
-					syncObjects(iPlanDecor[type],frameDecorType,type, tObjWidth,iPlanCtn);
+					var iPlanLayer = null;
+					if (!decorBehavior.movable) {
+						iPlanLayer = getPlanDecorLayer(iPlanDecor, iPlanCtn);
+						if (iPlanLayer.types.indexOf(type) === -1)
+							iPlanLayer.types.push(type);
+					}
+					syncObjects(iPlanDecor[type],frameDecorType,type, tObjWidth,iPlanCtn, iPlanLayer);
 					if (customDecor && (iFetchHandler[type] !== iPlanDecor[type].length)) {
 						iFetchHandler[type] = iPlanDecor[type].length;
 						for (var i=0;i<iPlanDecor[type].length;i++) {
 							var iDecor = iPlanDecor[type][i];
 							iDecor.src = "images/map_icons/empty.png";
 						}
-						(function(type,decorBehavior,frameDecorType) {
+						(function(type,decorBehavior,frameDecorType,iPlanLayer) {
 							getCustomDecorData(customDecor, function(res) {
 								tObjWidth = iObjWidth*decorBehavior.size_ratio.w;
-								syncObjects(iPlanDecor[type],frameDecorType,type, tObjWidth,iPlanCtn);
+								syncObjects(iPlanDecor[type],frameDecorType,type, tObjWidth,iPlanCtn, iPlanLayer);
 								for (var i=0;i<iPlanDecor[type].length;i++) {
 									var iDecor = iPlanDecor[type][i];
 									if (res.map) {
@@ -1264,7 +1356,7 @@ function setPlanPos(frameState, lMap) {
 									iDecor.style.width = tObjWidth +"px";
 								}
 							});
-						})(type,decorBehavior,frameDecorType);
+						})(type,decorBehavior,frameDecorType,iPlanLayer);
 					}
 					var rotatable = decorBehavior.rotatable;
 					var relY;
@@ -1285,6 +1377,7 @@ function setPlanPos(frameState, lMap) {
 	}
 	setDecorPos(oPlanDecor, oObjWidth, oPlanCtn, oPlanSize);
 	setDecorPos(oPlanDecor2, oObjWidth2, oPlanCtn2, oPlanSize2);
+	drawPlanDecorLayers();
 
 	syncObjects(oPlanFauxObjets,frameItems["fauxobjet"],"objet", oObjWidth,oPlanCtn);
 	syncObjects(oPlanFauxObjets2,frameItems["fauxobjet"],"objet", oObjWidth2,oPlanCtn2);
@@ -1712,6 +1805,7 @@ function resetPlan(lMap) {
 	oPlanBillballs2.length = 0;
 	oPlanTeams2.length = 0;
 	customDecorFetchHandlers = [{plan:oPlanDecor,list:{}},{plan:oPlanDecor2,list:{}}];
+	planDecorLayers = [{plan:oPlanDecor},{plan:oPlanDecor2}];
 
 	removePlan();
 	initPlan(lMap);
@@ -3904,7 +3998,7 @@ function startGame() {
 			size : 1,
 			sprite : new Sprite(joueur),
 			cpu : false,
-			aipoints : oMap.aipoints[0],
+			aipoints : oMap.aipoints[0] || [],
 			conditionOverrides : [],
 
 			tourne : 0,
@@ -4024,7 +4118,7 @@ function startGame() {
 			cpu : true,
 			aipoint : 0,
 			lastAItime : 0,
-			aipoints : oMap.aipoints[0],
+			aipoints : oMap.aipoints[0] || [],
 			maxspeed : 5.7,
 			maxspeed0: 5.7,
 			conditionOverrides: oMap.initialConditionOverrides ? oMap.initialConditionOverrides.slice() : [],
@@ -4280,7 +4374,7 @@ function startGame() {
 
 					cpu : false,
 					aipoint : 0,
-					aipoints : oMap.aipoints[0],
+					aipoints : oMap.aipoints[0] || [],
 					maxspeed : 5.7,
 					maxspeed0 : 5.7,
 					conditionOverrides: oMap.initialConditionOverrides ? oMap.initialConditionOverrides.slice() : [],
@@ -4645,6 +4739,8 @@ function startGame() {
 			for (var i=0;i<decorsData.length;i++) {
 				var decorData = decorsData[i];
 				decorData[2] = new Sprite(type);
+				for (var j=0;j<strPlayer.length;j++)
+					decorData[2][j].cullOffscreen = true;
 				if (decorBehavior.init)
 					decorBehavior.init(decorData,i,i+inc);
 				if (gameSettings.ld && decorBehavior.hidable)
@@ -7339,14 +7435,15 @@ function Sprite(strSprite) {
 			var oY = iY-fSpriteHeight*(this.z+1) + fSpriteSize/2;
 			//var oY = iY-fSpriteHeight*((this.z?window.aaa:0)+1) + fSpriteSize/2;
 
-			if (isNaN(oY) || oY > iHeight * iScreenScale || (iY+iZ*iScreenScale) < 9 * iScreenScale) {
+			var iLeft = Math.round(iX - fSpriteSize/2);
+			if (isNaN(oY) || oY > iHeight * iScreenScale || (iY+iZ*iScreenScale) < 9 * iScreenScale || (this.cullOffscreen && !oCtSprites[i][0].style.transform && ((iLeft+Math.round(fSpriteSize) <= 0) || (iLeft >= iWidth * iScreenScale)))) {
 				oCtSprites[i][0].style.display = "none";
 				return;
 			}
 
 			oCtSprites[i][0].style.display = "block";
 
-			oCtSprites[i][0].style.left = Math.round(iX - fSpriteSize/2)+"px";
+			oCtSprites[i][0].style.left = iLeft+"px";
 			oCtSprites[i][0].style.top = Math.round(oY)+"px";
 
 			if (this.h != this.w)
@@ -9548,11 +9645,12 @@ var itemBehaviors = {
 					var aipoints = lMap.aipoints[fSprite.aimap];
 					if (!aipoints) {
 						fSprite.aimap = 0;
-						aipoints = lMap.aipoints[fSprite.aimap];
+						aipoints = lMap.aipoints[fSprite.aimap] || [];
 					}
+					var noRoute = !aipoints.length;
 					var dSpeed = 15*relSpeed * spdMult;
 					var aX = fSprite.x, aY = fSprite.y;
-					while (dSpeed > 0) {
+					while (dSpeed > 0 && !noRoute) {
 						var target = aipoints[fSprite.aipoint];
 						if (!target) {
 							fSprite.aipoint = 0;
@@ -9580,15 +9678,15 @@ var itemBehaviors = {
 					cible = findFirstRacingPlayer(fSprite);
 				var oKart = aKarts[cible];
 				var fDist2 = (oKart.x-fSprite.x)*(oKart.x-fSprite.x) + (oKart.y-fSprite.y)*(oKart.y-fSprite.y);
-				if ((fDist2 < 20000) || isBB) {
-					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB) {
+				if ((fDist2 < 20000) || isBB || noRoute) {
+					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB || noRoute) {
 						fSprite.target = oKart.id;
 						if (isOnline)
 							syncItems.push(fSprite);
 					}
 					if (fSprite.target != -1) {
 						var aDist2 = (oKart.x-aX)*(oKart.x-aX) + (oKart.y-aY)*(oKart.y-aY);
-						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB)
+						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB || noRoute)
 							fSprite.aipoint = -1;
 					}
 				}
@@ -9733,10 +9831,11 @@ var itemBehaviors = {
 			else {
 				var isBB = (course == "BB");
 				if (!isBB) {
-					var aipoints = oMap.aipoints[fSprite.aimap];
+					var aipoints = oMap.aipoints[fSprite.aimap] || [];
+					var noRoute = !aipoints.length;
 					var dSpeed = 15*relSpeed * spdMult;
 					var aX = fSprite.x, aY = fSprite.y;
-					while (dSpeed > 0) {
+					while (dSpeed > 0 && !noRoute) {
 						var target = aipoints[fSprite.aipoint];
 						var dist = Math.hypot(target[0]-fSprite.x, target[1]-fSprite.y);
 						if (dist > dSpeed) {
@@ -9770,15 +9869,15 @@ var itemBehaviors = {
 				}
 				var oKart = aKarts[cible];
 				var fDist2 = (oKart.x-fSprite.x)*(oKart.x-fSprite.x) + (oKart.y-fSprite.y)*(oKart.y-fSprite.y);
-				if ((fDist2 < 20000) || isBB) {
-					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB) {
+				if ((fDist2 < 20000) || isBB || noRoute) {
+					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB || noRoute) {
 						fSprite.target = oKart.id;
 						if (isOnline)
 							syncItems.push(fSprite);
 					}
 					if (fSprite.target != -1) {
 						var aDist2 = (oKart.x-aX)*(oKart.x-aX) + (oKart.y-aY)*(oKart.y-aY);
-						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB)
+						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB || noRoute)
 							fSprite.aipoint = -1;
 					}
 				}
@@ -13151,7 +13250,7 @@ function correctCamZ(z,iDeltaX) {
 function direction(fDir, rotation) {
 	return Math[["sin","cos"][fDir]](rotation * Math.PI / 180)
 }
-function getItemDistributionRange(oKart) {
+function getItemDistributionRange(oKart, algorithm) {
 	var nbRacingKarts = getNbRacingKarts();
 	var a = (oKart.place-1)/nbRacingKarts, b = oKart.place/nbRacingKarts;
 	if (course != "BB") {
@@ -13167,8 +13266,8 @@ function getItemDistributionRange(oKart) {
 			d = 0.07;
 		}
 		var a2 = Math.min(1,x), b2 = Math.min(1,x+d);
-		a = getItemAvgRange(a2,a);
-		b = getItemAvgRange(b2,b);
+		a = getItemAvgRange(a2,a,algorithm);
+		b = getItemAvgRange(b2,b,algorithm);
 	}
 	else {
 		var maxBalloons = 0;
@@ -13178,14 +13277,14 @@ function getItemDistributionRange(oKart) {
 		var x = (maxBalloons-myBalloons)/2.5;
 		var d = 0.07;
 		var a2 = x, b2 = x+d;
-		a = getItemAvgRange(a2,a);
-		b = getItemAvgRange(b2,b);
+		a = getItemAvgRange(a2,a,algorithm);
+		b = getItemAvgRange(b2,b,algorithm);
 	}
 	return [a*itemDistribution.value.length,b*itemDistribution.value.length];
 }
-function getItemAvgRange(x1,x2) {
+function getItemAvgRange(x1,x2,algorithm) {
 	var res;
-	switch (itemDistribution.algorithm) {
+	switch (algorithm) {
 	case "dist":
 		res = x1;
 		break;
@@ -13197,8 +13296,24 @@ function getItemAvgRange(x1,x2) {
 	}
 	return Math.min(0.99999, res);
 }
+function isLightningRankBased() {
+	return (itemDistribution.lightningrank == 1) && (itemDistribution.algorithm != "rank") && (course != "BB");
+}
 function randObj(oKart) {
-	var distrib = getItemDistributionRange(oKart);
+	var distrib = getItemDistributionRange(oKart, itemDistribution.algorithm);
+	if (isLightningRankBased()) {
+		var rankObj = randObjInRange(getItemDistributionRange(oKart, "rank"));
+		if ((rankObj === "eclair") || !hasObjsInRange(distrib, {eclair:1}))
+			return rankObj;
+		var iObj;
+		do {
+			iObj = randObjInRange(distrib);
+		} while (iObj === "eclair");
+		return iObj;
+	}
+	return randObjInRange(distrib);
+}
+function randObjInRange(distrib) {
 	var a = distrib[0], b = distrib[1];
 	/*if (oKart == oPlayers[0]) { // Uncomment to test item distribution
 		var pdf = {};
@@ -13236,7 +13351,36 @@ function randObj(oKart) {
 	}
 }
 function possibleObjs(oKart, except) {
-	var distrib = getItemDistributionRange(oKart);
+	var distrib = getItemDistributionRange(oKart, itemDistribution.algorithm);
+	if (isLightningRankBased()) {
+		var rankObjs = objsInRange(getItemDistributionRange(oKart, "rank"), {});
+		var objs = objsInRange(distrib, {eclair:1});
+		if (!hasKeys(objs))
+			objs = rankObjs;
+		else {
+			if (rankObjs.eclair && (Object.keys(rankObjs).length === 1))
+				objs = {};
+			if (rankObjs.eclair)
+				objs.eclair = true;
+		}
+		var res = {};
+		for (var key in objs) {
+			if (!except[key])
+				res[key] = true;
+		}
+		return res;
+	}
+	return objsInRange(distrib, except);
+}
+function hasObjsInRange(distrib, except) {
+	return hasKeys(objsInRange(distrib, except));
+}
+function hasKeys(obj) {
+	for (var key in obj)
+		return true;
+	return false;
+}
+function objsInRange(distrib, except) {
 	var d = 0.005; // Safety belt to avoid infinite loops
 	var a = Math.floor(distrib[0]+d), b = Math.ceil(distrib[1]-d);
 	var res = {};
@@ -19583,7 +19727,7 @@ function handlePlayerFinish(getId, lapTimer, lMap) {
 	if ($speedometers[getId])
 		$speedometers[getId].style.display = "none";
 	oKart.aipoint = 0;
-	oKart.aipoints = lMap.aipoints[0];
+	oKart.aipoints = lMap.aipoints[0] || [];
 	oKart.lastAItime = 0;
 	oKart.maxspeed = 5.7;
 	oKart.maxspeed0 = oKart.maxspeed;
@@ -23284,9 +23428,14 @@ function runOneFrame() {
 					oKart.cpu = true;
 					oKart.aipoint = 0;
 					var lMap = getCurrentLMap(lMaps.length);
-					oKart.aipoints = lMap.aipoints[0];
+					oKart.aipoints = lMap.aipoints[0] || [];
 					oKart.tours = oMap.tours+1;
 					oKart.demitours = 0;
+					oKart.lastcp = {
+						x: oKart.x,
+						y: oKart.y,
+						rotation: oKart.rotation
+					};
 					oKart.lastAItime = 0;
 					oKart.arme = false;
 					oKart.stopDrifting();
@@ -28636,6 +28785,7 @@ function selectItemScreen(oScr, callback, options) {
 
 	var advancedOptions = {
 		"algorithm": options.algorithm || "",
+		"lightning-rank": options.lightningrank == 1,
 		"prevent-pow-x2": options.powx2 != 1,
 		"prevent-blueshell-x2": options.blueshellx2 != 1,
 		"prevent-lightning-x2": options.lightningx2 != 1,
@@ -28660,6 +28810,8 @@ function selectItemScreen(oScr, callback, options) {
 	function applyAdvancedOptions(newDistribution) {
 		if (advancedOptions["algorithm"])
 			newDistribution.algorithm = advancedOptions["algorithm"];
+		if (advancedOptions["lightning-rank"] && (advancedOptions["algorithm"] != "rank"))
+			newDistribution.lightningrank = 1;
 		if (!advancedOptions["prevent-pow-x2"])
 			newDistribution.powx2 = 1;
 		if (!advancedOptions["prevent-blueshell-x2"])
@@ -28710,6 +28862,12 @@ function selectItemScreen(oScr, callback, options) {
 									'<option value="">'+ toLanguage("Rank+distance", "Position+distance") +'</option>'+
 								'</select>'+
 							'</div>'+
+						'</div>'+
+						'<div class="item-option item-option-lightning-rank">'+
+							'<div>'+
+								'<input type="checkbox" id="item-options-lightning-rank" name="lightning-rank" />'+
+							'</div>'+
+							'<label for="item-options-lightning-rank">'+ toLanguage("Lightning item always based on player rank", "Éclair toujours basé sur la position du joueur") +'</label>'+
 						'</div>'+
 					'</div>'+
 					'<div class="item-optgroup">'+
@@ -28818,6 +28976,12 @@ function selectItemScreen(oScr, callback, options) {
 				else
 					$input.value = advancedOptions[key];
 			}
+			var $algorithm = $form.elements["algorithm"];
+			var $lightningRankOption = oOptionsScreen.querySelector(".item-option-lightning-rank");
+			$algorithm.onchange = function() {
+				$lightningRankOption.style.display = (this.value === "rank") ? "none" : "";
+			};
+			$algorithm.onchange();
 			if (options.readOnly)
 				oOptionsScreen.querySelector('.item-submit input[type="submit"]').style.display = "none";
 			oScr2.appendChild(oOptionsScreen);

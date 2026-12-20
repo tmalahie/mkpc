@@ -412,8 +412,18 @@ function lounge_discord_tick() {
 		'SELECT q.id FROM `mklounge_queues` q
 		WHERE q.status IN ("open","locked")
 		AND IFNULL(q.discord_here_at, q.opened_at) < (NOW() - INTERVAL '. intval(lounge_setting('discord_here_minutes')) .' MINUTE)
-		AND EXISTS(SELECT 1 FROM `mklounge_queue_members` m WHERE m.queue=q.id AND m.dropped_at IS NULL)'
+		AND EXISTS(
+			SELECT 1 FROM `mklounge_queue_members` m
+			WHERE m.queue=q.id AND m.dropped_at IS NULL
+			AND NOT EXISTS(
+				SELECT 1 FROM `mklounge_queue_members` o
+				INNER JOIN `mklounge_queues` oq ON oq.id=o.queue AND oq.status IN ("open","locked")
+				WHERE o.player=m.player AND o.queue<m.queue AND o.dropped_at IS NULL
+			)
+		)'
 	);
+	// A player waiting in several tiers is one player to find company for: a lineup is only
+	// called out if somebody in it is not already being called for in an older one.
 	$queues = array();
 	while ($row = mysql_fetch_array($stale))
 		$queues[] = intval($row['id']);

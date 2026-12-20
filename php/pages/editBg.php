@@ -57,6 +57,7 @@ function toggleLayerAdd() {
         $form.classList.add("shown");
 }
 </script>
+<?php include('../includes/lounge/widget.php'); ?>
 </head>
 <body>
 	<?php
