@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
-import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, sweepLoungeFixturesOnRetry, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_KEY_MIN } from './helpers/lounge';
+import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, serializeLoungeSpec, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_KEY_MIN } from './helpers/lounge';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 
 // The queue's mini-player, on the pages a queued player browses. Serial because every case
 // queues the same throwaway player.
 test.describe.configure({ mode: 'serial' });
-sweepLoungeFixturesOnRetry();
+serializeLoungeSpec();
 
 const TAG = 'widget';
 let player: number;

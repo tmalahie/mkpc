@@ -2,7 +2,7 @@ import { FullConfig } from '@playwright/test';
 import { cleanupCreations } from './helpers/mkpc';
 import { cleanupTopics } from './helpers/forum';
 import { cleanupChallenges } from './helpers/challenges';
-import { cleanupLoungeQueues, cleanupLoungeFixtures, acceptLoungeRules } from './helpers/lounge';
+import { cleanupLoungeQueues, cleanupLoungeFixtures, acceptLoungeRules, holdLoungeSpecLock } from './helpers/lounge';
 
 // Runs once before the suite and once after it, outside every worker - global-setup.ts and
 // global-teardown.ts are thin wrappers that call this and add whatever only belongs to their
@@ -25,9 +25,16 @@ export default async function globalCleanup(config: FullConfig) {
   await cleanupChallenges();
   await cleanupCreations(baseURL);
   await cleanupTopics();
-  await cleanupLoungeQueues();
-  await cleanupLoungeFixtures();
-  // not cleanup: the lounge specs all queue as the seeded account, and ranked now asks for
-  // the rules to be accepted once before a first queue
-  await acceptLoungeRules();
+  // a lounge spec of another checkout may be mid-run on the same database
+  const release = await holdLoungeSpecLock();
+  try {
+    await cleanupLoungeQueues();
+    await cleanupLoungeFixtures();
+    // not cleanup: the lounge specs all queue as the seeded account, and ranked now asks for
+    // the rules to be accepted once before a first queue
+    await acceptLoungeRules();
+  }
+  finally {
+    await release();
+  }
 }

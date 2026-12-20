@@ -27,8 +27,12 @@ if (!function_exists('apcu_fetch')) {
     function apcu_add($key,$value,$ttl=0) {
         global $apcStore;
         $lock = sys_get_temp_dir().'/mkpc-apcu-'.md5($key);
-        if ($ttl && file_exists($lock) && (filemtime($lock)+$ttl < time()))
-            @unlink($lock);
+        if ($ttl) {
+            // another request may release the lock between any two calls here
+            $createdAt = @filemtime($lock);
+            if (($createdAt !== false) && ($createdAt+$ttl < time()))
+                @unlink($lock);
+        }
         $handle = @fopen($lock, 'x');
         if (!$handle)
             return false;
