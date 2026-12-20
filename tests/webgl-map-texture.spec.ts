@@ -85,3 +85,25 @@ test('still uploads every frame on a battle arena with an animated sea', async (
   expect(counts.draws).toBeGreaterThan(10);
   expect(counts.uploads).toBe(counts.draws);
 });
+
+test('logs an out-of-memory upload once and keeps retrying it', async ({ page }) => {
+  await countGlCalls(page);
+  const crashes: string[] = [];
+  await page.route('**/logGameCrash.php', (route) => {
+    crashes.push(new URLSearchParams(route.request().postData() || '').get('error') || '');
+    return route.fulfill({ body: '1' });
+  });
+  await startRace(page, { map: 1 });
+
+  const before: GlCounts = await page.evaluate(() => {
+    const w = window as any;
+    const proto = w.WebGL2RenderingContext.prototype;
+    proto.getError = function(this: any) { return this.OUT_OF_MEMORY; };
+    w.mkDevEval('oScreens[0].glInfo.mapTextureCache = null');
+    return { ...w.glCounts };
+  });
+  const counts = await countDuring(page, 1500, before);
+  expect(counts.draws).toBeGreaterThan(10);
+  expect(counts.uploads).toBe(counts.draws);
+  expect(crashes.filter((c) => c.startsWith('WebGL map texture upload out of memory'))).toHaveLength(1);
+});
