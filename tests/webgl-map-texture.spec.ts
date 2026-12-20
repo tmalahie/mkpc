@@ -31,8 +31,8 @@ async function startRace(page: Page, options: Record<string, any>) {
   expect(await page.evaluate(() => (window as any).mkDevEval('bLegacyEngine'))).toBe(false);
 }
 
-async function countDuring(page: Page, ms: number): Promise<GlCounts> {
-  const before: GlCounts = await page.evaluate(() => ({ ...(window as any).glCounts }));
+async function countDuring(page: Page, ms: number, before?: GlCounts): Promise<GlCounts> {
+  before ??= await page.evaluate(() => ({ ...(window as any).glCounts }));
   await page.waitForTimeout(ms);
   const after: GlCounts = await page.evaluate(() => ({ ...(window as any).glCounts }));
   return { uploads: after.uploads - before.uploads, draws: after.draws - before.draws };
@@ -48,15 +48,19 @@ for (const mirror of [false, true]) {
     expect(idle.draws).toBeGreaterThan(10);
     expect(idle.uploads).toBe(0);
 
-    await page.evaluate(() => (window as any).mkDevEval(`(function() {
-      var oldImg = oMap.mapImg;
-      var newImg = document.createElement("canvas");
-      newImg.width = oldImg.width;
-      newImg.height = oldImg.height;
-      newImg.getContext("2d").drawImage(oldImg, 0, 0);
-      oMap.mapImg = newImg;
-    })()`));
-    const afterSwap = await countDuring(page, 1500);
+    const beforeSwap: GlCounts = await page.evaluate(() => {
+      const w = window as any;
+      w.mkDevEval(`(function() {
+        var oldImg = oMap.mapImg;
+        var newImg = document.createElement("canvas");
+        newImg.width = oldImg.width;
+        newImg.height = oldImg.height;
+        newImg.getContext("2d").drawImage(oldImg, 0, 0);
+        oMap.mapImg = newImg;
+      })()`);
+      return { ...w.glCounts };
+    });
+    const afterSwap = await countDuring(page, 1500, beforeSwap);
     expect(afterSwap.draws).toBeGreaterThan(10);
     expect(afterSwap.uploads).toBe(1);
   });
