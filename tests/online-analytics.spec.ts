@@ -1,7 +1,7 @@
 import { test, expect, Browser } from '@playwright/test';
 import { sql } from './helpers/db';
 import { loginAs } from './helpers/challenges';
-import { createLoungeBots, loungeBotName, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
+import { createLoungeBots, loungeBotName, serializeLoungeSpec, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 
 const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 // tracks no other test searches on, so these rooms only ever hold this spec's players
@@ -9,6 +9,8 @@ const SEARCH_TRACK = '990777';
 const RACE_TRACK = '990778';
 
 test.describe.configure({ mode: 'serial' });
+// its players are lounge bots, which a lounge spec's cleanup deletes
+serializeLoungeSpec();
 
 async function events(players: number[]) {
 	const rows: any[] = await sql(`SELECT event, player, data FROM mkanalytics WHERE player IN (?) ORDER BY id`, [players]);
