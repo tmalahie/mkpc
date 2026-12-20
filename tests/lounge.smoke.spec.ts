@@ -2239,6 +2239,105 @@ test('a member still parked in their previous mogi\'s room gets a substitute', a
 	await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
 });
 
+// Strikes were the only lever: staff set them to 3 to ban for the configured hour, and could
+// not keep out for longer, or for good, someone who should not play ranked at all.
+test('a moderator bans a member from ranked for a chosen time or for good', async ({ page, browser }) => {
+	await login(page);
+	const [bot] = await createLoungeBots(1, 'manualban');
+	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [bot]);
+	const mine = `log REGEXP CONCAT('^Lounge[A-Za-z]+ ', ?, '( |$)')`;
+	await sql(`DELETE FROM mklogs WHERE ${mine}`, [bot]);
+	await sql(`DELETE FROM mklounge_events WHERE player = ? AND event = 'banned'`, [bot]);
+
+	const post = async (form: Record<string, string>) =>
+		(await (await page.request.post(BASE_URL + '/admin-lounge.php', { form })).text())
+			.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+	const ban = (form: Record<string, string>) => post({ player: nom, action: 'ban', ...form });
+	const banState = async (months = 0, days = 0) => (await sql(
+		`SELECT banned_until, banned_until >= '9999-12-31' AS permanent, strikes,
+			ABS(TIMESTAMPDIFF(SECOND, banned_until, NOW() + INTERVAL ? MONTH + INTERVAL ? DAY)) AS drift
+		FROM mklounge_players WHERE player = ? AND season = 1`, [months, days, bot]) as any)[0];
+
+	await post({ player: nom, action: 'strikes', strikes: '1' });
+
+	expect(await ban({ ban_amount: '3', ban_unit: 'days', reason: '  ' })).toContain('Give a reason for the ban.');
+	expect(await ban({ ban_amount: '3', ban_unit: 'weeks', reason: 'griefing' })).toContain('whole number of days, months or years');
+	expect(await ban({ ban_amount: '-3', ban_unit: 'days', reason: 'griefing' })).toContain('whole number of days, months or years');
+	// past year 9999 the end date comes back NULL, which would read as no ban at all
+	expect(await ban({ ban_amount: '99999', ban_unit: 'years', reason: 'griefing' })).toContain('That duration is too long');
+	expect((await banState()).banned_until).toBeNull();
+
+	const guest = await browser.newContext();
+	const guestPage = await guest.newPage();
+	await login(guestPage, nom, LOUNGE_BOT_PASSWORD);
+	const join = async () => (await guestPage.request.post(BASE_URL + '/api/lounge/join.php', {
+		form: { tier: '1' },
+	})).json();
+
+	expect(await ban({ ban_amount: '2', ban_unit: 'months', reason: 'griefing' })).toContain('Banned from ranked until');
+	const timed = await banState(2);
+	expect(Number(timed.drift)).toBeLessThan(60);
+	expect(Number(timed.permanent)).toBe(0);
+	expect(timed.strikes).toBe(1);
+	const refusedTimed = await join();
+	expect(refusedTimed.error).toBe('banned');
+	expect(refusedTimed.banned_permanently).toBe(false);
+
+	const page2 = await ban({ permanent: '1', ban_amount: '', reason: 'cheating' });
+	expect(page2).toContain('Banned from ranked permanently.');
+	expect(page2).toContain('banned permanently');
+	const permanent = await banState();
+	expect(Number(permanent.permanent)).toBe(1);
+	expect(permanent.strikes).toBe(1);
+	const refusedForGood = await join();
+	expect(refusedForGood.error).toBe('banned');
+	expect(refusedForGood.banned_permanently).toBe(true);
+	const seen = await (await guestPage.request.post(BASE_URL + '/api/lounge/tiers.php')).json();
+	expect(seen.player.banned_permanently).toBe(true);
+
+	// reaching the strike threshold bans for an hour, which must not cut a permanent ban short
+	await post({ player: nom, action: 'strikes', strikes: '3' });
+	expect(Number((await banState()).permanent)).toBe(1);
+
+	// a manual ban replaces whatever ban is running, shorter included
+	await ban({ ban_amount: '1', ban_unit: 'days', reason: 'appeal accepted' });
+	const shortened = await banState(0, 1);
+	expect(Number(shortened.permanent)).toBe(0);
+	expect(Number(shortened.drift)).toBeLessThan(60);
+
+	await ban({ permanent: '1', reason: 'cheating again' });
+	await post({ player: nom, action: 'unban' });
+	expect((await banState()).banned_until).toBeNull();
+	const joined = await join();
+	expect(joined.error).toBeUndefined();
+	await dropOut(guestPage.request);
+	await guest.close();
+
+	const events: any = await sql(
+		`SELECT JSON_VALUE(data, '$.reason') AS reason, JSON_VALUE(data, '$.permanent') AS permanent
+		FROM mklounge_events WHERE player = ? AND event = 'banned' AND JSON_VALUE(data, '$.by') = 'staff' ORDER BY id`, [bot]);
+	expect(events.map((e: any) => e.reason)).toEqual(['griefing', 'cheating', 'appeal accepted', 'cheating again']);
+	expect(events.map((e: any) => e.permanent)).toEqual([null, '1', null, '1']);
+
+	const logs: any = await sql(
+		`SELECT l.log, JSON_VALUE(s.data, '$.reason') AS reason
+		FROM mklogs l LEFT JOIN mklogsnapshots s ON s.log = l.id
+		WHERE l.${mine} AND l.log LIKE 'LoungeBan %' ORDER BY l.id`, [bot]);
+	expect(logs).toEqual([
+		{ log: `LoungeBan ${bot} 2 months`, reason: 'griefing' },
+		{ log: `LoungeBan ${bot} permanent`, reason: 'cheating' },
+		{ log: `LoungeBan ${bot} 60`, reason: null },
+		{ log: `LoungeBan ${bot} 1 days`, reason: 'appeal accepted' },
+		{ log: `LoungeBan ${bot} permanent`, reason: 'cheating again' },
+	]);
+	const staffLog = (await (await page.request.get(BASE_URL + '/admin-logs.php?role=lounge')).text())
+		.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+	expect(staffLog).toContain(`banned ${nom} from the CT Lounge permanently`);
+	expect(staffLog).toContain(`banned ${nom} from the CT Lounge for 2 months`);
+
+	await sql(`DELETE FROM mklogs WHERE ${mine}`, [bot]);
+});
+
 // Adjusting a rating, lifting a ban or freeing a wedged queue all needed direct SQL before
 // this page existed.
 test('the lounge moderation page acts on a member and logs it', async ({ page, browser }) => {
@@ -2262,7 +2361,7 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 	expect(Math.round(rated.mmr)).toBe(650);
 	expect(Math.round(rated.placement)).toBe(650);
 
-	await post({ player: nom, action: 'ban', ban_minutes: '30' });
+	await post({ player: nom, action: 'ban', ban_amount: '30', ban_unit: 'days', reason: 'smoke test' });
 	const [banned]: any = await sql(
 		`SELECT banned_until FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(banned.banned_until).not.toBeNull();
@@ -2284,18 +2383,11 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 	expect(struck.strikes).toBe(0);
 	await post({ player: nom, action: 'unban' });
 
-	// a duration past 2038 overflowed the timestamp to NULL, which read as no ban at all
-	await post({ player: nom, action: 'ban', ban_minutes: '18000000000' });
-	const [capped]: any = await sql(
-		`SELECT banned_until FROM mklounge_players WHERE player = ?`, [bot]);
-	expect(capped.banned_until).not.toBeNull();
-	await post({ player: nom, action: 'unban' });
-
 	// every action is retraceable in the staff log
 	const logs: any = await sql(`SELECT log FROM mklogs WHERE ${mine} ORDER BY id`, [bot]);
 	expect(logs.map((r: any) => r.log.split(' ')[0]))
 		.toEqual(['LoungePlacement', 'LoungeBan', 'LoungeStrikes', 'LoungeUnban',
-			'LoungeStrikes', 'LoungeBan', 'LoungeUnban', 'LoungeBan', 'LoungeUnban']);
+			'LoungeStrikes', 'LoungeBan', 'LoungeUnban']);
 
 	// and someone without the right cannot reach it at all
 	const guest = await browser.newContext();

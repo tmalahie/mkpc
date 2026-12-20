@@ -33,7 +33,7 @@ if ($accessError) {
 $playerState = lounge_get_player_state($id);
 if ($playerState['banned_until']) {
 	lounge_log('join_refused', array('player' => $id), array('tier' => $tierId, 'error' => 'banned'));
-	echo json_encode(array('error' => 'banned', 'banned_until' => $playerState['banned_until']));
+	echo json_encode(array('error' => 'banned', 'banned_until' => $playerState['banned_until'], 'banned_permanently' => $playerState['banned_permanently']));
 	mysql_close();
 	exit;
 }

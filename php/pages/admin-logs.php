@@ -43,7 +43,14 @@ $logMapping = array(
         'role' => 'lounge'
     ),
     'LoungeBan' => array(
-        'render' => t('admin_logs.lounge_ban', user: $logTemplates['member']('$1')),
+        'render' => function(&$group) {
+            global $logTemplates;
+            if (isset($group[3]))
+                return t('admin_logs.lounge_ban_for', user: $logTemplates['member']('$1'), amount: '$2', unit: $group[3]);
+            if (isset($group[2]) && ($group[2] === 'permanent'))
+                return t('admin_logs.lounge_ban_permanent', user: $logTemplates['member']('$1'));
+            return t('admin_logs.lounge_ban', user: $logTemplates['member']('$1'));
+        },
         'role' => 'lounge'
     ),
     'LoungeUnban' => array(

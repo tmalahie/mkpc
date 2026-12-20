@@ -36,10 +36,10 @@ define('LOUNGE_STRIKES_BEFORE_BAN', 3);
 define('LOUNGE_STRIKE_EXPIRY_DAYS', 30);
 // "en cas de cancel c'est tjrs -50 + 2 strikes"
 define('LOUNGE_VOID_STRIKES', 2);
-// banned_until is a TIMESTAMP, so anything past 2038 overflows to NULL and reads as no ban
-// at all. A year is already effectively permanent for a ranked restriction.
-define('LOUNGE_BAN_MINUTES_MAX', 525600);
 define('LOUNGE_BAN_MINUTES', 60);
+define('LOUNGE_PERMANENT_BAN', '9999-12-31 23:59:59');
+// An INTERVAL that runs past year 9999 comes back NULL, which reads as no ban at all.
+define('LOUNGE_BAN_LATEST_END', '9000-01-01 00:00:00');
 // Rule 4da: 5 minutes to join the room past the designated join time.
 define('LOUNGE_JOIN_TIMEOUT_SECONDS', 300);
 // Rule 4da's five minutes decide when an absentee is *penalised*. They should not also decide
@@ -502,13 +502,30 @@ function lounge_rank_move($row) {
 	return (floatval($row['mmr_after']) > floatval($row['mmr_before'])) ? 1 : -1;
 }
 
+// Read across every season, so a ban outlives the season it was given in.
+function lounge_player_ban($playerId) {
+	$row = mysql_fetch_array(mysql_query(
+		'SELECT MAX(banned_until) AS banned_until FROM `mklounge_players`
+		WHERE player="'. intval($playerId) .'" AND banned_until > NOW()'
+	));
+	$until = $row ? $row['banned_until'] : null;
+	return array(
+		'until' => $until,
+		'permanent' => !is_null($until) && ($until >= LOUNGE_PERMANENT_BAN)
+	);
+}
+
+function lounge_lift_ban($playerId) {
+	mysql_query('UPDATE `mklounge_players` SET banned_until=NULL WHERE player="'. intval($playerId) .'"');
+}
+
 function lounge_get_player_state($playerId) {
 	$row = mysql_fetch_array(mysql_query(
-		'SELECT mmr, peak_mmr, games, wins, total_score, placed,
-			IF(banned_until > NOW(), banned_until, NULL) AS banned_until
+		'SELECT mmr, peak_mmr, games, wins, total_score, placed
 		FROM `mklounge_players`
 		WHERE player="'. intval($playerId) .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
 	));
+	$ban = lounge_player_ban($playerId);
 	if ($row) {
 		$games = intval($row['games']);
 		return array(
@@ -519,7 +536,8 @@ function lounge_get_player_state($playerId) {
 			'total_score' => intval($row['total_score']),
 			'avg_score' => $games ? round(intval($row['total_score']) / $games, 1) : null,
 			'strikes' => lounge_active_strike_count($playerId),
-			'banned_until' => $row['banned_until'],
+			'banned_until' => $ban['until'],
+			'banned_permanently' => $ban['permanent'],
 			'placed' => intval($row['placed']),
 			'rank' => lounge_rank_for_mmr($row['mmr'])
 		);
@@ -532,7 +550,8 @@ function lounge_get_player_state($playerId) {
 		'total_score' => 0,
 		'avg_score' => null,
 		'strikes' => 0,
-		'banned_until' => null,
+		'banned_until' => $ban['until'],
+		'banned_permanently' => $ban['permanent'],
 		'placed' => 0,
 		'rank' => lounge_rank_for_mmr(lounge_setting('default_mmr'))
 	);
@@ -2184,7 +2203,8 @@ function lounge_clear_strikes($playerId, $why, $where = null, $limit = 0, $evenE
 // Rule 2a: enough strikes closes ranked for a while, and serving it clears them. Kept apart
 // from lounge_add_strike() because strikes also arrive by hand from the moderation page, and a
 // count set there has to mean the same thing as a count earned. Clearing the strikes is the
-// claim, so two callers reaching the threshold at once only ban once.
+// claim, so two callers reaching the threshold at once only ban once. It never shortens a longer
+// ban a moderator already gave.
 function lounge_apply_ban_threshold($playerId) {
 	$threshold = intval(lounge_setting('strikes_before_ban'));
 	if (!$threshold || (lounge_active_strike_count($playerId) < $threshold))
@@ -2193,7 +2213,7 @@ function lounge_apply_ban_threshold($playerId) {
 		return false;
 	mysql_query(
 		'UPDATE `mklounge_players`
-		SET banned_until=(NOW() + INTERVAL '. intval(lounge_setting('ban_minutes')) .' MINUTE)
+		SET banned_until=GREATEST(IFNULL(banned_until, NOW()), NOW() + INTERVAL '. intval(lounge_setting('ban_minutes')) .' MINUTE)
 		WHERE '. lounge_sql_player_strikes($playerId)
 	);
 	lounge_log('banned', array('player' => $playerId), array('minutes' => intval(lounge_setting('ban_minutes'))));
