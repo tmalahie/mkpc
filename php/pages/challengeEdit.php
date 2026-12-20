@@ -292,6 +292,9 @@ function selectMainRule() {
 	var ruleValue = $("#challenge-main-rule").val();
 	var $extra = $("#challenge-main-extra");
 	$extra.empty();
+	if (!isKnockoutAllowed())
+		removeKnockoutRule();
+	updateConstraintSelectors();
 	if (!ruleValue) return;
 	switch (ruleValue) {
 	case 'finish_circuit_time':
@@ -845,12 +848,36 @@ function addConstraintRule(clClass, autoOpen) {
 		searchableRulesSelector.open();
 	return $rule;
 }
+var knockoutAbsorbedRules = ["participants", "game_mode", "game_mode_cup"];
+var gpOnlyGoals = ["gold_cup", "gold_cups", "gold_cups_n"];
+function isKnockoutAllowed() {
+	return gpOnlyGoals.indexOf($("#challenge-main-rule").val()) === -1;
+}
+function findConstraintRule(ruleId) {
+	return $(".challenge-constraint-select").filter(function() {
+		return this.value === ruleId;
+	}).closest(".challenge-contraint");
+}
+function removeKnockoutRule() {
+	var $knockoutRule = findConstraintRule("knockout");
+	if (!$knockoutRule.length) return;
+	var nbParticipants = $knockoutRule.find(".challenge-knockout-participants").val();
+	$knockoutRule.find(".challenge-action-del").click();
+	if (nbParticipants && clRules.extra && clRules.extra.participants) {
+		var $participantsRule = addConstraintRule("extra");
+		$participantsRule.find(".challenge-constraint-select").val("participants").change();
+		$participantsRule.find('[name="scope[participants][value]"]').val(nbParticipants);
+	}
+}
 function unselectConstraint(ruleId) {
 	delete selectedConstraints[ruleId];
-	if (ruleId === "knockout")
-		delete selectedConstraints["participants"];
+	if (ruleId === "knockout") {
+		knockoutAbsorbedRules.forEach(function(absorbedRuleId) {
+			delete selectedConstraints[absorbedRuleId];
+		});
+	}
 }
-function extractKnockoutParticipants(constraintClasses) {
+function extractKnockoutAbsorbedRules(constraintClasses) {
 	var hasKnockout = constraintClasses.some(function(constraintClass) {
 		return chRules[constraintClass].some(function(constraint) {
 			return constraint.type === "knockout";
@@ -860,20 +887,20 @@ function extractKnockoutParticipants(constraintClasses) {
 	var res = "";
 	constraintClasses.forEach(function(constraintClass) {
 		chRules[constraintClass] = chRules[constraintClass].filter(function(constraint) {
-			if (constraint.type !== "participants") return true;
-			res = constraint.value;
+			if (knockoutAbsorbedRules.indexOf(constraint.type) === -1) return true;
+			if (constraint.type === "participants")
+				res = constraint.value;
 			return false;
 		});
 	});
 	return res;
 }
 function addKnockoutParticipants($form) {
-	var $participantsRule = $(".challenge-constraint-select").filter(function() {
-		return this.value === "participants";
-	}).closest(".challenge-contraint");
-	var nbParticipants = $participantsRule.find('[name="scope[participants][value]"]').val();
-	$participantsRule.remove();
-	selectedConstraints["participants"] = true;
+	var nbParticipants = findConstraintRule("participants").find('[name="scope[participants][value]"]').val();
+	knockoutAbsorbedRules.forEach(function(absorbedRuleId) {
+		findConstraintRule(absorbedRuleId).remove();
+		selectedConstraints[absorbedRuleId] = true;
+	});
 
 	var $participantsDiv = $(
 		'<div>'+
@@ -913,7 +940,7 @@ function updateConstraintSelector(clClass,$rulesSelector) {
 		constraintGroups[clGroup.key] = { label: clGroup.label, list: [] };
 	}
 	for (var ruleId in listRules) {
-		if (!selectedConstraints[ruleId]) {
+		if (!selectedConstraints[ruleId] && ((ruleId !== "knockout") || isKnockoutAllowed())) {
 			var group = listRules[ruleId].group;
 			if (!constraintGroups[group])
 				constraintGroups[group] = { list: [] };
@@ -1555,7 +1582,7 @@ $(function() {
 			break;
 		}
 		var constraintClasses = ["basic", "extra", "setup"];
-		var knockoutParticipants = extractKnockoutParticipants(constraintClasses);
+		var knockoutParticipants = extractKnockoutAbsorbedRules(constraintClasses);
 		for (var i=0;i<constraintClasses.length;i++) {
 			var constraintClass = constraintClasses[i];
 			var constraintRules = chRules[constraintClass];

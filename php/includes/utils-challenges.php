@@ -350,6 +350,7 @@ $clRulesByType = array(
 				}
 			},
 			'autoset' => function(&$res, $scope) {
+				$res['course'] = 'VS';
 				$res['knockoutSettings'] = array(
 					'elims' => isset($scope->value) ? intval($scope->value):0,
 					'laps' => isset($scope->laps) ? intval($scope->laps):0,
@@ -357,7 +358,7 @@ $clRulesByType = array(
 				);
 			},
 			'available' => 'isKnockoutAvailable',
-			'course' => array('vs')
+			'course' => array('vs', 'cup', 'mcup')
 		),
 		'cc' => array(
 			'description' => $language ? 'in ${value}cc':'en ${value}cc',
