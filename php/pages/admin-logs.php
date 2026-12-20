@@ -45,7 +45,7 @@ $logMapping = array(
     'LoungeBan' => array(
         'render' => function(&$group) {
             global $logTemplates;
-            if (isset($group[3]))
+            if (isset($group[3]) && in_array($group[3], array('days', 'months', 'years')))
                 return t('admin_logs.lounge_ban_for', user: $logTemplates['member']('$1'), amount: '$2', unit: $group[3]);
             if (isset($group[2]) && ($group[2] === 'permanent'))
                 return t('admin_logs.lounge_ban_permanent', user: $logTemplates['member']('$1'));
