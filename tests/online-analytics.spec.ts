@@ -10,6 +10,11 @@ const RACE_TRACK = '990778';
 
 test.describe.configure({ mode: 'serial' });
 
+async function events(players: number[]) {
+	const rows: any[] = await sql(`SELECT event, player, data FROM mkanalytics WHERE player IN (?) ORDER BY id`, [players]);
+	return rows.map(r => ({ event: r.event, player: r.player, data: typeof r.data === "string" ? JSON.parse(r.data) : r.data }));
+}
+
 async function playerContext(browser: Browser, name: string) {
 	const context = await browser.newContext({ baseURL: BASE_URL });
 	await loginAs(context.request, name, LOUNGE_BOT_PASSWORD);
@@ -17,21 +22,20 @@ async function playerContext(browser: Browser, name: string) {
 }
 
 async function cleanup(players: number[]) {
-	await sql(`DELETE FROM mkonlinesearches WHERE player IN (?)`, [players]);
+	await sql(`DELETE FROM mkanalytics WHERE player IN (?)`, [players]);
 	const rooms: any[] = await sql(`SELECT id FROM mariokart WHERE cup IN (?, ?)`, [SEARCH_TRACK, RACE_TRACK]);
 	if (rooms.length) {
 		const roomIds = rooms.map(r => r.id);
-		await sql(`DELETE rp FROM mkonlineraceplayers rp INNER JOIN mkonlineraces r ON r.id = rp.race WHERE r.course IN (?)`, [roomIds]);
-		await sql(`DELETE FROM mkonlineraces WHERE course IN (?)`, [roomIds]);
 		await sql(`DELETE FROM mkplayers WHERE course IN (?)`, [roomIds]);
 		await sql(`DELETE FROM mariokart WHERE id IN (?)`, [roomIds]);
 	}
 	await sql(`UPDATE mkjoueurs SET course = 0, choice_map = 0 WHERE id IN (?)`, [players]);
 }
 
-// Worldwide search: every poll of one wait lands on the same row, and the row is closed with the
-// room once matchmaking seats the player.
-test('a search for a worldwide room is logged from the first poll until a room is found', async ({ browser }) => {
+// Worldwide search: one event when a player starts waiting, whatever the number of polls, and one
+// when matchmaking seats them, with how long it took. A start without its found is a player who
+// gave up.
+test('a search for a worldwide room is tracked from its start until a room is found', async ({ browser }) => {
 	const players = await createLoungeBots(2, 'usage-search');
 	await cleanup(players);
 	const first = await playerContext(browser, loungeBotName('usage-search', 1));
@@ -39,21 +43,28 @@ test('a search for a worldwide room is logged from the first poll until a room i
 	try {
 		const search = (context: typeof first) =>
 			context.request.post('/api/getCourse.php', { form: { i: SEARCH_TRACK } }).then(r => r.json());
+		const params = { cup: Number(SEARCH_TRACK), mode: 0, link: 0 };
 
 		expect((await search(first)).found).toBe(false);
 		expect((await search(first)).found).toBe(false);
-		let rows: any[] = await sql(`SELECT player, polls, found_at, link, cup FROM mkonlinesearches WHERE player IN (?)`, [players]);
-		expect(rows).toEqual([{ player: players[0], polls: 2, found_at: null, link: 0, cup: Number(SEARCH_TRACK) }]);
+		expect(await events(players)).toEqual([{ event: 'online_search_started', player: players[0], data: params }]);
 
 		expect((await search(second)).found).toBe(true);
 		expect((await search(first)).found).toBe(true);
-		rows = await sql(`SELECT player, course, spectator, found_at IS NOT NULL AS found FROM mkonlinesearches WHERE player IN (?) ORDER BY id`, [players]);
-		expect(rows).toHaveLength(2);
 		const [room]: any = await sql(`SELECT id FROM mariokart WHERE cup = ?`, [SEARCH_TRACK]);
-		expect(rows).toEqual([
-			{ player: players[0], course: room.id, spectator: 0, found: 1 },
-			{ player: players[1], course: room.id, spectator: 0, found: 1 },
+		const tracked = await events(players);
+		expect(tracked.map(e => [e.event, e.player])).toEqual([
+			['online_search_started', players[0]],
+			['online_search_started', players[1]],
+			['online_search_found', players[1]],
+			['online_search_found', players[0]],
 		]);
+		expect(tracked[3].data).toMatchObject({ ...params, polls: 3, course: room.id, spectator: 0 });
+		expect(tracked[3].data.wait_ms).toBeGreaterThanOrEqual(0);
+		expect(tracked[2].data).toMatchObject({ polls: 1, course: room.id });
+
+		const [identified]: any = await sql(`SELECT COUNT(*) AS n FROM mkanalytics WHERE player IN (?) AND identifiant IS NOT NULL`, [players]);
+		expect(identified.n).toBe(4);
 	}
 	finally {
 		await first.close();
@@ -62,9 +73,9 @@ test('a search for a worldwide room is logged from the first poll until a room i
 	}
 });
 
-// The race log is the per-player history of online races: one row per race started, whoever's
-// request starts it, and one row per player who raced in it.
-test('every race started online is logged with the players who raced in it', async ({ browser }) => {
+// The per-player history of online races: one event per player who raced, once per race whoever's
+// request starts it.
+test('every race started online is tracked for each player who raced in it', async ({ browser }) => {
 	const players = await createLoungeBots(2, 'usage-race');
 	await cleanup(players);
 	const context = await playerContext(browser, loungeBotName('usage-race', 1));
@@ -77,10 +88,12 @@ test('every race started online is logged with the players who raced in it', asy
 		await context.request.post('/api/getMap.php', { form: { i: RACE_TRACK } });
 		await context.request.post('/api/getMap.php', { form: { i: RACE_TRACK } });
 
-		const races: any[] = await sql(`SELECT id, cup, mode, link, players FROM mkonlineraces WHERE course = ?`, [room.insertId]);
-		expect(races).toEqual([{ id: races[0]?.id, cup: Number(RACE_TRACK), mode: 0, link: 0, players: 2 }]);
-		const racers: any[] = await sql(`SELECT player FROM mkonlineraceplayers WHERE race = ? ORDER BY player`, [races[0].id]);
-		expect(racers.map(r => r.player)).toEqual([...players].sort((a, b) => a - b));
+		const tracked = await events(players);
+		expect(tracked.map(e => [e.event, e.player]).sort()).toEqual(
+			players.map(p => ['online_race_played', p]).sort());
+		for (const e of tracked)
+			expect(e.data).toMatchObject({ course: room.insertId, cup: Number(RACE_TRACK), mode: 0, link: 0, players: 2 });
+		expect(tracked[0].data.race_time).toBe(tracked[1].data.race_time);
 	}
 	finally {
 		await context.close();

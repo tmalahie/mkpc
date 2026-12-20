@@ -84,8 +84,8 @@ if ($course) {
 		// start without the void flag, and stop on "not enough players" instead of the results.
 		mysql_query('UPDATE `mariokart` SET map='. $map .', time='.$time.' WHERE id='. $course);
 		if (!$loungeVoided) {
-			require_once(__DIR__ .'/onlineStats.php');
-			online_race_log($course, $playerIds);
+			require_once(__DIR__ .'/onlineTracking.php');
+			track_online_race_played($course, $time, $playerIds);
 		}
 		if (!empty($courseRules->lounge) && $nbPlayers && !$loungeVoided) {
 			foreach (lounge_absent_members($getMap['link'], $course) as $sub) {
