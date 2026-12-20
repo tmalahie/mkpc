@@ -2286,6 +2286,7 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 	const page2 = await ban({ permanent: '1', ban_amount: '', reason: 'cheating' });
 	expect(page2).toContain('Banned from ranked permanently.');
 	expect(page2).toContain('banned permanently');
+	expect(page2).toContain('Banned permanently · by Wargor: “cheating”');
 	const permanent = await banState();
 	expect(Number(permanent.permanent)).toBe(1);
 	expect(permanent.strikes).toBe(1);
@@ -2371,7 +2372,9 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 	const [lifted]: any = await sql(
 		`SELECT banned_until, strikes FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(lifted.banned_until).toBeNull();
-	expect(lifted.strikes).toBe(0);
+	// strikes have their own control: lifting a ban leaves them as they are
+	expect(lifted.strikes).toBe(2);
+	await post({ player: nom, action: 'strikes', strikes: '0' });
 
 	// a count set by hand means what an earned one means: at the threshold it closes ranked
 	// and clears itself, rather than leaving the member on 82 strikes and still queueing
@@ -2386,7 +2389,7 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 	// every action is retraceable in the staff log
 	const logs: any = await sql(`SELECT log FROM mklogs WHERE ${mine} ORDER BY id`, [bot]);
 	expect(logs.map((r: any) => r.log.split(' ')[0]))
-		.toEqual(['LoungePlacement', 'LoungeBan', 'LoungeStrikes', 'LoungeUnban',
+		.toEqual(['LoungePlacement', 'LoungeBan', 'LoungeStrikes', 'LoungeUnban', 'LoungeStrikes',
 			'LoungeStrikes', 'LoungeBan', 'LoungeUnban']);
 
 	// and someone without the right cannot reach it at all
