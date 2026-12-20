@@ -4,7 +4,7 @@
 // (written by the lounge), so a player who is not queued costs no request and no query.
 $loungeWidgetAssets = array(
 	'language' => !empty($language),
-	'css' => 'styles/lounge-widget.css',
+	'css' => 'styles/lounge-widget.css?reload=2',
 	'scripts' => array(
 		'scripts/lounge-alerts.js?reload=2',
 		'scripts/lounge-widget.js?reload=2'
