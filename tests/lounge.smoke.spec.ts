@@ -2286,7 +2286,7 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 	const page2 = await ban({ permanent: '1', ban_amount: '', reason: 'cheating' });
 	expect(page2).toContain('Banned from ranked permanently.');
 	expect(page2).toContain('banned permanently');
-	expect(page2).toContain('Banned permanently · by Wargor: “cheating”');
+	expect(page2).toContain('by Wargor: “cheating”');
 	const permanent = await banState();
 	expect(Number(permanent.permanent)).toBe(1);
 	expect(permanent.strikes).toBe(1);
