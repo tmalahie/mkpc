@@ -73,6 +73,32 @@ test('a search for a worldwide room is tracked from its start until a room is fo
 	}
 });
 
+// A player matched into a race already running waits for the next one as a spectator: the search
+// still ends in that room.
+test('a search that joins a race already running is tracked with its room', async ({ browser }) => {
+	const players = await createLoungeBots(2, 'usage-running');
+	await cleanup(players);
+	const context = await playerContext(browser, loungeBotName('usage-running', 1));
+	try {
+		const now = Math.floor(Date.now() / 1000);
+		const room: any = await sql(`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (0, ?, ?, 0, 0)`, [now, SEARCH_TRACK]);
+		await sql(`UPDATE mkjoueurs SET course = ? WHERE id = ?`, [room.insertId, players[1]]);
+		await sql(`INSERT INTO mkplayers (id, course, connecte, team, finaltime, finalts) VALUES (?, ?, ?, -1, 0, 0)
+		           ON DUPLICATE KEY UPDATE course = VALUES(course), connecte = VALUES(connecte)`,
+			[players[1], room.insertId, Math.floor(now * 1000 / 67) + 100]);
+
+		const res = await context.request.post('/api/getCourse.php', { form: { i: SEARCH_TRACK } }).then(r => r.json());
+		expect(res).toMatchObject({ found: true, spectator: expect.any(Number) });
+		const found = (await events([players[0]])).find(e => e.event === 'online_search_found');
+		expect(found?.data).toMatchObject({ course: room.insertId, spectator: 1 });
+	}
+	finally {
+		await context.close();
+		await sql(`DELETE FROM mkspectators WHERE player IN (?)`, [players]);
+		await cleanup(players);
+	}
+});
+
 // The per-player history of online races: one event per player who raced, once per race whoever's
 // request starts it.
 test('every race started online is tracked for each player who raced in it', async ({ browser }) => {
@@ -85,6 +111,14 @@ test('every race started online is tracked for each player who raced in it', asy
 			[Math.floor(Date.now() / 1000) + 3600, RACE_TRACK]);
 		await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 3, choice_rand = 0 WHERE id IN (?)`, [room.insertId, players]);
 
+		// a start called off for want of players is no race
+		await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 3, choice_rand = 0 WHERE id = ?`, [room.insertId, players[0]]);
+		await sql(`UPDATE mkjoueurs SET course = 0 WHERE id = ?`, [players[1]]);
+		await context.request.post('/api/getMap.php', { form: { i: RACE_TRACK } });
+		expect(await events(players)).toEqual([]);
+
+		await sql(`UPDATE mariokart SET map = -1, time = ? WHERE id = ?`, [Math.floor(Date.now() / 1000) + 3600, room.insertId]);
+		await sql(`UPDATE mkjoueurs SET course = ?, choice_map = 3, choice_rand = 0 WHERE id IN (?)`, [room.insertId, players]);
 		await context.request.post('/api/getMap.php', { form: { i: RACE_TRACK } });
 		await context.request.post('/api/getMap.php', { form: { i: RACE_TRACK } });
 

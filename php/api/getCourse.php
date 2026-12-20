@@ -110,7 +110,10 @@ if ($id) {
 	function return_success($remainingTtime) {
 		global $newSpectatorId, $newSpectatorState, $nlink, $nid, $linkOptions, $trackSearch, $id;
 		if ($trackSearch) {
-			$room = mysql_fetch_array(mysql_query('SELECT course FROM `mkjoueurs` WHERE id="'. intval($id) .'"'));
+			// a player queued for a race already running waits as a spectator, out of mkjoueurs.course
+			$room = mysql_fetch_array(mysql_query($newSpectatorId
+				? 'SELECT course FROM `mkspectators` WHERE id='. intval($newSpectatorId)
+				: 'SELECT course FROM `mkjoueurs` WHERE id="'. intval($id) .'"'));
 			track_online_search_found($room ? $room['course'] : 0, $newSpectatorId);
 		}
 		echo '{"found":true,"time":'.max($remainingTtime,12);
