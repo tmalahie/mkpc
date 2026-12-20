@@ -2251,7 +2251,7 @@
 		var link = document.createElement('a');
 		link.href = 'index.php';
 		link.target = '_top';
-		link.textContent = toLanguage('Browse MKPC', 'Parcourir MKPC');
+		link.textContent = toLanguage('Browse MKPC', 'Retour à MKPC');
 		hint.appendChild(link);
 		return hint;
 	}
