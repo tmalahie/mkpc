@@ -92,10 +92,9 @@ if ($target && isset($_POST['action'])) {
 			}
 		}
 		$before = lounge_player_ban($playerId);
-		lounge_lift_ban($playerId);
 		mysql_query(
-			'UPDATE `mklounge_players` SET banned_until="'. $until .'"
-			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
+			'UPDATE `mklounge_players` SET banned_until=IF(season="'. LOUNGE_CURRENT_SEASON .'", "'. $until .'", NULL)
+			WHERE player="'. $playerId .'"'
 		);
 		$duration = $permanent ? array('permanent' => true) : array('amount' => intval($amount), 'unit' => $unit);
 		lounge_log('banned', array('player' => $playerId), array_merge(array('by' => 'staff', 'until' => $until, 'reason' => $reason), $duration));
