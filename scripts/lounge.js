@@ -152,7 +152,9 @@
 		if (player.banned_until) {
 			var ban = document.createElement('span');
 			ban.className = 'lounge-stat lounge-stat--ban';
-			ban.textContent = toLanguage('Banned until ', 'Banni jusqu\'au ') + player.banned_until;
+			ban.textContent = player.banned_permanently
+				? toLanguage('Banned permanently', 'Banni définitivement')
+				: toLanguage('Banned until ', 'Banni jusqu\'au ') + player.banned_until;
 			strip.appendChild(ban);
 		}
 	}
@@ -1753,7 +1755,9 @@
 				'Your mogi has gathered: you cannot join another tier.',
 				'Votre mogi est réuni : vous ne pouvez pas rejoindre un autre tier.'
 			);
-			case 'banned': return toLanguage('You are banned from ranked until ', 'Vous êtes banni du classé jusqu\'au ') + (data.banned_until || '');
+			case 'banned': return data.banned_permanently
+				? toLanguage('You are permanently banned from ranked.', 'Vous êtes banni définitivement du classé.')
+				: toLanguage('You are banned from ranked until ', 'Vous êtes banni du classé jusqu\'au ') + (data.banned_until || '');
 			case 'tier_not_found': return toLanguage('That tier no longer exists.', 'Ce tier n\'existe plus.');
 			case 'site_banned': return toLanguage('Your account is banned.', 'Votre compte est banni.');
 			case 'account_too_new': return toLanguage('Your account is too new for ranked.', 'Votre compte est trop récent pour le classé.');
