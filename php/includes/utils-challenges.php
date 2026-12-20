@@ -357,7 +357,7 @@ $clRulesByType = array(
 				);
 			},
 			'available' => 'isKnockoutAvailable',
-			'course' => array('vs', 'cup', 'mcup')
+			'course' => array('vs')
 		),
 		'cc' => array(
 			'description' => $language ? 'in ${value}cc':'en ${value}cc',
