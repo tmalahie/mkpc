@@ -140,7 +140,8 @@ body:has(#coliste) .lounge-widget.is-game {
 .lounge-widget a.lounge-widget-btn:hover {
 	background: #39406A;
 }
-.lounge-widget button.lounge-widget-btn.lounge-widget-confirm:hover {
+.lounge-widget button.lounge-widget-btn.lounge-widget-confirm:hover:not(:disabled),
+.lounge-widget a.lounge-widget-btn.is-primary:hover {
 	background: #FC4;
 }
 
