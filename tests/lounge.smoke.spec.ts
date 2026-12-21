@@ -2861,7 +2861,7 @@ test('a member removed for silence is announced to the tier channel', async ({ p
 	await page.request.post(BASE_URL + '/api/lounge/tiers.php');
 	let log = await sent();
 	expect(log).toHaveLength(1);
-	expect(log[0].content).toContain(loungeBotName('silentdrop', 1) + ' has been removed from the mogi (inactive) -- 1 player');
+	expect(log[0].content).toContain(loungeBotName('silentdrop', 1) + ' has been removed from the mogi -- 1 player');
 	expect(log[0].content).not.toContain(loungeBotName('silentdrop', 1) + ']');
 	expect(log[0].content).not.toContain('@here');
 
@@ -2870,7 +2870,7 @@ test('a member removed for silence is announced to the tier channel', async ({ p
 	await page.request.post(BASE_URL + '/api/lounge/tiers.php');
 	log = await sent();
 	expect(log).toHaveLength(1);
-	expect(log[0].content).toContain(loungeBotName('silentdrop', 2) + ' has been removed from the mogi (inactive) -- 0 players');
+	expect(log[0].content).toContain(loungeBotName('silentdrop', 2) + ' has been removed from the mogi -- 0 players');
 
 	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
 	await cleanupLoungeQueues(loungeBotPattern('silentdrop'));
