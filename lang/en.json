@@ -233,7 +233,7 @@
 	"admin_lounge.voided_when": "Mogi",
 	"admin_lounge.voided_reason": "Why it was voided",
 	"admin_lounge.voided_reason_value": "{reason, select, no_show {The lineup never turned up} too_many_bots {Too many players left} room_failed {The room never seated the lineup} other {Abandoned}}",
-	"admin_lounge.strike_reason": "{reason, select, no_show {did not join} disconnect {left the mogi} afk {AFK once the mogi had gathered} staff {added by a moderator} legacy {given before strikes expired} other {{reason}}}",
+	"admin_lounge.strike_reason": "{reason, select, no_show {did not join} disconnect {left the mogi} afk {AFK in the queue} staff {added by a moderator} legacy {given before strikes expired} other {{reason}}}",
 	"admin_lounge.strike_charge": "{count, plural, one {} other {# strikes: }}{reason, select, no_show {did not join} disconnect {left the mogi} other {{reason}}}",
 	"admin_lounge.strikes_title": "Strikes that count",
 	"admin_lounge.strikes_none": "No strike counts against this player right now.",
