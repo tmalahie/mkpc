@@ -250,4 +250,10 @@ test('Knockout Tour is not offered with gold cup goals', async ({ browser }) => 
   await expect(gameMode.locator('option')).toHaveText(['Grand Prix', 'VS']);
   await author.locator('#challenge-main-rule').selectOption('finish_circuits_first');
   await expect(gameMode.locator('option')).toHaveText(['Grand Prix', 'VS', 'Knockout Tour']);
+  await author.locator('[name="scope[participants][value]"]').locator('xpath=ancestor::div[contains(@class,"challenge-contraint")]').locator('.challenge-action-del').click();
+  await gameMode.selectOption({ label: 'Knockout Tour' });
+  await expect(author.getByLabel('Number of participants:')).toHaveCount(1);
+  await gameMode.locator('xpath=ancestor::div[contains(@class,"challenge-contraint")]').locator('.challenge-action-edit').click();
+  await expect(author.getByLabel('Number of participants:')).toHaveCount(0);
+  expect(await author.evaluate(() => (window as any).selectedConstraints.participants)).toBeFalsy();
 });

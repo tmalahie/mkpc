@@ -464,11 +464,11 @@ function addConstraintRule(clClass, autoOpen) {
 	var $form = $rule.find(".challenge-constraint-form");
 	var $rulesSelector = $rule.find(".challenge-constraint-select");
 	$rule.find(".challenge-action-edit").click(function() {
-		$form.empty();
 		var ruleId = $rulesSelector.val();
+		unselectConstraint(ruleId, $rule);
+		$form.empty();
 		$rulesSelector.prop("selectedIndex", 0);
 		$rule.addClass("challenge-constraint-selecting");
-		unselectConstraint(ruleId, $rule);
 		updateConstraintSelectors();
 		$rulesSelector[0].searchableSelect.open();
 		return false;
