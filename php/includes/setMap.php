@@ -120,9 +120,9 @@ if ($course) {
 			mysql_query('DELETE FROM `mkplayers` WHERE course='. $course .' AND controller!=0'. ($subIds ? ' AND id NOT IN ('. implode(',', $subIds) .')' : ''));
 		mysql_query('SET @place=0');
 		mysql_query(
-			'UPDATE mkplayers p INNER JOIN
-			(SELECT id,(@place:=@place+1) AS nplace FROM mkplayers WHERE course='.$course.' ORDER BY (place=0),place,RAND()) t
-			ON t.id=p.id SET p.place=t.nplace'
+			"UPDATE mkplayers p INNER JOIN
+			(SELECT id,(@place:=@place+1) AS nplace FROM mkplayers WHERE course=$course ORDER BY IF(place=0,126,place),CRC32(CONCAT(id,'-',{$getMap['time']})),id) t
+			ON t.id=p.id SET p.place=t.nplace"
 		);
 	}
 	function listPlayers() {
