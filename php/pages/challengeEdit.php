@@ -284,6 +284,7 @@ if (isset($chRules))
 	echo 'var chRules = '. json_encode($chRules) .';';
 echo 'var clCourse = "'. $clCourse .'";';
 ?>
+var knockoutAvailable = <?php echo isKnockoutAvailable() ? 'true':'false'; ?>;
 var persoOptions = <?php echo isset($persoOptions) ? json_encode($persoOptions) : 'null'; ?>;
 var decorOptions = <?php echo isset($decorOptions) ? json_encode($decorOptions) : 'null'; ?>;
 var offroadOptions = <?php echo isset($offroadOptions) ? json_encode($offroadOptions) : 'null'; ?>;
@@ -293,7 +294,8 @@ function selectMainRule() {
 	var $extra = $("#challenge-main-extra");
 	$extra.empty();
 	if (!isKnockoutAllowed())
-		removeKnockoutRule();
+		removeKnockoutGameMode();
+	refreshGameModeOptions();
 	updateConstraintSelectors();
 	if (!ruleValue) return;
 	switch (ruleValue) {
@@ -466,7 +468,7 @@ function addConstraintRule(clClass, autoOpen) {
 		var ruleId = $rulesSelector.val();
 		$rulesSelector.prop("selectedIndex", 0);
 		$rule.addClass("challenge-constraint-selecting");
-		unselectConstraint(ruleId);
+		unselectConstraint(ruleId, $rule);
 		updateConstraintSelectors();
 		$rulesSelector[0].searchableSelect.open();
 		return false;
@@ -474,7 +476,7 @@ function addConstraintRule(clClass, autoOpen) {
 	$rule.find(".challenge-action-undo, .challenge-action-del").click(function() {
 		var ruleId = $rulesSelector.val();
 		if (ruleId) {
-			unselectConstraint(ruleId);
+			unselectConstraint(ruleId, $rule);
 			updateConstraintSelectors();
 		}
 		$rule.remove();
@@ -489,29 +491,11 @@ function addConstraintRule(clClass, autoOpen) {
 		case 'game_mode':
 		case 'game_mode_cup':
 			addConstraintSelector($form,ruleId, language?'Game mode:':'Mode de jeu :', getConstraintOptions(clClass,ruleId));
-			break;
-		case 'knockout':
-			var elimOptions = [{ label: "Auto", value: 0 }];
-			for (var i=1;i<=6;i++)
-				elimOptions.push({ label: i, value: i });
-			var lapOptions = [{ label: language ? "Track default" : "Par défaut", value: 0 }];
-			for (var i=2;i<=9;i++)
-				lapOptions.push({ label: i, value: i });
-			var intervalOptions = [{ label: language ? "Every lap" : "À chaque tour", value: 1 }];
-			for (var i=2;i<=4;i++)
-				intervalOptions.push({ label: language ? "Every "+ i +" laps" : "Tous les "+ i +" tours", value: i });
-			$form.html('<div>'+ (language ? 'Knockout Tour mode:':'Mode Survie :') +'</div>');
-			var knockoutSelectors = [
-				["laps", language?'Number of laps:':'Nombre de tours :', lapOptions],
-				["interval", language?'Eliminations:':'Éliminations :', intervalOptions],
-				["value", language?'Racers eliminated:':'Pilotes éliminés :', elimOptions]
-			];
-			for (var i=0;i<knockoutSelectors.length;i++) {
-				var $selectorDiv = $('<div></div>');
-				addCustomSelector($selectorDiv, "scope[knockout]["+ knockoutSelectors[i][0] +"]", knockoutSelectors[i][1], knockoutSelectors[i][2]);
-				$form.append($selectorDiv);
-			}
-			addKnockoutParticipants($form);
+			var $knockoutForm = $('<div class="challenge-knockout-form"></div>');
+			$form.append($knockoutForm);
+			$form.find(".challenge-constraint-value").change(function() {
+				toggleKnockoutForm($knockoutForm, ruleId, this.value == knockoutGameMode);
+			});
 			break;
 		case 'without_turning':
 			addConstraintSelector($form,ruleId, language ? 'Select:' : 'Option :', [{
@@ -848,59 +832,114 @@ function addConstraintRule(clClass, autoOpen) {
 		searchableRulesSelector.open();
 	return $rule;
 }
-var knockoutAbsorbedRules = ["participants", "game_mode", "game_mode_cup"];
+var knockoutGameMode = 2;
 var gpOnlyGoals = ["gold_cup", "gold_cups", "gold_cups_n"];
+function isGameModeRule(ruleId) {
+	return (ruleId === "game_mode") || (ruleId === "game_mode_cup");
+}
 function isKnockoutAllowed() {
 	return gpOnlyGoals.indexOf($("#challenge-main-rule").val()) === -1;
+}
+function isKnockoutOffered() {
+	return knockoutAvailable && isKnockoutAllowed();
 }
 function findConstraintRule(ruleId) {
 	return $(".challenge-constraint-select").filter(function() {
 		return this.value === ruleId;
 	}).closest(".challenge-contraint");
 }
-function removeKnockoutRule() {
-	var $knockoutRule = findConstraintRule("knockout");
+function findKnockoutRule() {
+	return $(".challenge-knockout-participants").closest(".challenge-contraint");
+}
+function removeKnockoutGameMode() {
+	var $knockoutRule = findKnockoutRule();
 	if (!$knockoutRule.length) return;
-	var nbParticipants = $knockoutRule.find(".challenge-knockout-participants").val();
+	$knockoutRule.find(".challenge-knockout-form").each(function() {
+		releaseKnockoutParticipants($(this));
+	});
 	$knockoutRule.find(".challenge-action-del").click();
-	if (nbParticipants && clRules.extra && clRules.extra.participants) {
-		var $participantsRule = addConstraintRule("extra");
-		$participantsRule.find(".challenge-constraint-select").val("participants").change();
-		$participantsRule.find('[name="scope[participants][value]"]').val(nbParticipants);
-	}
 }
-function unselectConstraint(ruleId) {
+function refreshGameModeOptions() {
+	$(".challenge-constraint-select").each(function() {
+		if (!isGameModeRule(this.value)) return;
+		var ruleId = this.value;
+		var $valueSelect = $(this).closest(".challenge-contraint").find('select[name="scope['+ ruleId +'][value]"]');
+		var value = $valueSelect.val();
+		$valueSelect.empty();
+		var options = getConstraintOptions("basic", ruleId);
+		for (var i=0;i<options.length;i++)
+			$valueSelect.append('<option value="'+ options[i].value +'">'+ options[i].label +'</option>');
+		$valueSelect.val(value);
+	});
+}
+function unselectConstraint(ruleId, $rule) {
 	delete selectedConstraints[ruleId];
-	if (ruleId === "knockout") {
-		knockoutAbsorbedRules.forEach(function(absorbedRuleId) {
-			delete selectedConstraints[absorbedRuleId];
-		});
-	}
+	if ($rule.find(".challenge-knockout-participants").length)
+		delete selectedConstraints["participants"];
 }
-function extractKnockoutAbsorbedRules(constraintClasses) {
+function extractKnockoutParticipants(constraintClasses) {
 	var hasKnockout = constraintClasses.some(function(constraintClass) {
 		return chRules[constraintClass].some(function(constraint) {
-			return constraint.type === "knockout";
+			return isGameModeRule(constraint.type) && (constraint.value == knockoutGameMode);
 		});
 	});
 	if (!hasKnockout) return "";
 	var res = "";
 	constraintClasses.forEach(function(constraintClass) {
 		chRules[constraintClass] = chRules[constraintClass].filter(function(constraint) {
-			if (knockoutAbsorbedRules.indexOf(constraint.type) === -1) return true;
-			if (constraint.type === "participants")
-				res = constraint.value;
+			if (constraint.type !== "participants") return true;
+			res = constraint.value;
 			return false;
 		});
 	});
 	return res;
 }
+function toggleKnockoutForm($knockoutForm, ruleId, enabled) {
+	if (!enabled) {
+		releaseKnockoutParticipants($knockoutForm);
+		updateConstraintSelectors();
+		return;
+	}
+	if ($knockoutForm.children().length) return;
+	var elimOptions = [{ label: "Auto", value: 0 }];
+	for (var i=1;i<=6;i++)
+		elimOptions.push({ label: i, value: i });
+	var lapOptions = [{ label: language ? "Track default" : "Par défaut", value: 0 }];
+	for (var i=2;i<=9;i++)
+		lapOptions.push({ label: i, value: i });
+	var intervalOptions = [{ label: language ? "Every lap" : "À chaque tour", value: 1 }];
+	for (var i=2;i<=4;i++)
+		intervalOptions.push({ label: language ? "Every "+ i +" laps" : "Tous les "+ i +" tours", value: i });
+	var knockoutSelectors = [
+		["laps", language?'Number of laps:':'Nombre de tours :', lapOptions],
+		["interval", language?'Eliminations:':'Éliminations :', intervalOptions],
+		["elims", language?'Racers eliminated:':'Pilotes éliminés :', elimOptions]
+	];
+	for (var i=0;i<knockoutSelectors.length;i++) {
+		var $selectorDiv = $('<div></div>');
+		addCustomSelector($selectorDiv, "scope["+ ruleId +"]["+ knockoutSelectors[i][0] +"]", knockoutSelectors[i][1], knockoutSelectors[i][2]);
+		$knockoutForm.append($selectorDiv);
+	}
+	addKnockoutParticipants($knockoutForm);
+	updateConstraintSelectors();
+}
+function releaseKnockoutParticipants($knockoutForm) {
+	var $input = $knockoutForm.find(".challenge-knockout-participants");
+	if (!$input.length) return;
+	var nbParticipants = $input.val();
+	$knockoutForm.empty();
+	delete selectedConstraints["participants"];
+	if (nbParticipants && clRules.extra && clRules.extra.participants) {
+		var $participantsRule = addConstraintRule("extra");
+		$participantsRule.find(".challenge-constraint-select").val("participants").change();
+		$participantsRule.find('[name="scope[participants][value]"]').val(nbParticipants);
+	}
+}
 function addKnockoutParticipants($form) {
-	var nbParticipants = findConstraintRule("participants").find('[name="scope[participants][value]"]').val();
-	knockoutAbsorbedRules.forEach(function(absorbedRuleId) {
-		findConstraintRule(absorbedRuleId).remove();
-		selectedConstraints[absorbedRuleId] = true;
-	});
+	var $participantsRule = findConstraintRule("participants");
+	var nbParticipants = $participantsRule.find('[name="scope[participants][value]"]').val();
+	$participantsRule.remove();
+	selectedConstraints["participants"] = true;
 
 	var $participantsDiv = $(
 		'<div>'+
@@ -940,7 +979,7 @@ function updateConstraintSelector(clClass,$rulesSelector) {
 		constraintGroups[clGroup.key] = { label: clGroup.label, list: [] };
 	}
 	for (var ruleId in listRules) {
-		if (!selectedConstraints[ruleId] && ((ruleId !== "knockout") || isKnockoutAllowed())) {
+		if (!selectedConstraints[ruleId]) {
 			var group = listRules[ruleId].group;
 			if (!constraintGroups[group])
 				constraintGroups[group] = { list: [] };
@@ -971,8 +1010,11 @@ function updateConstraintSelector(clClass,$rulesSelector) {
 function getConstraintOptions(clClass,ruleId) {
 	var ruleOptions = clRules[clClass][ruleId].scope.options;
 	var res = [];
-	for (var i=0;i<ruleOptions.length;i++)
-		res.push({label:ucfirst(ruleOptions[i]),value:i})
+	for (var i=0;i<ruleOptions.length;i++) {
+		if (isGameModeRule(ruleId) && (i === knockoutGameMode) && !isKnockoutOffered())
+			continue;
+		res.push({label:ucfirst(ruleOptions[i]),value:i});
+	}
 	return res;
 }
 function addConstraintSelector($form,ruleId,label,options) {
@@ -1582,7 +1624,7 @@ $(function() {
 			break;
 		}
 		var constraintClasses = ["basic", "extra", "setup"];
-		var knockoutParticipants = extractKnockoutAbsorbedRules(constraintClasses);
+		var knockoutParticipants = extractKnockoutParticipants(constraintClasses);
 		for (var i=0;i<constraintClasses.length;i++) {
 			var constraintClass = constraintClasses[i];
 			var constraintRules = chRules[constraintClass];
@@ -1626,11 +1668,15 @@ $(function() {
 							mainForm.elements["scope[avoid_zones][description_en]"].value = constraint.description.en;
 						}
 						break;
-					case "knockout":
-						if (constraint.laps)
-							mainForm.elements["scope[knockout][laps]"].value = constraint.laps;
-						if (constraint.interval)
-							mainForm.elements["scope[knockout][interval]"].value = constraint.interval;
+					case "game_mode":
+					case "game_mode_cup":
+						if (constraint.value != knockoutGameMode) break;
+						$(formElt).change();
+						var knockoutKeys = ["laps", "interval", "elims"];
+						for (var k=0;k<knockoutKeys.length;k++) {
+							if (constraint[knockoutKeys[k]])
+								mainForm.elements["scope["+ constraint.type +"]["+ knockoutKeys[k] +"]"].value = constraint[knockoutKeys[k]];
+						}
 						$rule.find(".challenge-knockout-participants").val(knockoutParticipants).trigger("input");
 						break;
 					case "extra_walls":

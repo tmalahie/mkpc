@@ -275,31 +275,37 @@ $clRulesByType = array(
 	'basic' => array(
 		'game_mode' => array(
 			'description' => $language ? 'in $options[$value] mode':'en mode $options[$value]',
-			'description_mockup' => $language ? 'game mode (VS, TT)...':'mode de jeu (VS, CLM)...',
-			'scope' => array(
-				'options' => $language ? array('VS','Time Trial') : array('Course VS','Contre-la-montre')
-			),
-			'parser' => function(&$scope) {
-				$scope['value'] = intval($scope['value']);
+			'description_mockup' => function($language) {
+				if (isKnockoutAvailable())
+					return $language ? 'game mode (VS, TT, Knockout)...':'mode de jeu (VS, CLM, Survie)...';
+				return $language ? 'game mode (VS, TT)...':'mode de jeu (VS, CLM)...';
 			},
+			'description_lambda' => 'getKnockoutModeDescription',
+			'scope' => array(
+				'options' => $language ? array('VS','Time Trial','Knockout Tour') : array('Course VS','Contre-la-montre','Survie')
+			),
+			'parser' => 'parseGameModeScope',
 			'autoset' => function(&$res, $scope) {
 				$courseValues = array('VS','CM');
-				$res['course'] = $courseValues[$scope->value];
+				autosetGameMode($res, $scope, $courseValues);
 			},
 			'course' => array('vs')
 		),
 		'game_mode_cup' => array(
 			'description' => $language ? 'in $options[$value] mode':'en mode $options[$value]',
-			'description_mockup' => $language ? 'game mode (GP, VS)...':'mode de jeu (GP, VS)...',
-			'scope' => array(
-				'options' => $language ? array('Grand Prix','VS') : array('Grand Prix','Course VS')
-			),
-			'parser' => function(&$scope) {
-				$scope['value'] = intval($scope['value']);
+			'description_mockup' => function($language) {
+				if (isKnockoutAvailable())
+					return $language ? 'game mode (GP, VS, Knockout)...':'mode de jeu (GP, VS, Survie)...';
+				return $language ? 'game mode (GP, VS)...':'mode de jeu (GP, VS)...';
 			},
+			'description_lambda' => 'getKnockoutModeDescription',
+			'scope' => array(
+				'options' => $language ? array('Grand Prix','VS','Knockout Tour') : array('Grand Prix','Course VS','Survie')
+			),
+			'parser' => 'parseGameModeScope',
 			'autoset' => function(&$res, $scope) {
 				$courseValues = array('GP','VS');
-				$res['course'] = $courseValues[$scope->value];
+				autosetGameMode($res, $scope, $courseValues);
 			},
 			'course' => array('cup', 'mcup')
 		),
@@ -316,49 +322,6 @@ $clRulesByType = array(
 			'this_class' => function(&$scope) {
 				return ($scope->value == 8);
 			}
-		),
-		'knockout' => array(
-			'description' => $language ? 'in Knockout Tour mode':'en mode Survie',
-			'description_lambda' => function($language,&$scope) {
-				$details = array();
-				if (!empty($scope->laps))
-					$details[] = $language ? "$scope->laps laps":"$scope->laps tours";
-				$interval = empty($scope->interval) ? 1 : intval($scope->interval);
-				if ($language)
-					$every = ($interval > 1) ? "every $interval laps" : "per lap";
-				else
-					$every = ($interval > 1) ? "tous les $interval tours" : "par tour";
-				if (!empty($scope->value)) {
-					$value = intval($scope->value);
-					$s = ($value > 1) ? 's':'';
-					$details[] = $language ? "$value eliminated $every":"$value éliminé$s $every";
-				}
-				elseif ($interval > 1)
-					$details[] = $language ? "eliminations $every":"éliminations $every";
-				if (empty($details))
-					return null;
-				$mode = $language ? 'in Knockout Tour mode':'en mode Survie';
-				return $mode .' ('. implode(', ', $details) .')';
-			},
-			'parser' => function(&$scope) {
-				$scope['value'] = intval($scope['value']);
-				foreach (array('laps' => 2, 'interval' => 2) as $key => $min) {
-					if (isset($scope[$key]) && (intval($scope[$key]) >= $min))
-						$scope[$key] = intval($scope[$key]);
-					else
-						unset($scope[$key]);
-				}
-			},
-			'autoset' => function(&$res, $scope) {
-				$res['course'] = 'VS';
-				$res['knockoutSettings'] = array(
-					'elims' => isset($scope->value) ? intval($scope->value):0,
-					'laps' => isset($scope->laps) ? intval($scope->laps):0,
-					'interval' => isset($scope->interval) ? intval($scope->interval):1
-				);
-			},
-			'available' => 'isKnockoutAvailable',
-			'course' => array('vs', 'cup', 'mcup')
 		),
 		'cc' => array(
 			'description' => $language ? 'in ${value}cc':'en ${value}cc',
@@ -1314,8 +1277,11 @@ function getRuleDescription($rule,$rulesClass=null) {
 	else
 		$data = $clRules[$rule->type];
 	if (!empty($rule->mockup)) {
-		if (isset($data['description_mockup']))
+		if (isset($data['description_mockup'])) {
 			$res = $data['description_mockup'];
+			if ($res instanceof Closure)
+				$res = $res($language);
+		}
 		elseif (!empty($rule->mockup) && isset($data['placeholder'])) {
 			foreach ($data['placeholder'] as $name => $value) {
 				if (!isset($rule->$name))
@@ -1478,9 +1444,57 @@ function getRewardedPlayers($filters) {
 	return $res;
 }
 function isRuleElligible(&$rule,&$course) {
-	if (isset($rule['available']) && !$rule['available']())
-		return false;
 	return in_array($course, $rule['course']);
+}
+define('KNOCKOUT_GAME_MODE', 2);
+function parseGameModeScope(&$scope) {
+	$scope['value'] = intval($scope['value']);
+	if ($scope['value'] !== KNOCKOUT_GAME_MODE) {
+		unset($scope['elims'], $scope['laps'], $scope['interval']);
+		return;
+	}
+	$scope['elims'] = isset($scope['elims']) ? intval($scope['elims']) : 0;
+	foreach (array('laps' => 2, 'interval' => 2) as $key => $min) {
+		if (isset($scope[$key]) && (intval($scope[$key]) >= $min))
+			$scope[$key] = intval($scope[$key]);
+		else
+			unset($scope[$key]);
+	}
+}
+function autosetGameMode(&$res, $scope, $courseValues) {
+	if ($scope->value != KNOCKOUT_GAME_MODE) {
+		$res['course'] = $courseValues[$scope->value];
+		return;
+	}
+	$res['course'] = 'VS';
+	$res['knockoutSettings'] = array(
+		'elims' => isset($scope->elims) ? intval($scope->elims):0,
+		'laps' => isset($scope->laps) ? intval($scope->laps):0,
+		'interval' => isset($scope->interval) ? intval($scope->interval):1
+	);
+}
+function getKnockoutModeDescription($language, &$scope) {
+	if ($scope->value != KNOCKOUT_GAME_MODE)
+		return null;
+	$details = array();
+	if (!empty($scope->laps))
+		$details[] = $language ? "$scope->laps laps":"$scope->laps tours";
+	$interval = empty($scope->interval) ? 1 : intval($scope->interval);
+	if ($language)
+		$every = ($interval > 1) ? "every $interval laps" : "per lap";
+	else
+		$every = ($interval > 1) ? "tous les $interval tours" : "par tour";
+	if (!empty($scope->elims)) {
+		$elims = intval($scope->elims);
+		$s = ($elims > 1) ? 's':'';
+		$details[] = $language ? "$elims eliminated $every":"$elims éliminé$s $every";
+	}
+	elseif ($interval > 1)
+		$details[] = $language ? "eliminations $every":"éliminations $every";
+	if (empty($details))
+		return null;
+	$mode = $language ? 'in Knockout Tour mode':'en mode Survie';
+	return $mode .' ('. implode(', ', $details) .')';
 }
 function getChallengeDecorName($key, &$name, $nb=0) {
 	global $language;
