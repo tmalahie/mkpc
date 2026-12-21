@@ -230,7 +230,7 @@ test('players joining, leaving, answering and polling all at once never end up i
 	for (const player of players) expect(await strikesOf(player)).toBe(0);
 });
 
-test('silence in three queues costs one strike, and a sign of life in one counts for all', async () => {
+test('silence in three queues that have not gathered removes the player from all of them, free of charge, and a sign of life in one counts for all', async () => {
 	const [player, witness, second] = await createPlayers(3);
 	await sql(`UPDATE mklounge_players SET mmr = 1100 WHERE player = ?`, [player.id]);
 	for (const tier of ['all', 'B', 'A']) await join(player, tier);
@@ -253,9 +253,28 @@ test('silence in three queues costs one strike, and a sign of life in one counts
 	await age(player, 'last_heartbeat', 3600);
 	await Promise.all([witness.post('tiers.php'), second.post('tiers.php')]);
 	expect(await tiersOf(player)).toEqual([]);
-	expect(await strikesOf(player)).toBe(1);
-	const events = await sql(`SELECT event FROM mklounge_events WHERE player = ? AND event IN ('strike', 'queue_dropped', 'banned') ORDER BY id`, [player.id]);
-	expect(events.map((e: any) => e.event)).toEqual(['queue_dropped', 'queue_dropped', 'queue_dropped', 'strike']);
+	expect(await strikesOf(player)).toBe(0);
+	const events = await sql(`SELECT event, data FROM mklounge_events WHERE player = ? AND event IN ('strike', 'queue_dropped', 'banned') ORDER BY id`, [player.id]);
+	expect(events.map((e: any) => e.event)).toEqual(['queue_dropped', 'queue_dropped', 'queue_dropped']);
+	for (const event of events) expect(JSON.parse(event.data)).toMatchObject({ reason: 'afk', status: 'open' });
+});
+
+test('silence in a lineup that has gathered costs a strike', async () => {
+	const players = await createPlayers(5);
+	const [silent, witness] = players;
+	for (const player of players.slice(0, 4)) await join(player, 'all');
+	const gathered = await join(players[4], 'all');
+	expect(gathered.queue.status).toBe('locked');
+
+	await age(silent, 'last_heartbeat', 3600);
+	await witness.post('tiers.php');
+	expect(await tiersOf(silent)).toEqual([]);
+	expect(await strikesOf(silent)).toBe(1);
+	const events = await sql(`SELECT event, queue, data FROM mklounge_events WHERE player = ? AND event IN ('strike', 'queue_dropped') ORDER BY id`, [silent.id]);
+	expect(events.map((e: any) => [e.event, e.queue])).toEqual([['queue_dropped', gathered.queue.id], ['strike', gathered.queue.id]]);
+	expect(JSON.parse(events[0].data)).toMatchObject({ reason: 'afk', status: 'locked' });
+	expect(JSON.parse(events[1].data)).toMatchObject({ reason: 'afk' });
+	for (const player of players.slice(1)) expect(await strikesOf(player)).toBe(0);
 });
 
 test('"still there?" is asked and answered once for every queue', async () => {

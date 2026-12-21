@@ -655,8 +655,7 @@ test('the home page Top 10 gains a Ranked view under VS, for eligible players on
 	await expect(badge).toBeHidden();
 
 	// a lineup whose members have all closed the lounge is not advertised, even before anything
-	// has come along to drop them - and it is left alone: dropping them, with the strike that
-	// goes with it, is the lounge's job
+	// has come along to drop them - and it is left alone: dropping them is the lounge's job
 	await sql(`UPDATE mklounge_queue_members SET last_heartbeat = NOW() - INTERVAL 1 HOUR WHERE queue = ?`,
 		[queue.insertId]);
 	await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
