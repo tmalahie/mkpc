@@ -15761,12 +15761,16 @@ var challengeRules = {
 	},
 	"game_mode": {
 		"success": function(scope) {
+			if (scope.value == KNOCKOUT_GAME_MODE)
+				return isKnockoutRaceMatching(scope);
 			var courseValues = ['VS','CM'];
 			return (course == courseValues[scope.value]);
 		}
 	},
 	"game_mode_cup": {
 		"success": function(scope) {
+			if (scope.value == KNOCKOUT_GAME_MODE)
+				return isKnockoutRaceMatching(scope);
 			var courseValues = ['GP','VS'];
 			return (course == courseValues[scope.value]);
 		}
@@ -15779,13 +15783,6 @@ var challengeRules = {
 	"no_teams": {
 		"success": function(scope) {
 			return !iTeamPlay;
-		}
-	},
-	"knockout": {
-		"success": function(scope) {
-			if (!knockoutState || (knockoutState.elims != (scope.value||0)) || (knockoutState.interval != (scope.interval||1)))
-				return false;
-			return !!oMap.sections || (oMap.tours == getKnockoutLaps(scope.laps));
 		}
 	},
 	"participants": {
@@ -16557,7 +16554,7 @@ function addCreationChallenges(type,cid) {
 			if (challenge.isOverride && (challenge !== clSelected))
 				continue;
 			var challengeData = challenge.data;
-			if (knockoutState && !hasChallengeRule(challengeData, "knockout"))
+			if (knockoutState && !isKnockoutChallenge(challengeData))
 				continue;
 			var challengeVerifType = challengeRules[challengeData.goal.type].verify;
 			challengesForCircuit[challengeVerifType].push(challenge);
@@ -16577,13 +16574,19 @@ function addCreationChallenges(type,cid) {
 		}
 	}
 }
-function hasChallengeRule(challengeData, ruleType) {
+function isKnockoutChallenge(challengeData) {
 	var chRules = listChallengeRules(challengeData);
 	for (var i=0;i<chRules.length;i++) {
-		if (chRules[i].type === ruleType)
+		var chRule = chRules[i];
+		if (((chRule.type === "game_mode") || (chRule.type === "game_mode_cup")) && (chRule.value == KNOCKOUT_GAME_MODE))
 			return true;
 	}
 	return false;
+}
+function isKnockoutRaceMatching(scope) {
+	if ((course != "VS") || !knockoutState || (knockoutState.elims != (scope.elims||0)) || (knockoutState.interval != (scope.interval||1)))
+		return false;
+	return !!oMap.sections || (oMap.tours == getKnockoutLaps(scope.laps));
 }
 function listChallengeRules(challengeData) {
 	var res = challengeData.constraints.slice(0);
@@ -18421,6 +18424,7 @@ function railTrick(oKart) {
 }
 
 var knockoutState = null;
+var KNOCKOUT_GAME_MODE = 2;
 function getKnockoutSettings() {
 	if (!knockoutAvailable || isOnline || (course != "VS"))
 		return null;
@@ -18586,6 +18590,9 @@ function handleKnockout() {
 }
 function eliminateKart(getId, place, nbSurvivors) {
 	var oKart = aKarts[getId];
+	endKnockedOutPowerups(oKart);
+	supprArme(getId);
+	deleteUsingItems(oKart);
 	oKart.loose = true;
 	oKart.knockedOut = true;
 	oKart.koPlace = place;
@@ -18606,10 +18613,26 @@ function eliminateKart(getId, place, nbSurvivors) {
 			goalSound.className = "";
 			knockoutState.goalPlayed = true;
 		}
-		knockoutState.playersOut.push({getId: getId, time: Math.round(timer*SPF), frames: 60});
+		knockoutState.playersOut.push({getId: getId, time: Math.round(timer*SPF), frames: 28});
 	}
 	else
 		knockoutState.fadingKarts.push({kart: oKart, opacity: 1});
+}
+function endKnockedOutPowerups(oKart) {
+	if (!oKart.etoile && !oKart.megachampi && !oKart.billball)
+		return;
+	resetPowerup(oKart);
+	oKart.billball = 0;
+	delete oKart.billjump;
+	delete oKart.billball0;
+	oKart.size = 1;
+	if (!oKart.cannon)
+		oKart.z = 0;
+	for (var i=0;i<strPlayer.length;i++) {
+		oKart.sprite[i].img.src = getSpriteSrc(oKart.personnage);
+		resumeSpriteSize(oKart.sprite[i]);
+	}
+	updateProtectFlag(oKart);
 }
 function fadeKnockedOutKarts() {
 	for (var i=0;i<knockoutState.fadingKarts.length;i++) {

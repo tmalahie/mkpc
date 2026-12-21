@@ -2469,3 +2469,4 @@ INSERT INTO mklounge_seasons SET id=1,name="Season 1",multicup_id=10813;
 INSERT INTO mkmigrations SET name="20261219-2300-lounge-strikes.php";
 INSERT INTO mkmigrations SET name="20261220-1200-lounge-ban-datetime.sql";
 INSERT INTO mkmigrations SET name="20261220-1800-analytics.sql";
+INSERT INTO mkmigrations SET name="20261221-1800-knockout-game-mode.php";

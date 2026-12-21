@@ -160,10 +160,11 @@ test('a collab link lets another member manage the track challenges', async ({ b
   });
 });
 
-test('the Knockout constraint carries the number of participants', async ({ browser }) => {
+test('Knockout Tour is a game mode that carries its settings and the number of participants', async ({ browser }) => {
   const author = await newMember(browser);
   await loginAs(author.request, ADMIN_USER, ADMIN_PASSWORD);
   const circuitId = await createCircuit(author.request, { author: 'e2e-challenges-knockout' });
+  const gameMode = author.locator('[name="scope[game_mode][value]"]');
   const participants = author.getByLabel('Number of participants:');
   const rows = author.locator('.challenge-contraint');
   const addRule = (ruleClass: string, ruleId: string) => author.evaluate(([ruleClass, ruleId]) => {
@@ -183,29 +184,76 @@ test('the Knockout constraint carries the number of participants', async ({ brow
     await author.getByLabel('Difficulty:').selectOption('0');
     await addRule('extra', 'participants');
     await author.locator('[name="scope[participants][value]"]').fill('10');
-    const knockoutClass = await author.evaluate(() => Object.keys((window as any).clRules).find((ruleClass) => (window as any).clRules[ruleClass].knockout)!);
-    await addRule(knockoutClass, 'knockout');
+    await addRule('basic', 'game_mode');
+    await expect(gameMode.locator('option')).toHaveText(['VS', 'Time Trial', 'Knockout Tour']);
+    await gameMode.selectOption({ label: 'Knockout Tour' });
     await expect(rows).toHaveCount(1);
     await expect(participants).toHaveValue('10');
+    await author.getByLabel('Number of laps:').selectOption('4');
+    await author.getByLabel('Eliminations:').selectOption('2');
+    await author.getByLabel('Racers eliminated:').selectOption('3');
     expect(await submit('Your challenge has been created')).toEqual([
-      { type: 'knockout', value: 0 },
+      { type: 'game_mode', value: 2, elims: 3, laps: 4, interval: 2 },
       { type: 'participants', value: '10' },
     ]);
-    await expect(author.locator('body')).toContainText('with 10 participants');
+    await expect(author.locator('body')).toContainText('in Knockout Tour mode (4 laps, 3 eliminated every 2 laps), with 10 participants');
   });
 
-  await test.step('it is restored on edit, and can be cleared', async () => {
+  await test.step('it is restored on edit, and the participants can be cleared', async () => {
     await author.locator('.challenge-action-edit').click();
     await expect(rows).toHaveCount(1);
+    await expect(gameMode).toHaveValue('2');
+    await expect(author.getByLabel('Number of laps:')).toHaveValue('4');
+    await expect(author.getByLabel('Eliminations:')).toHaveValue('2');
+    await expect(author.getByLabel('Racers eliminated:')).toHaveValue('3');
     await expect(participants).toHaveValue('10');
     await participants.fill('');
-    expect(await submit('Your challenge has been edited')).toEqual([{ type: 'knockout', value: 0 }]);
+    await author.getByLabel('Number of laps:').selectOption('0');
+    await author.getByLabel('Eliminations:').selectOption('1');
+    await author.getByLabel('Racers eliminated:').selectOption('0');
+    expect(await submit('Your challenge has been edited')).toEqual([{ type: 'game_mode', value: 2, elims: 0 }]);
+    await expect(author.locator('body')).toContainText('in Knockout Tour mode');
   });
 
-  await test.step('removing it frees the participants constraint', async () => {
+  await test.step('switching to another game mode frees the participants constraint', async () => {
     await author.locator('.challenge-action-edit').click();
-    await expect(participants).toHaveValue('');
-    await rows.locator('.challenge-action-del').click();
-    expect(await author.evaluate(() => (window as any).selectedConstraints)).toEqual({});
+    await participants.fill('12');
+    await gameMode.selectOption({ label: 'VS' });
+    await expect(participants).toHaveCount(0);
+    await expect(rows).toHaveCount(2);
+    await expect(author.locator('[name="scope[participants][value]"]')).toHaveValue('12');
+    expect(await submit('Your challenge has been edited')).toEqual([
+      { type: 'game_mode', value: 0 },
+      { type: 'participants', value: '12' },
+    ]);
   });
+});
+
+test('Knockout Tour is not offered with gold cup goals', async ({ browser }) => {
+  const author = await newMember(browser);
+  await loginAs(author.request, ADMIN_USER, ADMIN_PASSWORD);
+  const gameMode = author.locator('[name="scope[game_mode_cup][value]"]');
+  await author.goto('/challengeEdit.php?page=circuit&cid0=1&cid1=2&cid2=3&cid3=4');
+  await author.locator('#challenge-main-rule').selectOption('finish_circuits_first');
+  await author.evaluate(() => {
+    (window as any).addConstraintRule('basic').find('.challenge-constraint-select').val('game_mode_cup').change();
+  });
+  await expect(gameMode.locator('option')).toHaveText(['Grand Prix', 'VS', 'Knockout Tour']);
+  await gameMode.selectOption({ label: 'Knockout Tour' });
+  await author.getByLabel('Number of participants:').fill('6');
+  await author.locator('#challenge-main-rule').selectOption('gold_cup');
+  await expect(gameMode).toHaveCount(0);
+  await expect(author.locator('[name="scope[participants][value]"]')).toHaveValue('6');
+  await author.evaluate(() => {
+    (window as any).addConstraintRule('basic').find('.challenge-constraint-select').val('game_mode_cup').change();
+  });
+  await expect(gameMode.locator('option')).toHaveText(['Grand Prix', 'VS']);
+  await author.locator('#challenge-main-rule').selectOption('finish_circuits_first');
+  await expect(gameMode.locator('option')).toHaveText(['Grand Prix', 'VS', 'Knockout Tour']);
+  await author.locator('[name="scope[participants][value]"]').locator('xpath=ancestor::div[contains(@class,"challenge-contraint")]').locator('.challenge-action-del').click();
+  await gameMode.selectOption({ label: 'Knockout Tour' });
+  await expect(author.getByLabel('Number of participants:')).toHaveCount(1);
+  await gameMode.locator('xpath=ancestor::div[contains(@class,"challenge-contraint")]').locator('.challenge-action-edit').click();
+  await expect(author.getByLabel('Number of participants:')).toHaveCount(0);
+  expect(await author.evaluate(() => (window as any).selectedConstraints.participants)).toBeFalsy();
 });
