@@ -18609,7 +18609,7 @@ function eliminateKart(getId, place, nbSurvivors) {
 			goalSound.className = "";
 			knockoutState.goalPlayed = true;
 		}
-		knockoutState.playersOut.push({getId: getId, time: Math.round(timer*SPF), frames: 60});
+		knockoutState.playersOut.push({getId: getId, time: Math.round(timer*SPF), frames: 28});
 	}
 	else
 		knockoutState.fadingKarts.push({kart: oKart, opacity: 1});
