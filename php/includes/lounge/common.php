@@ -3663,7 +3663,7 @@ function lounge_announce_silent_drops($dropped) {
 		$count = count($queue['members']);
 		lounge_discord_announce(
 			$queueId,
-			implode(', ', $names) .' '. ((count($names) > 1) ? 'have' : 'has') .' been removed from the mogi (inactive) -- '. $count .' player'. (($count === 1) ? '' : 's')
+			implode(', ', $names) .' '. ((count($names) > 1) ? 'have' : 'has') .' been removed from the mogi -- '. $count .' player'. (($count === 1) ? '' : 's')
 		);
 	}
 }
