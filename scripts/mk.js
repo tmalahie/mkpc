@@ -18594,6 +18594,7 @@ function eliminateKart(getId, place, nbSurvivors) {
 	oKart.speedinc = 0;
 	oKart.rotinc = 0;
 	oKart.rotincdir = 0;
+	endKnockedOutPowerups(oKart);
 	if (kartIsPlayer(oKart)) {
 		var sID = getScreenPlayerIndex(getId);
 		if (strPlayer.length == 1)
@@ -18610,6 +18611,22 @@ function eliminateKart(getId, place, nbSurvivors) {
 	}
 	else
 		knockoutState.fadingKarts.push({kart: oKart, opacity: 1});
+}
+function endKnockedOutPowerups(oKart) {
+	if (!oKart.etoile && !oKart.megachampi && !oKart.billball)
+		return;
+	resetPowerup(oKart);
+	oKart.billball = 0;
+	delete oKart.billjump;
+	delete oKart.billball0;
+	oKart.size = 1;
+	if (!oKart.cannon)
+		oKart.z = 0;
+	for (var i=0;i<strPlayer.length;i++) {
+		oKart.sprite[i].img.src = getSpriteSrc(oKart.personnage);
+		resumeSpriteSize(oKart.sprite[i]);
+	}
+	updateProtectFlag(oKart);
 }
 function fadeKnockedOutKarts() {
 	for (var i=0;i<knockoutState.fadingKarts.length;i++) {
