@@ -18587,6 +18587,8 @@ function handleKnockout() {
 function eliminateKart(getId, place, nbSurvivors) {
 	var oKart = aKarts[getId];
 	endKnockedOutPowerups(oKart);
+	supprArme(getId);
+	deleteUsingItems(oKart);
 	oKart.loose = true;
 	oKart.knockedOut = true;
 	oKart.koPlace = place;
