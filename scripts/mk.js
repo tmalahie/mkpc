@@ -30605,7 +30605,7 @@ function searchCourse(opts) {
 					}
 					if (!reponse.found) {
 						if (reponse.loungeVoided) {
-							document.location.href = "lounge.php?key=" + encodeURIComponent(shareLink.key);
+							goToLoungeResults();
 							return true;
 						}
 						rCount = 10;
@@ -31477,12 +31477,17 @@ function getRaceLimit() {
 	return 0;
 }
 
+function goToLoungeResults() {
+	window.onbeforeunload = undefined;
+	document.location.href = "lounge.php?key=" + encodeURIComponent(shareLink.key);
+}
+
 function exitIfRaceLimitReached() {
 	var iLimit = getRaceLimit();
 	if (!iLimit || (iRaceCount < iLimit))
 		return false;
 	if (shareLink.options.lounge)
-		document.location.href = "lounge.php?key=" + encodeURIComponent(shareLink.key);
+		goToLoungeResults();
 	else
 		document.location.href = "localscores.php?key=" + encodeURIComponent(shareLink.key);
 	return true;
@@ -31801,7 +31806,7 @@ function choose(map,rand) {
 				// to its results, which say why
 				if (rCode[4] && rCode[4].loungeVoided) {
 					if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("redirect", {reason: "loungeVoided"});
-					document.location.href = "lounge.php?key=" + encodeURIComponent(shareLink.key);
+					goToLoungeResults();
 					return true;
 				}
 				var trs = oTBody.getElementsByTagName("tr");
