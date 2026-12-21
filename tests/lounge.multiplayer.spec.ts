@@ -129,6 +129,10 @@ test('a mogi voided at a race start sends the players still in the room to its r
 	for (const page of pages.slice(2))
 		await page.context().close();
 	const stayed = pages.slice(0, 2);
+	// the page is left for the results without a "leave this site?" prompt in the way
+	const dialogs: string[] = [];
+	for (const page of stayed)
+		page.on('dialog', dialog => { dialogs.push(dialog.type()); dialog.accept(); });
 	await Promise.all(stayed.map(voteRandom));
 	await closeVote(key, players.slice(0, 2));
 
@@ -137,6 +141,7 @@ test('a mogi voided at a race start sends the players still in the room to its r
 	const [match]: any = await sql(`SELECT cancelled_reason FROM mklounge_matches WHERE privgame_key = ?`, [key]);
 	expect(match.cancelled_reason).toBe('too_many_bots');
 	await expect(stayed[0].locator('body')).toContainText('too many players left');
+	expect(dialogs).toEqual([]);
 });
 
 // A member who comes back mid-mogi can watch the race their substitute is driving under their
