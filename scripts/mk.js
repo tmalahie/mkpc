@@ -18586,6 +18586,7 @@ function handleKnockout() {
 }
 function eliminateKart(getId, place, nbSurvivors) {
 	var oKart = aKarts[getId];
+	endKnockedOutPowerups(oKart);
 	oKart.loose = true;
 	oKart.knockedOut = true;
 	oKart.koPlace = place;
@@ -18594,7 +18595,6 @@ function eliminateKart(getId, place, nbSurvivors) {
 	oKart.speedinc = 0;
 	oKart.rotinc = 0;
 	oKart.rotincdir = 0;
-	endKnockedOutPowerups(oKart);
 	if (kartIsPlayer(oKart)) {
 		var sID = getScreenPlayerIndex(getId);
 		if (strPlayer.length == 1)
