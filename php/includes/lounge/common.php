@@ -181,8 +181,8 @@ function lounge_settings_schema() {
 			'group' => 'queue', 'unit_en' => 'seconds', 'unit_fr' => 'secondes',
 			'label_en' => 'Silence before a queued player is dropped',
 			'label_fr' => 'Silence avant qu\'un joueur en file soit retiré',
-			'help_en' => 'No heartbeat for this long costs a strike.',
-			'help_fr' => 'Aucun signal pendant ce délai coûte un strike.'
+			'help_en' => 'Once the mogi has gathered, it also costs a strike.',
+			'help_fr' => 'Une fois le mogi formé, cela coûte aussi un strike.'
 		),
 		'confirm_seconds' => array(
 			'default' => LOUNGE_CONFIRM_SECONDS, 'min' => 60, 'max' => 7200,
@@ -3566,7 +3566,8 @@ function lounge_commit_lineup($queueId) {
 
 // Members who stopped responding, or never answered the "still there?" prompt. Both are about
 // the player, not about one of their queues: a sign of life in any of them counts for all, and
-// silence takes them out of all of them at the price of one strike.
+// silence takes them out of all of them. Leaving a lineup that has not gathered is no offence:
+// only a player silent in one that has costs a strike.
 function lounge_silent_players() {
 	$res = mysql_query(
 		'SELECT m.player, MAX(m.last_heartbeat) AS last_heartbeat,
@@ -3600,9 +3601,10 @@ function lounge_drop_silent_players() {
 				: lounge_setting('afk_seconds');
 			// polls and answers do not wait for the lock: held from here on, and read again
 			$queueIds = array();
+			$queueStatuses = array();
 			$isBack = false;
 			$res = mysql_query(
-				'SELECT m.queue, (m.'. $column .' >= (NOW() - INTERVAL '. intval($cutoff) .' SECOND)) AS fresh
+				'SELECT m.queue, q.status, (m.'. $column .' >= (NOW() - INTERVAL '. intval($cutoff) .' SECOND)) AS fresh
 				FROM `mklounge_queue_members` m
 				INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status IN ("open","locked")
 				WHERE m.player="'. $playerId .'" AND m.dropped_at IS NULL
@@ -3612,6 +3614,7 @@ function lounge_drop_silent_players() {
 				throw new RuntimeException('lounge: '. mysql_error());
 			while ($row = mysql_fetch_array($res)) {
 				$queueIds[] = intval($row['queue']);
+				$queueStatuses[intval($row['queue'])] = $row['status'];
 				if ($row['fresh'])
 					$isBack = true;
 			}
@@ -3623,13 +3626,14 @@ function lounge_drop_silent_players() {
 					'UPDATE `mklounge_queue_members` SET dropped_at=NOW()
 					WHERE queue="'. $queueId .'" AND player="'. $playerId .'" AND dropped_at IS NULL'
 				);
-				$data = array('reason' => $reason);
+				$data = array('reason' => $reason, 'status' => $queueStatuses[$queueId]);
 				if ($reason === 'afk')
 					$data['last_heartbeat'] = $silent['last_heartbeat'];
 				lounge_log('queue_dropped', array('queue' => $queueId, 'player' => $playerId), $data);
 			}
-			if ($reason === 'afk')
-				$strikes[$playerId] = $queueIds[0];
+			$gatheredQueueId = array_search('locked', $queueStatuses, true);
+			if ($reason === 'afk' && $gatheredQueueId !== false)
+				$strikes[$playerId] = $gatheredQueueId;
 		}
 		foreach ($affected as $queueId => $_)
 			lounge_update_queue_status($queueId);

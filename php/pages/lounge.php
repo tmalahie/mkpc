@@ -89,7 +89,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 			<li><strong>You cannot leave</strong> a lineup in the 15 seconds after joining it, or at all once the vote has started.</li>
 			<li><strong>Courses</strong> may only be played once per mogi.</li>
 			<li><strong>Leaving mid-mogi</strong> replaces you with a bot that keeps your name and your score, and costs you MMR: 25 if you miss more than 4 races, 10 otherwise. You can come back and take your kart over again.</li>
-			<li><strong>Strikes</strong> are given for going AFK, not showing up, or missing more than 4 races of a mogi (2 if your absence gets the mogi voided). Each one expires after <?= lounge_setting('strike_expiry_days') ?> days, and enough of them bans you from ranked for a while.</li>
+			<li><strong>Strikes</strong> are given for going AFK once your lineup has gathered, not showing up, or missing more than 4 races of a mogi (2 if your absence gets the mogi voided). Each one expires after <?= lounge_setting('strike_expiry_days') ?> days, and enough of them bans you from ranked for a while.</li>
 		</ul>
 		<p>The full rule book is on the <a href="https://docs.google.com/document/d/1nxnpWSubiO-PoeHgPMkaLuloM1Vw8zvLD27PRlIU1OM/edit" target="_blank" rel="noopener">CT Lounge rules document</a>.</p>
 		<p>The rest of the lounge lives on Discord: players gather there between mogis, results are posted, and the staff answers questions.</p>
@@ -103,7 +103,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 			<li><strong>Impossible de quitter</strong> une file dans les 15 secondes qui suivent l'inscription, ni du tout une fois le vote commenc&eacute;.</li>
 			<li><strong>Un circuit</strong> ne peut &ecirc;tre jou&eacute; qu'une seule fois par mogi.</li>
 			<li><strong>Partir en cours de mogi</strong> vous fait remplacer par un bot qui garde votre nom et votre score, et co&ucirc;te du MMR&nbsp;: 25 si vous ratez plus de 4 courses, 10 sinon. Vous pouvez revenir reprendre votre kart.</li>
-			<li><strong>Des strikes</strong> sont donn&eacute;s en cas d'AFK, d'absence, ou si vous ratez plus de 4 courses d'un mogi (2 si votre absence fait annuler le mogi). Chacun expire au bout de <?= lounge_setting('strike_expiry_days') ?> jours, et au bout de plusieurs, le classé vous est ferm&eacute; temporairement.</li>
+			<li><strong>Des strikes</strong> sont donn&eacute;s en cas d'AFK une fois l'effectif r&eacute;uni, d'absence, ou si vous ratez plus de 4 courses d'un mogi (2 si votre absence fait annuler le mogi). Chacun expire au bout de <?= lounge_setting('strike_expiry_days') ?> jours, et au bout de plusieurs, le classé vous est ferm&eacute; temporairement.</li>
 		</ul>
 		<p>Le r&egrave;glement complet est dans le <a href="https://docs.google.com/document/d/1nxnpWSubiO-PoeHgPMkaLuloM1Vw8zvLD27PRlIU1OM/edit" target="_blank" rel="noopener">document de r&egrave;gles du CT Lounge</a>.</p>
 		<p>Le reste du lounge se passe sur Discord&nbsp;: les joueurs s'y retrouvent entre deux mogis, les r&eacute;sultats y sont publi&eacute;s, et le staff y r&eacute;pond aux questions.</p>
