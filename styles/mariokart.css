@@ -796,6 +796,11 @@ form[name="modes"] {
 }
 #cTable input[type="file"] {
 	color: #eda;
+	width: 190px;
+}
+#cTable .cOptional {
+	font-size: 0.7em;
+	opacity: 0.8;
 }
 #cTable .cLabel {
 	text-align: right;
