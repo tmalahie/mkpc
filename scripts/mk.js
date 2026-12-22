@@ -22249,8 +22249,8 @@ var itemEnglishNames = {
 	"blooper": "bloops",
 	"mushroom": "champi",
 	"mushroomx3": "champiX3",
-	"goldenmushroom": "champior",
-	"megamushroom": "megachampi",
+	"goldshroom": "champior",
+	"megashroom": "megachampi",
 	"star": "etoile",
 	"bulletbill": "billball",
 	"lightning": "eclair"
