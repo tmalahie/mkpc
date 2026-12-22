@@ -894,14 +894,9 @@ test('the leaderboard opens on the top players beside the last mogis', async ({ 
 	await expect(page.locator('.lounge-lb-split .lounge-lb-card')).toHaveCount(2);
 });
 
-// Members asked to follow the mogis being played: the leaderboard lists them with a way in,
-// and the room's link seats anyone outside the lineup as a spectator.
-test('mogis being raced are listed live, each with a link to watch it', async ({ page }) => {
-	await cleanupLoungeQueues();
+async function stageLiveMogi(tag: string, key: number) {
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
-	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
-	const key = LOUNGE_KEY_MIN + 78;
-	const ids = await createLoungeBots(4, 'livemogi');
+	const ids = await createLoungeBots(4, tag);
 	// launched just now: the page's own tick voids a lineup still out of the room past the join window
 	const queue: any = await sql(
 		`INSERT INTO mklounge_queues (season, tier, status, privgame_key, launched_at)
@@ -918,6 +913,27 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 	// for abandoned
 	await sql(`INSERT INTO mariokart (map, time, cup, mode, link) VALUES (1, ?, 0, 0, ?)`,
 		[Math.floor(Date.now() / 1000) + 3600, key]);
+	return { matchId: live.insertId, queueId: queue.insertId };
+}
+
+async function endLiveMogi(mogi: { matchId: number, queueId: number }) {
+	await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id = ?`, [mogi.matchId]);
+	await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id = ?`, [mogi.queueId]);
+}
+
+async function removeLiveRoom(key: number) {
+	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
+	await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
+	await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
+}
+
+// Members asked to follow the mogis being played: the leaderboard lists them with a way in,
+// and the room's link seats anyone outside the lineup as a spectator.
+test('mogis being raced are listed live, each with a link to watch it', async ({ page }) => {
+	await cleanupLoungeQueues();
+	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
+	const key = LOUNGE_KEY_MIN + 78;
+	const mogi = await stageLiveMogi('livemogi', key);
 	// a mogi already over is only in the recent list
 	await stageFinishedMatch(LOUNGE_KEY_MIN + 73, 'livedone', 'FFA', [
 		{ score: 40, before: 1000, after: 1020, placeBefore: 5, placeAfter: 4 },
@@ -928,7 +944,7 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 		await login(page);
 		await page.goto(BASE_URL + '/lounge.php?tab=leaderboard');
 
-		const liveCard = page.locator('.lounge-lb-live');
+		const liveCard = page.locator('#lounge-leaderboard .lounge-lb-live');
 		await expect(liveCard.locator('h3')).toHaveText('Live now');
 		const watchOf = (gameKey: number) => page.locator(`.lounge-live-watch[href$="&key=${gameKey}"]`);
 		const row = liveCard.locator('.lounge-match-row', { has: watchOf(key) });
@@ -941,16 +957,112 @@ test('mogis being raced are listed live, each with a link to watch it', async ({
 		await expect(liveCard.locator('.lounge-match-row', { has: watchOf(LOUNGE_KEY_MIN + 73) })).toHaveCount(0);
 
 		// once it ends, it leaves the live list
-		await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id = ?`, [live.insertId]);
-		await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id = ?`, [queue.insertId]);
+		await endLiveMogi(mogi);
 		await page.reload();
 		await expect(page.locator('.lounge-lb-split .lounge-lb-card')).toHaveCount(2);
-		await expect(page.locator('.lounge-lb-live .lounge-match-row', { has: watchOf(key) })).toHaveCount(0);
+		await expect(liveCard.locator('.lounge-match-row', { has: watchOf(key) })).toHaveCount(0);
 	}
 	finally {
-		await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
-		await sql(`DELETE FROM mkgamedata WHERE game = ?`, [key]);
-		await sql(`DELETE FROM mkgameoptions WHERE id = ?`, [key]);
+		await removeLiveRoom(key);
+	}
+});
+
+test('a mogi being raced can be watched from under the tiers, for as long as it lasts', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	await acceptLoungeRules('wargor');
+	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
+	const key = LOUNGE_KEY_MIN + 79;
+	try {
+		await page.goto(BASE_URL + '/lounge.php');
+		const card = page.locator('#lounge-tiers .lounge-lb-live');
+		await expect(page.locator('.lounge-tier')).toHaveCount(4);
+		await expect(card).toHaveCount(0);
+
+		// it comes and goes with the tiers' own refresh
+		const mogi = await stageLiveMogi('livetiers', key);
+		await expect(card).toBeVisible({ timeout: 15000 });
+		await expect(card.locator('h3')).toHaveText('Live now');
+		await expect(card.locator('.lounge-match-row')).toHaveCount(1);
+		await expect(card.locator('.lounge-live-mode')).toHaveText('Tier All · FFA');
+		await expect(card.locator('.lounge-live-race')).toHaveText('Race 4/12');
+		await expect(card.locator('.lounge-lb-playerlink')).toHaveCount(4);
+		const lastTier = await page.locator('.lounge-tier').last().boundingBox();
+		expect((await card.boundingBox()).y).toBeGreaterThanOrEqual(lastTier.y + lastTier.height);
+
+		const watch = card.locator('.lounge-live-watch');
+		const desktop = page.viewportSize();
+		await page.setViewportSize({ width: 375, height: 800 });
+		const cardBox = await card.boundingBox();
+		const watchBox = await watch.boundingBox();
+		expect(watchBox.x + watchBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+		await page.setViewportSize(desktop);
+
+		await expect(watch).toHaveText('Watch');
+		await watch.click();
+		await expect(page).toHaveURL(new RegExp(`/online\\.php\\?mid=${season.multicup_id}&ranked&key=${key}$`));
+
+		await page.goto(BASE_URL + '/lounge.php');
+		await expect(card).toBeVisible();
+		await endLiveMogi(mogi);
+		await expect(card).toHaveCount(0, { timeout: 15000 });
+		await expect(page.locator('.lounge-tier')).toHaveCount(4);
+	}
+	finally {
+		await removeLiveRoom(key);
+	}
+});
+
+test('a mogi being raced is listed on the home page Ranked view, with a link to watch it', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
+	const key = LOUNGE_KEY_MIN + 80;
+	const href = `online.php?mid=${season.multicup_id}&ranked&key=${key}`;
+	const online = page.locator('#ranking_current_ranked');
+	const openHome = async () => {
+		await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
+		await page.locator('.vs_sub_ranked').click();
+	};
+	try {
+		await openHome();
+		await expect(online).toHaveCount(0);
+
+		// listed on its own, with no lineup gathering
+		const mogi = await stageLiveMogi('livehome', key);
+		await openHome();
+		await expect(online).toBeVisible();
+		await expect(online).toContainText('Currently online:');
+		await expect(online.locator('li')).toHaveText(['4 members in Tier AllWatch']);
+		await online.locator('.ranking_activeplayernb').hover();
+		await expect(page.locator('.ranking_activeplayertitle').last())
+			.toHaveText(/^e2e-lounge-livehome-1 \(MMR \d+\).*e2e-lounge-livehome-4 \(MMR \d+\)$/);
+		await expect(online.locator('.action_button')).toHaveAttribute('href', href);
+
+		// and after the lineups that are gathering
+		const [gatherer] = await createLoungeBots(1, 'livegather');
+		const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+		const queue: any = await sql(`INSERT INTO mklounge_queues (season, tier, status) VALUES (1, ?, 'open')`, [tier.id]);
+		await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [queue.insertId, gatherer]);
+		await openHome();
+		await expect(online.locator('.action_button')).toHaveText(['Join', 'Watch']);
+		await cleanupLoungeQueues(loungeBotPattern('livegather'));
+
+		await login(page, loungeBotName('livehome', 1), LOUNGE_BOT_PASSWORD);
+		await openHome();
+		await expect(online.locator('.action_button')).toHaveText('Back to it');
+		await expect(online.locator('.action_button')).toHaveAttribute('href', href);
+
+		await login(page);
+		await endLiveMogi(mogi);
+		await openHome();
+		await expect(page.locator('#top_ranked')).toBeVisible();
+		await expect(online).toHaveCount(0);
+	}
+	finally {
+		await removeLiveRoom(key);
 	}
 });
 

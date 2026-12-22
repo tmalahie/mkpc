@@ -1383,6 +1383,12 @@ a.lounge-lb-pagerbutton {
 	margin-bottom: 14px;
 }
 
+.lounge-tiers .lounge-lb-live {
+	grid-column: 1 / -1;
+	min-width: 0;
+	margin: 6px 0 0;
+}
+
 .lounge-livelist .lounge-match-row:hover td {
 	cursor: default;
 }
@@ -1434,6 +1440,32 @@ a.lounge-lb-pagerbutton {
 
 .lounge-live-watch:active {
 	border-style: inset;
+}
+
+/* On a phone the lineup goes under the rest of its row, which keeps the link on screen. */
+@media (max-width: 600px) {
+	.lounge-livelist,
+	.lounge-livelist tbody {
+		display: block;
+	}
+	.lounge-livelist .lounge-match-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		border-bottom: solid 1px var(--lounge-hair);
+	}
+	.lounge-livelist .lounge-match-row td {
+		background: none;
+		border-bottom: 0;
+	}
+	.lounge-livelist .lounge-live-action {
+		width: auto;
+		margin-left: auto;
+	}
+	.lounge-livelist .lounge-live-players-cell {
+		order: 1;
+		width: 100%;
+	}
 }
 
 .lounge-matchchips {
