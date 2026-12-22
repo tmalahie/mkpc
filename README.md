@@ -44,6 +44,14 @@ If everything is set up correctly, the site should be reachable at http://localh
 
 You can now start developing!
 
+# Game code
+
+The game itself is written in `scripts/mk/`. Its files are joined, in the order of `scripts/mk/files.json`, into one script: `scripts/mk.php` does it on the fly in development, and releases are a minified version of the same thing (`scripts/mk.vNNN.js`, built at deploy time, so don't edit or add one).
+
+Apart from `globals.js` and `youtube-api.js`, the files are all pieces of a single function, `MarioKart()`, so they share its variables and don't import anything from each other. A new file has to be added to `files.json`.
+
+If your branch still edits the former `scripts/mk.js`, the comment at the top of `php/tools/split-mk.php` lists the commands to bring it up to date.
+
 # Database changes
 
 A schema change goes in two places, in the same commit:

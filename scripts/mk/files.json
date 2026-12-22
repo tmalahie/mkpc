@@ -1,0 +1,49 @@
+{
+	"before": [
+		"globals.js"
+	],
+	"game": [
+		"settings.js",
+		"cpu-roster.js",
+		"minimap.js",
+		"map-loading.js",
+		"item-use.js",
+		"music.js",
+		"race-start.js",
+		"touch-controls.js",
+		"screen.js",
+		"race-results.js",
+		"sprites.js",
+		"item-behaviors.js",
+		"decor-behaviors.js",
+		"render.js",
+		"items.js",
+		"collisions.js",
+		"challenges.js",
+		"distributions.js",
+		"item-hits.js",
+		"knockout.js",
+		"checkpoints.js",
+		"online-sync.js",
+		"race-finish.js",
+		"move.js",
+		"kart-state.js",
+		"cheats.js",
+		"ai.js",
+		"game-loop.js",
+		"keyboard.js",
+		"menu-options.js",
+		"menu-main.js",
+		"menu-characters.js",
+		"menu-tracks.js",
+		"online-lobby.js",
+		"ghosts.js",
+		"controls.js",
+		"startup.js",
+		"chat.js",
+		"public-api.js"
+	],
+	"after": [
+		"youtube-api.js"
+	]
+}
