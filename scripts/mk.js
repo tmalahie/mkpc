@@ -1580,6 +1580,11 @@ function initPlan(lMap) {
 	oPlanCtn2.style.width = oPlanWidth2 +"px";
 	oPlanCtn2.style.height = oPlanHeight2 +"px";
 
+	function drawPlanImg(oPlanCanvas) {
+		var ctx = oPlanCanvas.getContext("2d");
+		ctx.imageSmoothingQuality = "high";
+		ctx.drawImage(oMapImg, 0,0, oPlanSize,oPlanHeight);
+	}
 	var oMapImg = lMap.mapImg;
 	if (oMapImg.src) {
 		oPlanImg = document.createElement("img");
@@ -1591,7 +1596,7 @@ function initPlan(lMap) {
 		oPlanImg = document.createElement("canvas");
 		oPlanImg.width = oPlanSize;
 		oPlanImg.height = oPlanHeight;
-		oPlanImg.getContext("2d").drawImage(oMapImg, 0,0, oPlanSize,oPlanHeight);
+		drawPlanImg(oPlanImg);
 	}
 	oPlanImg.className = "mkplanimg";
 	oPlanCtn.appendChild(oPlanImg);
@@ -1604,7 +1609,7 @@ function initPlan(lMap) {
 		oPlanImg2 = document.createElement("canvas");
 		oPlanImg2.width = oPlanSize;
 		oPlanImg2.height = oPlanHeight;
-		oPlanImg2.getContext("2d").drawImage(oMapImg, 0,0, oPlanSize,oPlanHeight);
+		drawPlanImg(oPlanImg2);
 	}
 	oPlanImg2.className = "mkplanimg";
 	oPlanImg2.style.width = oPlanWidth2 +"px";
@@ -2438,33 +2443,33 @@ function initMap() {
 			if (lMap.ext ? ("gif" === lMap.ext) : mapSrc.match(/\.gif$/g)) {
 				if (gameSettings.nogif) {
 					var oGif = new Image();
-					if (isMain) {
+					if (isMain)
 						lMap.mapImg = oGif;
-						oGif.onload = function() {
-							oMapImg = document.createElement("canvas");
-							oMapImg.width = oGif.naturalWidth;
-							oMapImg.height = oGif.naturalHeight;
-							lMap.mapImg = oMapImg;
-							var oMapCtx = oMapImg.getContext("2d");
-							oMapCtx.drawImage(oGif, 0,0);
-							resolve(oMapImg);
-							startGame();
-						};
-					}
-					else {
-						oGif.onload = function() {
-							oMapImg = document.createElement("canvas");
-							oMapImg.width = oGif.naturalWidth;
-							oMapImg.height = oGif.naturalHeight;
-							var oMapCtx = oMapImg.getContext("2d");
-							oMapCtx.drawImage(oGif, 0,0);
-							handleMapLoad(resolve);
-						};
-					}
+					oGif.onload = function() {
+						prepareMapImg(oGif, function(oPreparedImg) {
+							if (oPreparedImg === oGif) {
+								oMapImg = document.createElement("canvas");
+								oMapImg.width = oGif.naturalWidth;
+								oMapImg.height = oGif.naturalHeight;
+								var oMapCtx = oMapImg.getContext("2d");
+								oMapCtx.drawImage(oGif, 0,0);
+							}
+							else
+								oMapImg = oPreparedImg;
+							if (isMain) {
+								replaceMapImg(oGif, oMapImg);
+								resolve(oMapImg);
+								startGame();
+							}
+							else
+								handleMapLoad(resolve);
+						});
+					};
 					loadImageWithCorsProxyFallback(oGif, mapSrc);
 				}
 				else {
 					oMapImg = GIF();
+					oMapImg.getFactor = getMapImgFactor;
 					if (isMain) {
 						lMap.mapImg = oMapImg;
 						oMapImg.onloadone = startGame;
@@ -2483,20 +2488,24 @@ function initMap() {
 				}
 			}
 			else {
-				oMapImg = new Image();
-				if (isMain) {
-					lMap.mapImg = oMapImg;
-					oMapImg.onload = function() {
-						resolve(oMapImg);
-						startGame();
-					};
-				}
-				else {
-					oMapImg.onload = function() {
-						handleMapLoad(resolve);
-					};
-				}
-				loadImageWithCorsProxyFallback(oMapImg, mapSrc);
+				var oFullImg = new Image();
+				oMapImg = oFullImg;
+				if (isMain)
+					lMap.mapImg = oFullImg;
+				oFullImg.onload = function() {
+					oFullImg.onload = null;
+					prepareMapImg(oFullImg, function(oPreparedImg) {
+						oMapImg = oPreparedImg;
+						if (isMain) {
+							replaceMapImg(oFullImg, oMapImg);
+							resolve(oMapImg);
+							startGame();
+						}
+						else
+							handleMapLoad(resolve);
+					});
+				};
+				loadImageWithCorsProxyFallback(oFullImg, mapSrc);
 			}
 		});
 	});
@@ -6168,6 +6177,7 @@ function initWebGL(canvas) {
 	uniform vec2 uPosition;
 	uniform vec3 uBgColor;
 	uniform float uAngle;
+	${gameSettings.maxmap ? "uniform float uMapFactor;" : ""}
 
 	const float iHeight = ${iHeight}.0;
 	const float iWidth = ${iWidth}.0;
@@ -6206,7 +6216,7 @@ function initWebGL(canvas) {
 		float s = sin(uAngle);
 		vec2 mapPos = uPosition + vec2(c * dx - s * dy, s * dx + c * dy);
 
-		ivec2 pixel = ivec2(floor(mapPos));
+		ivec2 pixel = ivec2(floor(mapPos${gameSettings.maxmap ? " / uMapFactor" : ""}));
 
 		bool outOfBounds = any(lessThan(pixel, ivec2(0))) ||
 						   any(greaterThanEqual(pixel, textureSize(uTexture, 0)));
@@ -6286,7 +6296,8 @@ function initWebGL(canvas) {
 		buf: buf,
 		positionLoc: gl.getUniformLocation(prog, 'uPosition'),
 		angleLoc: gl.getUniformLocation(prog, "uAngle"),
-		bgColorLoc: gl.getUniformLocation(prog, "uBgColor")
+		bgColorLoc: gl.getUniformLocation(prog, "uBgColor"),
+		mapFactorLoc: gameSettings.maxmap ? gl.getUniformLocation(prog, "uMapFactor") : null
 	};
 }
 
@@ -7676,6 +7687,7 @@ function GIF() {
     var deinterlaceBuf;
     var pixelBufSize;    // this holds a buffer for pixels. Created on the first frame and when size changed
     var pixelBuf;
+    var lastFullImage;   // full-size image of the last frame, which frame.image may be a reduction of
     var GIF_FILE = { // gif file data headers
         GCExt   : 0xF9,
         COMMENT : 0xFE,
@@ -7836,7 +7848,7 @@ function GIF() {
         ct = frame.localColourTableFlag ? frame.localColourTable : gif.globalColourTable;
         if (gif.lastFrame === null) { gif.lastFrame = frame }
         useT = (gif.lastFrame.disposalMethod === 2 || gif.lastFrame.disposalMethod === 3) ? true : false;
-        if (!useT) { frame.image.ctx.drawImage(gif.lastFrame.image, 0, 0, gif.width, gif.height) }
+        if (!useT) { frame.image.ctx.drawImage(lastFullImage || frame.image, 0, 0, gif.width, gif.height) }
         cData = frame.image.ctx.getImageData(frame.leftPos, frame.topPos, frame.width, frame.height);
         ti  = frame.transparencyIndex;
         dat = cData.data;
@@ -7860,12 +7872,19 @@ function GIF() {
         }
         frame.image.ctx.putImageData(cData, frame.leftPos, frame.topPos);
         gif.lastFrame = frame;
+        lastFullImage = frame.image; // the next frame is drawn over the full-size image
+        var factor = gif.getFactor ? gif.getFactor(gif.width, gif.height) : 1;
+        if (factor > 1) {
+            try { frame.image = createReducedMapImg(frame.image, gif.width, gif.height, factor) }
+            catch (e) {} // keep the full-size frame
+        }
         if (!gif.waitTillDone && typeof gif.onload === "function") { doOnloadEvent() }// if !waitTillDone the call onload now after first frame is loaded
     };
     function finnished() { // called when the load has completed
         gif.loading           = false;
         gif.frameCount        = gif.frames.length;
         gif.lastFrame         = null;
+        lastFullImage         = undefined;
         st                    = undefined;
         gif.complete          = true;
         gif.disposalMethod    = undefined;
@@ -8262,16 +8281,19 @@ function redrawCanvas(i, fCamera, lMap) {
 
 	const glInfo = oScreens[i].glInfo;
 	const drawnMapImg = lMap.mapImg.image || lMap.mapImg;
+	const mapFactor = drawnMapImg.reductionFactor || 1;
 	const bgcolorKey = bgcolor.join(",");
 	var textureCacheable = !lapTransitionMap && !lMap.assets.length && !lMap.sea && drawnMapImg.complete !== false && drawnMapImg.width > 0;
 	const textureCache = glInfo.mapTextureCache;
 	if (!textureCacheable || !textureCache || textureCache.img !== drawnMapImg || textureCache.bgcolor !== bgcolorKey) {
 		const mapCtx = mapCanvas.getContext("2d");
-		mapCanvas.width = lMap.mapImg.width;
-		mapCanvas.height = lMap.mapImg.height;
+		mapCanvas.width = drawnMapImg.width;
+		mapCanvas.height = drawnMapImg.height;
 
 		mapCtx.fillStyle = "rgb("+ bgcolor +")";
 		mapCtx.fillRect(0,0,mapCanvas.width,mapCanvas.height);
+		if (mapFactor > 1)
+			mapCtx.scale(1/mapFactor, 1/mapFactor);
 		drawMapImg(mapCtx, lMap, 0, 0);
 		if (lapTransitionMap && (lapTransitionMap.mapImg !== lMap.mapImg)) {
 			mapCtx.globalAlpha = lapTransitionOpacity;
@@ -8299,18 +8321,24 @@ function redrawCanvas(i, fCamera, lMap) {
     glInfo.gl.uniform2f(glInfo.positionLoc, posX, posY);
 	glInfo.gl.uniform1f(glInfo.angleLoc, (180 - fCamera.rotation) * Math.PI / 180);
 	glInfo.gl.uniform3f(glInfo.bgColorLoc, bgcolor[0] / 255, bgcolor[1] / 255, bgcolor[2] / 255);
+	if (glInfo.mapFactorLoc)
+		glInfo.gl.uniform1f(glInfo.mapFactorLoc, mapFactor);
 
 	glInfo.gl.clearColor(1, 1, 1, 1);
 	glInfo.gl.clear(glInfo.gl.COLOR_BUFFER_BIT);
 	glInfo.gl.drawArrays(glInfo.gl.TRIANGLES, 0, 6);
 }
 function drawMapImg(ctx, lMap, posX, posY) {
-	var oMapImg = lMap.mapImg;
-	if (oMapImg.image) {
+	var oMapImg = lMap.mapImg.image || lMap.mapImg;
+	var mapFactor = oMapImg.reductionFactor;
+	if (mapFactor) {
+		ctx.imageSmoothingEnabled = false;
 		ctx.drawImage(
-			oMapImg.image,
-			-posX,-posY
+			oMapImg,
+			-posX,-posY,
+			oMapImg.width*mapFactor,oMapImg.height*mapFactor
 		);
+		ctx.imageSmoothingEnabled = true;
 	}
 	else {
 		ctx.drawImage(
@@ -8327,6 +8355,87 @@ function drawMapImg(ctx, lMap, posX, posY) {
 	}
 	if (lMap.sea)
 		lMap.sea.render(ctx,[posX,posY],1);
+}
+function getMapImgFactor(w, h) {
+	var factor = 1;
+	var maxPixels = gameSettings.maxmap * 1024*1024;
+	if (maxPixels > 0) {
+		while (Math.floor(w/factor) * Math.floor(h/factor) > maxPixels)
+			factor++;
+	}
+	return factor;
+}
+function createReducedMapImg(source, w, h, factor) {
+	// The last pixels of a size that isn't a multiple of factor are cropped, to keep the others aligned
+	var rw = Math.floor(w/factor), rh = Math.floor(h/factor);
+	var res = document.createElement("canvas");
+	res.width = rw;
+	res.height = rh;
+	var ctx = res.getContext("2d");
+	ctx.imageSmoothingQuality = "medium";
+	ctx.drawImage(source, 0,0, rw*factor,rh*factor, 0,0, rw,rh);
+	if (factor > 1)
+		res.reductionFactor = factor;
+	return res;
+}
+function hasMapImgOverrides() {
+	return (oMap.lapOverrides || []).concat(oMap.conditionOverrides).some(function(lapOverride) {
+		return lapOverride.img;
+	});
+}
+function prepareMapImg(oImg, callback) {
+	var w = oImg.naturalWidth, h = oImg.naturalHeight;
+	var factor = getMapImgFactor(w, h);
+	// Browsers decode an <img> when it is first drawn, which freezes the race when an override shows it.
+	// With a size limit, images that fit are therefore decoded into a canvas in advance too.
+	if (factor === 1 && !(gameSettings.maxmap && hasMapImgOverrides())) {
+		callback(oImg);
+		return;
+	}
+	function onPrepared(oPreparedImg) {
+		// Leave the promise chain, so that errors in callback are reported as usual
+		setTimeout(function() {
+			callback(oPreparedImg);
+		}, 0);
+	}
+	new Promise(function(resolve) {
+		resolve(fetch(oImg.currentSrc || oImg.src, { cache: "force-cache" }));
+	}).then(function(res) {
+		if (!res.ok) throw new Error("HTTP "+ res.status);
+		return res.blob();
+	}).then(function(blob) {
+		// Decoding from a blob is done off the main thread, unlike drawing oImg
+		var rw = Math.floor(w/factor), rh = Math.floor(h/factor);
+		return createImageBitmap(blob, 0,0, rw*factor,rh*factor, {
+			resizeWidth: rw,
+			resizeHeight: rh,
+			resizeQuality: "medium"
+		}).then(function(bitmap) {
+			try {
+				if (bitmap.width !== rw || bitmap.height !== rh)
+					throw new Error("Resize not supported");
+				var res = createReducedMapImg(bitmap, rw, rh, 1);
+				if (factor > 1)
+					res.reductionFactor = factor;
+				return res;
+			}
+			finally {
+				bitmap.close();
+			}
+		});
+	}).catch(function() {
+		return createReducedMapImg(oImg, w, h, factor);
+	}).catch(function() {
+		return oImg;
+	}).then(onPrepared);
+}
+function replaceMapImg(oldImg, newImg) {
+	foreachLMap(function(lMap) {
+		if (lMap.mapImg === oldImg)
+			lMap.mapImg = newImg;
+	}, {
+		subOverrides: false
+	});
 }
 function loadImageWithCorsProxyFallback(img, src) {
 	if (bLegacyEngine) {
@@ -34646,6 +34755,36 @@ function editCommands(options) {
 			$engineAutoNote.innerHTML = toLanguage("Switched automatically after WebGL errors", "Changé automatiquement suite à des erreurs WebGL");
 			$controlSettings.appendChild($engineAutoNote);
 		}
+	}
+	{
+		var $controlSetting = document.createElement("label");
+		$controlSetting.className = "control-setting-select";
+		var $controlText = document.createElement("span");
+		$controlText.innerHTML = toLanguage("Max track image size", "Taille max des images de circuit");
+		$controlSetting.appendChild($controlText);
+		var $controlSelect = document.createElement("select");
+		$controlSelect.name = "maxmap";
+		var mapSizeOptions = [
+			[0, toLanguage("Unlimited", "Illimitée")],
+			[4, toLanguage("4 megapixels", "4 mégapixels")],
+			[2, toLanguage("2 megapixels", "2 mégapixels")]
+		];
+		for (var i=0;i<mapSizeOptions.length;i++) {
+			var $controlOption = document.createElement("option");
+			$controlOption.value = mapSizeOptions[i][0];
+			$controlOption.innerHTML = mapSizeOptions[i][1];
+			$controlSelect.appendChild($controlOption);
+		}
+		$controlSelect.value = currentSettings.maxmap || 0;
+		$controlSelect.onchange = function() {
+			if (+this.value)
+				currentSettings.maxmap = +this.value;
+			else
+				delete currentSettings.maxmap;
+			localStorage.setItem("settings", JSON.stringify(currentSettings));
+		};
+		$controlSetting.appendChild($controlSelect);
+		$controlSettings.appendChild($controlSetting);
 	}
 	var allGraphicSettings = {
 		'ld' : toLanguage('Don\'t display heavy elements (trees, decors)', 'Désactiver l\'affichage des éléments lourds (arbres, décors)'),
