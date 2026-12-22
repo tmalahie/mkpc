@@ -103,6 +103,8 @@
 	"home.online_game_on_track": "in ",
 	"home.online_game_mode": " in {mode} mode",
 	"home.join": "Join",
+	"home.watch": "Watch",
+	"home.back_to_game": "Back to it",
 	"home.currently_online": "Currently online:",
 	"home.vs_mode": "VS mode",
 	"home.battle": "Battle",

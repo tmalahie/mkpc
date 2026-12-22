@@ -2623,50 +2623,51 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 }
 
 // Mogis being raced right now, with what it takes to watch one: anyone outside the lineup who
-// opens the room's link joins it as a spectator.
-function lounge_live_matches() {
+// opens the room's link joins it as a spectator. A single query, for the home page.
+function lounge_live_lineups() {
 	$matches = array();
-	$byId = array();
 	$res = mysql_query(
 		'SELECT m.id, m.mode, m.privgame_key, t.label AS tier_label, t.code AS tier_code,
-			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(m.started_at) AS started_ago
-		FROM `mklounge_matches` m
-		INNER JOIN `mklounge_queues` q ON q.id=m.queue AND q.status="launched"
+			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(m.started_at) AS started_ago,
+			mp.player, mp.team, j.nom, COALESCE(p.mmr, '. lounge_setting('default_mmr') .') AS mmr
+		FROM `mklounge_queues` q
+		INNER JOIN `mklounge_matches` m ON m.queue=q.id AND m.season="'. LOUNGE_CURRENT_SEASON .'"
+			AND m.ended_at IS NULL AND m.cancelled_reason IS NULL
 		INNER JOIN `mklounge_tiers` t ON t.id=m.tier
-		WHERE m.season="'. LOUNGE_CURRENT_SEASON .'" AND m.ended_at IS NULL
-			AND m.cancelled_reason IS NULL AND m.privgame_key IS NOT NULL
-		ORDER BY m.started_at, m.id'
-	);
-	while ($row = mysql_fetch_array($res)) {
-		$key = intval($row['privgame_key']);
-		$matches[] = array(
-			'id' => intval($row['id']),
-			'mode' => $row['mode'],
-			'tier_label' => $row['tier_label'],
-			'tier_code' => $row['tier_code'],
-			'started_ago' => intval($row['started_ago']),
-			'race' => lounge_match_race_count($key),
-			'races' => lounge_room_race_limit($key),
-			'key' => $key,
-			'players' => array()
-		);
-		$byId[intval($row['id'])] = count($matches) - 1;
-	}
-	if (!count($matches))
-		return $matches;
-	$res = mysql_query(
-		'SELECT mp.`match`, mp.player, mp.team, j.nom
-		FROM `mklounge_match_players` mp
+		INNER JOIN `mklounge_match_players` mp ON mp.`match`=m.id
 		INNER JOIN `mkjoueurs` j ON j.id=mp.player
-		WHERE mp.`match` IN ('. implode(',', array_keys($byId)) .')
-		ORDER BY mp.team, j.nom'
+		LEFT JOIN `mklounge_players` p ON p.player=mp.player AND p.season=m.season
+		WHERE q.status="launched"
+		ORDER BY m.started_at, m.id, mp.team, j.nom'
 	);
 	while ($row = mysql_fetch_array($res)) {
-		$matches[$byId[intval($row['match'])]]['players'][] = array(
+		$matchId = intval($row['id']);
+		if (!isset($matches[$matchId])) {
+			$matches[$matchId] = array(
+				'id' => $matchId,
+				'mode' => $row['mode'],
+				'tier_label' => $row['tier_label'],
+				'tier_code' => $row['tier_code'],
+				'started_ago' => intval($row['started_ago']),
+				'key' => intval($row['privgame_key']),
+				'players' => array()
+			);
+		}
+		$matches[$matchId]['players'][] = array(
 			'id' => intval($row['player']),
 			'name' => $row['nom'],
+			'mmr' => intval($row['mmr']),
 			'team' => is_null($row['team']) ? null : intval($row['team'])
 		);
+	}
+	return array_values($matches);
+}
+
+function lounge_live_matches() {
+	$matches = lounge_live_lineups();
+	foreach ($matches as $i => $match) {
+		$matches[$i]['race'] = lounge_match_race_count($match['key']);
+		$matches[$i]['races'] = lounge_room_race_limit($match['key']);
 	}
 	return $matches;
 }

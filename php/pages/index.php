@@ -670,6 +670,7 @@ $placeholderPath = 'images/pages/pixel.png';
 			// Gathering ranked lineups, shown under the Ranked tab below. Only advertised to
 			// someone who could join one: past the entry criteria, and inside that tier's MMR band.
 			$loungeQueues = array();
+			$loungeLive = array();
 			$loungeMulticup = 0;
 			$loungeEligible = false;
 			if ($id) {
@@ -680,6 +681,8 @@ $placeholderPath = 'images/pages/pixel.png';
 					// The ranked Top 10 is one more query on the busiest page of the site, so it
 					// is built only for the players who have a ladder to be in.
 					$loungeEligible = lounge_is_eligible($id);
+					if ($loungeEligible)
+						$loungeLive = lounge_live_lineups();
 				}
 			}
 			$activePlayersByLink = array();
@@ -796,33 +799,38 @@ $placeholderPath = 'images/pages/pixel.png';
 						$url .= '?'.implode('&',$urlParams);
 					echo '<a class="action_button" href="'. $url .'">'. t('home.join') .'</a>';
 				}
-				function print_lounge_line($loungeQueue) {
-					global $loungeMulticup;
+				function print_lounge_line($label, $count, $members, $url, $action) {
 					echo '<li>';
 					$loungeNames = array();
-					foreach ($loungeQueue['members'] as $loungeMember)
+					foreach ($members as $loungeMember)
 						$loungeNames[] = $loungeMember['name'] .' (MMR '. $loungeMember['mmr'] .')';
 					echo '<span class="ranking_activeplayernb" title="'. htmlspecialchars(implode(', ', $loungeNames)) .'">';
-					echo t('home.member_count', count: $loungeQueue['players']);
+					echo t('home.member_count', count: $count);
 					echo '</span> ';
 					echo t('home.online_game_on_track');
-					echo '<strong>'. htmlspecialchars($loungeQueue['label']) .'</strong>';
-					// online.php is where a character gets picked, and the lounge opens over it
-					// once one has been
-					echo '<a class="action_button" href="online.php?mid='. $loungeMulticup .'&amp;ranked">'. t('home.join') .'</a>';
+					echo '<strong>'. htmlspecialchars($label) .'</strong>';
+					echo '<a class="action_button" href="'. htmlspecialchars($url) .'">'. $action .'</a>';
 					echo '</li>';
 				}
-				// A gathering ranked lineup lives under the Ranked tab, beside the ladder it
-				// belongs to, rather than in with the public games.
-				function print_lounge_queues() {
-					global $loungeQueues;
-					if (empty($loungeQueues))
+				// Ranked lineups, gathering or racing, live under the Ranked tab, beside the ladder
+				// they belong to, rather than in with the public games.
+				function print_lounge_games() {
+					global $id, $loungeQueues, $loungeLive, $loungeMulticup;
+					if (empty($loungeQueues) && empty($loungeLive))
 						return;
+					// online.php is where a character gets picked, and the lounge opens over it
+					// once one has been
+					$loungeUrl = 'online.php?mid='. $loungeMulticup .'&ranked';
 					echo '<div class="ranking_current" id="ranking_current_ranked">';
 					echo t('home.currently_online');
 					echo '<ul class="ranking_list_game ranking_list_lounge">';
 					foreach ($loungeQueues as $loungeQueue)
-						print_lounge_line($loungeQueue);
+						print_lounge_line($loungeQueue['label'], $loungeQueue['players'], $loungeQueue['members'], $loungeUrl, t('home.join'));
+					foreach ($loungeLive as $loungeMatch) {
+						$isMine = in_array($id, array_column($loungeMatch['players'], 'id'));
+						print_lounge_line($loungeMatch['tier_label'], count($loungeMatch['players']), $loungeMatch['players'],
+							$loungeUrl .'&key='. $loungeMatch['key'], $isMine ? t('home.back_to_game') : t('home.watch'));
+					}
 					echo '</ul>';
 					echo '</div>';
 				}
@@ -889,7 +897,7 @@ $placeholderPath = 'images/pages/pixel.png';
 			<?php
 			print_active_players(0,'vs');
 			print_active_players(1,'battle');
-			print_lounge_queues();
+			print_lounge_games();
 			?>
 			</div>
 			<div id="clm_cc">

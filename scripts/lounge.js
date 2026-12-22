@@ -585,12 +585,17 @@
 		return list;
 	}
 
+	function liveMatchCard(matches, me, multicupId) {
+		var card = lbCard('Live now', 'En cours');
+		card.className += ' lounge-lb-live';
+		card.appendChild(liveMatchListEl(matches, me, multicupId));
+		return card;
+	}
+
 	function showLoungeOverview() {
 		var container = lbLoading();
 		if (!container) return;
 		lbBar('Season leaderboard', 'Classement de la saison');
-		var liveCard = lbCard('Live now', 'En cours');
-		liveCard.className += ' lounge-lb-live';
 		var split = document.createElement('div');
 		split.className = 'lounge-lb-split';
 		var playersCard = lbCard('Top players', 'Meilleurs joueurs', lbUrl({ view: 'players' }));
@@ -612,10 +617,8 @@
 		});
 		postJSON('lounge/matches.php', 'limit=' + LB_RECENT_MATCHES, function(data) {
 			if (!data || data.error || !data.matches) return;
-			if (data.live && data.live.length) {
-				liveCard.appendChild(liveMatchListEl(data.live, data.me, data.multicup_id));
-				container.insertBefore(liveCard, split);
-			}
+			if (data.live && data.live.length)
+				container.insertBefore(liveMatchCard(data.live, data.me, data.multicup_id), split);
 			if (data.can_edit)
 				matchesCard.firstChild.appendChild(editButton(toLanguage('Add a table', 'Ajouter un tableau'), function() {
 					location.href = lbUrl({ view: 'newtable' });
@@ -1484,6 +1487,8 @@
 			return;
 		}
 		renderTiers(data.tiers);
+		if (data.live && data.live.length)
+			container.appendChild(liveMatchCard(data.live, mId, data.multicup_id));
 		renderVoidNotice(container, data.voided);
 	}
 
