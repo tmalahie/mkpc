@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomBytes } from 'crypto';
-import { newTopicName } from './helpers/forum';
+import { createForumMembers, newTopicName } from './helpers/forum';
 import { sql } from './helpers/db';
 import { login } from './helpers/mkpc';
 
@@ -54,6 +54,7 @@ test('logging in and creating a new topic', async ({ page }) => {
 
 test('mentions inside a quote do not notify', async ({ page }) => {
   const topicName = newTopicName();
+  const [quoted1, quoted2, quoted3, mentioned, mentionedLater] = await createForumMembers(randomBytes(4).toString('hex'), 5);
   const mentionedIn = async (topicId: string, messageId: number) => {
     const rows: any[] = await sql(
       `SELECT j.nom FROM mknotifs n JOIN mkjoueurs j ON j.id = n.user
@@ -67,28 +68,28 @@ test('mentions inside a quote do not notify', async ({ page }) => {
   await page.goto('/newtopic.php?category=4');
   await page.getByLabel('Title:').fill(topicName);
   await page.getByLabel('Message:').fill(
-    '[quote=Davy]Hi @Lucky [quote]and @Wind[/quote] [b]bye[/b] @Kokiss[/quote]\nThanks @Foxy_Jr'
+    `[quote=Wargor]Hi @${quoted1} [quote]and @${quoted2}[/quote] [b]bye[/b] @${quoted3}[/quote]\nThanks @${mentioned}`
   );
   await page.getByRole('button', { name: 'Send' }).click();
   await page.getByRole('link', { name: 'Click here' }).first().click();
   const topicId = new URL(page.url()).searchParams.get('topic')!;
-  expect(await mentionedIn(topicId, 1)).toEqual(['Foxy_Jr']);
+  expect(await mentionedIn(topicId, 1)).toEqual([mentioned]);
 
   await page.goto(`/edittopic.php?topic=${topicId}`);
-  await page.getByLabel('Message:').fill('[quote=Davy]Hi @Lucky and @Foxy_Jr[/quote]\nThanks @Wind');
+  await page.getByLabel('Message:').fill(`[quote=Wargor]Hi @${quoted1} and @${mentioned}[/quote]\nThanks @${mentionedLater}`);
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('#successSent')).toBeVisible();
-  expect(await mentionedIn(topicId, 1)).toEqual(['Wind']);
+  expect(await mentionedIn(topicId, 1)).toEqual([mentionedLater]);
 
   await page.goto(`/repondre.php?topic=${topicId}`);
-  await page.getByLabel('Message:').fill('[quote]Hi @Lucky[/quote]\nThanks @Davy');
+  await page.getByLabel('Message:').fill(`[quote]Hi @${quoted1}[/quote]\nThanks @${mentioned}`);
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('#successSent')).toBeVisible();
-  expect(await mentionedIn(topicId, 2)).toEqual(['Davy']);
+  expect(await mentionedIn(topicId, 2)).toEqual([mentioned]);
 
   await page.goto(`/edit.php?topic=${topicId}&id=2`);
-  await page.getByLabel('Message:').fill('[quote]Hi @Lucky and @Davy[/quote]\nThanks @Kokiss');
+  await page.getByLabel('Message:').fill(`[quote]Hi @${quoted1} and @${mentioned}[/quote]\nThanks @${mentionedLater}`);
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('#successSent')).toBeVisible();
-  expect(await mentionedIn(topicId, 2)).toEqual(['Kokiss']);
+  expect(await mentionedIn(topicId, 2)).toEqual([mentionedLater]);
 });
