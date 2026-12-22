@@ -22236,6 +22236,47 @@ function cheatArgs(cheatCode) {
     cheatCode = cheatCode.substring(1);
     return cheatCode.split(" ");
 }
+var itemEnglishNames = {
+	"fib": "fauxobjet",
+	"fakebox": "fauxobjet",
+	"fakeitembox": "fauxobjet",
+	"banana": "banane",
+	"bananax3": "bananeX3",
+	"shell": "carapace",
+	"green": "carapace",
+	"greenshell": "carapace",
+	"shellx3": "carapaceX3",
+	"greenx3": "carapaceX3",
+	"greenshellx3": "carapaceX3",
+	"red": "carapacerouge",
+	"redshell": "carapacerouge",
+	"redx3": "carapacerougeX3",
+	"redshellx3": "carapacerougeX3",
+	"blue": "carapacebleue",
+	"blueshell": "carapacebleue",
+	"dark": "carapacenoire",
+	"darkshell": "carapacenoire",
+	"bomb": "bobomb",
+	"blooper": "bloops",
+	"shroom": "champi",
+	"mushroom": "champi",
+	"shroomx3": "champiX3",
+	"mushroomx3": "champiX3",
+	"gold": "champior",
+	"golden": "champior",
+	"goldshroom": "champior",
+	"goldenshroom": "champior",
+	"goldenmushroom": "champior",
+	"mega": "megachampi",
+	"megashroom": "megachampi",
+	"megamushroom": "megachampi",
+	"star": "etoile",
+	"bill": "billball",
+	"bullet": "billball",
+	"bulletbill": "billball",
+	"shock": "eclair",
+	"lightning": "eclair"
+};
 function processCode(cheatCode) {
     const rawArgs = cheatArgs(cheatCode);
     if (!rawArgs) return false;
@@ -22250,7 +22291,7 @@ function processCode(cheatCode) {
 			// everything else/nothing will pick one automatically
 			if (![1,2].includes(args.length)) return "give: Invalid argument count";
 
-			const wObject = args[0];
+			const wObject = itemEnglishNames[args[0].toLowerCase()] || args[0];
 			let isExistingObj = false;
 			const itemMode = getItemMode();
 			const itemSlot = (args[1] ? parseInt(args[1]) : 2); // default to stash

@@ -68,17 +68,18 @@ showRegularAdSection();
 							'after' => $newTopic
 						));
 					}
-					preg_match_all('#\B@([a-zA-Z0-9\-_]+?)#isU', stripcslashes($_POST['message']), $mentions);
-					preg_match_all('#\B@([a-zA-Z0-9\-_]+?)#isU', $lastMessage['message'], $mentions0);
+					include('../includes/utils-mentions.php');
+					$mentions = getMentionedNicks(stripcslashes($_POST['message']));
+					$mentions0 = getMentionedNicks($lastMessage['message']);
 					function array_rmvalue(&$arr,&$val) {
 						if (($key = array_search($val, $arr)) !== false)
 						    unset($arr[$key]);
 					}
-					$oldMentions = array_unique($mentions0[1]);
-					foreach ($mentions[1] as $pseudo)
+					$oldMentions = array_unique($mentions0);
+					foreach ($mentions as $pseudo)
 						array_rmvalue($oldMentions,$pseudo);
-					$newMentions = array_unique($mentions[1]);
-					foreach ($mentions0[1] as $pseudo)
+					$newMentions = array_unique($mentions);
+					foreach ($mentions0 as $pseudo)
 						array_rmvalue($newMentions,$pseudo);
 					foreach ($oldMentions as $pseudo) {
 						$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. mysql_real_escape_string($pseudo) .'"');

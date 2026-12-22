@@ -89,8 +89,9 @@ showRegularAdSection();
 							$getFollowers = mysql_query('SELECT * FROM `mkfollowers` WHERE topic="'. $_GET['topic'] .'" AND user!="'. $id .'"');
 							while ($follower = mysql_fetch_array($getFollowers))
 								mysql_query('INSERT INTO `mknotifs` SET type="answer_forum", user="'. $follower['user'] .'", link="'.intval($_GET['topic']).','. ($msgId) .'"');
-							preg_match_all('#\B@([a-zA-Z0-9\-_]+?)#isU', stripcslashes($_POST['message']), $mentions);
-							foreach ($mentions[1] as $pseudo) {
+							include('../includes/utils-mentions.php');
+							$mentions = getMentionedNicks(stripcslashes($_POST['message']));
+							foreach ($mentions as $pseudo) {
 								$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. $pseudo .'"');
 								if ($getMid=mysql_fetch_array($getMids))
 									mysql_query('INSERT INTO `mknotifs`  SET type="forum_mention", user="'. $getMid['id'] .'", link="'.intval($_GET['topic']).','. ($msgId) .'"');

@@ -472,7 +472,7 @@ function printCircuitShareUI() {
         <tr class="cAdvanced cTogglable-cNameTr"><td class="cLabel"><label for="<?php echo $language ? 'cNameFr' : 'cNameEn'; ?>"><?php echo $language ? "$ofTrack name [FR]:":"Nom $ofTrack [EN] :"; ?></label></td><td><input type="text" name="<?php echo $language ? 'name_fr' : 'name_en'; ?>" id="<?php echo $language ? 'cNameFr' : 'cNameEn'; ?>" value="<?php echo htmlspecialchars($language ? $cNameFr : $cNameEn); ?>" placeholder="<?php echo $language ? 'Circuit Mario' : 'Mario Circuit'; ?>" /></td></tr>
         <tr class="cAdvanced"><td colspan="2">
             <div class="cThumbnail">
-                <label for="cThumbnail"><?php echo $language ? 'Thumbnail:':'Miniature :'; ?></label>
+                <label for="cThumbnail"><?php echo $language ? 'Thumbnail (optional):':'Miniature (facultative) :'; ?></label>
                 <div class="cThumbnailValue">
                 <?php
                 if ($cThumbnail) {
@@ -492,7 +492,7 @@ function printCircuitShareUI() {
                     <input type="file" name="thumbnail" id="cThumbnail" accept="image/png,image/gif,image/jpeg" /></td></tr>
                 </div>
             </div>
-        <tr class="cAdvanced"><td class="cLabel"><label for="cPrefix"><?php echo $language ? 'Prefix':'Préfixe'; ?><a class="cHelp" href="javascript:showPrefixHelp()">[?]</a><?php echo $language ? ':' : ' :'; ?></label></td><td><input type="text" name="prefix" id="cPrefix" value="<?php echo htmlspecialchars($cPrefix); ?>" placeholder="DS" /></td></tr>
+        <tr class="cAdvanced"><td class="cLabel"><label for="cPrefix"><?php echo $language ? 'Prefix':'Préfixe'; ?><a class="cHelp" href="javascript:showPrefixHelp()">[?]</a><?php echo $language ? ' (optional):' : ' (facultatif) :'; ?></label></td><td><input type="text" name="prefix" id="cPrefix" value="<?php echo htmlspecialchars($cPrefix); ?>" placeholder="DS" /></td></tr>
         <tr><td colspan="2" id="cSubmit">
             <div class="cSubmit">
                 <div class="cActions">
