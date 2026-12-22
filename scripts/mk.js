@@ -1980,7 +1980,7 @@ function loadMap() {
 		hudScreen.appendChild(lakitu);
 		var infoPlace = document.createElement("div");
 		infoPlace.id = "infoPlace"+i;
-		infoPlace.style.right = Math.round(iScreenScale/2) +"px";
+		infoPlace.style.right = Math.round(iScreenScale*0.7) +"px";
 		infoPlace.style.bottom = 0 +"px";
 		infoPlace.style.fontSize = iScreenScale * 8 +"px";
 		hudScreen.appendChild(infoPlace);
@@ -22236,6 +22236,25 @@ function cheatArgs(cheatCode) {
     cheatCode = cheatCode.substring(1);
     return cheatCode.split(" ");
 }
+var itemEnglishNames = {
+	"fakebox": "fauxobjet",
+	"banana": "banane",
+	"bananax3": "bananeX3",
+	"greenshell": "carapace",
+	"greenshellx3": "carapaceX3",
+	"redshell": "carapacerouge",
+	"redshellx3": "carapacerougeX3",
+	"blueshell": "carapacebleue",
+	"darkshell": "carapacenoire",
+	"blooper": "bloops",
+	"shroom": "champi",
+	"shroomx3": "champiX3",
+	"goldshroom": "champior",
+	"megashroom": "megachampi",
+	"star": "etoile",
+	"bulletbill": "billball",
+	"lightning": "eclair"
+};
 function processCode(cheatCode) {
     const rawArgs = cheatArgs(cheatCode);
     if (!rawArgs) return false;
@@ -22250,7 +22269,7 @@ function processCode(cheatCode) {
 			// everything else/nothing will pick one automatically
 			if (![1,2].includes(args.length)) return "give: Invalid argument count";
 
-			const wObject = args[0];
+			const wObject = itemEnglishNames[args[0].toLowerCase()] || args[0];
 			let isExistingObj = false;
 			const itemMode = getItemMode();
 			const itemSlot = (args[1] ? parseInt(args[1]) : 2); // default to stash

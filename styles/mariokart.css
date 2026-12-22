@@ -503,6 +503,7 @@ button.control-close:active {
 	color: #EEE;
 	font-weight: bold;
 	font-family: "SMK-Rank", impact;
+	text-shadow: -0.03em 0 #000, 0.03em 0 #000, 0 -0.03em #000, 0 0.03em #000, -0.02em -0.02em #000, 0.02em -0.02em #000, -0.02em 0.02em #000, 0.02em 0.02em #000;
 	opacity: 0.8;
 }
 .cannotChange {
@@ -795,6 +796,13 @@ form[name="modes"] {
 }
 #cTable input[type="file"] {
 	color: #eda;
+	width: 190px;
+}
+#cTable .cOptional {
+	font-size: 0.7em;
+	opacity: 0.8;
+	position: relative;
+	bottom: 0.06em;
 }
 #cTable .cLabel {
 	text-align: right;

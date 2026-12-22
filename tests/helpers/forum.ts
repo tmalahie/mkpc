@@ -11,11 +11,31 @@ export function newTopicName(): string {
   return 'New topic ' + randomBytes(10).toString('hex');
 }
 
+// Members to mention in a post. The seed only has Wargor, who can't notify themself.
+const MEMBER_PREFIX = 'e2e-forum-';
+
+export async function createForumMembers(tag: string, count: number): Promise<string[]> {
+  const names = Array.from({ length: count }, (_, i) => MEMBER_PREFIX + tag + '-' + (i + 1));
+  for (const name of names)
+    await sql(
+      `INSERT INTO mkjoueurs (nom, course, code, joueur, choice_map, choice_rand, pts_vs, pts_battle, pts_challenge, online, deleted)
+       VALUES (?, 0, '', '', 0, 0, 5000, 5000, 0, 0, 0)`,
+      [name]
+    );
+  return names;
+}
+
+async function cleanupForumMembers() {
+  await sql('DELETE n FROM mknotifs n JOIN mkjoueurs j ON j.id = n.user WHERE j.nom LIKE ?', [MEMBER_PREFIX + '%']);
+  await sql('DELETE FROM mkjoueurs WHERE nom LIKE ?', [MEMBER_PREFIX + '%']);
+}
+
 // Mirrors php/pages/supprtopic.php, because posting a topic touches more than
 // mktopics/mkmessages: newtopic.php also follows the topic for its author and
 // bumps mkprofiles.nbmessages. supprtopic.php is a CSRF-guarded HTML page rather
 // than an API endpoint, so the cascade is reproduced instead of called.
 export async function cleanupTopics() {
+  await cleanupForumMembers();
   const topics: any = await sql('SELECT id FROM mktopics WHERE titre REGEXP ?', [TOPIC_PATTERN]);
   if (!topics.length) return;
   const ids = topics.map((t: any) => t.id);
