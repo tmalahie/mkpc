@@ -5457,6 +5457,7 @@ function startGame() {
 						iTrajet = new Array();
 					clearInterval(redrawCanvasHandler);
 					clearInterval(refreshGamepadHandler);
+					startLagTracking();
 					if (clLocalVars.delayedStart) {
 						oPlayers[0].speed = 0;
 						var aSpeedInc = oPlayers[0].speedinc;
@@ -6755,6 +6756,7 @@ function quitter() {
 }
 function resetApp(opts) {
 	opts = opts || {};
+	if (lagTracking) lagTracking.stop();
 	$mkScreen.style.opacity = 1;
 	setTimeout(function() {
 		if (opts.onRestart) opts.onRestart();
@@ -12299,6 +12301,7 @@ function handleLapChange(prevLapId,lapId, getId,prevId) {
 	refreshUsingItems(oKart, lapId);
 	var sID = getScreenPlayerIndex(getId);
 	if (sID >= oPlayers.length) return;
+	if (lagTracking && (lMap.img !== nMap.img)) lagTracking.onZoneChange();
 	lastStateChange = true;
 	var smoothTransition = oMap.bgtransition && (prevId === getId) && (!oKart.lastOverride || oKart.lastOverride.since > 135);
 	if (smoothTransition) {
@@ -23560,6 +23563,104 @@ function logGameCrash(stack) {
 	xhr("logGameCrash.php", "error="+encodeURIComponent(stack), function() {
 		return true;
 	});
+}
+
+// Temporary: measures the lag on NS2 Rainbow Road, one "race_lag_measured" event per race (see
+// .claude/docs/analytics.md). To remove it, delete this block, the lines using startLagTracking or
+// lagTracking, tests/race-lag.spec.ts and the event in php/api/browserEvent.php.
+var lagTracking;
+function startLagTracking() {
+	var trackId = 232181;
+	if (!complete || isBattle || (oMap.map != trackId) || onlineSpectatorId) return;
+
+	var SLOW_MS = 50, FREEZE_MS = 100, SUSPENDED_MS = 10000, ZONE_WINDOW_MS = 1000;
+	var lastFrameAt = 0, zoneChangedAt = 0, zoneChanges = 0, duration = 0;
+	var race = {worst: 0, slow: 0, freezes: 0, freezeTime: 0};
+	var zone = {worst: 0, slow: 0, freezes: 0, freezeTime: 0};
+	var frameRequest;
+
+	function addGap(stats, gap) {
+		stats.worst = Math.max(stats.worst, gap);
+		if (gap >= SLOW_MS) stats.slow++;
+		if (gap >= FREEZE_MS) {
+			stats.freezes++;
+			stats.freezeTime += gap;
+		}
+	}
+	function isRaceOver() {
+		return finishing || !isAnyScreenPlayerRacing();
+	}
+	// Frames of the browser rather than ticks of the game: a slow texture upload can delay
+	// what is displayed without delaying the timers.
+	function onFrame() {
+		if (isRaceOver()) {
+			stop();
+			return;
+		}
+		frameRequest = requestAnimationFrame(onFrame);
+		if (pause || document.hidden) {
+			lastFrameAt = 0;
+			return;
+		}
+		var now = performance.now();
+		var gap = now - lastFrameAt;
+		if (lastFrameAt && (gap < SUSPENDED_MS)) {
+			duration += gap;
+			addGap(race, gap);
+			if (zoneChangedAt && (lastFrameAt < zoneChangedAt + ZONE_WINDOW_MS))
+				addGap(zone, gap);
+		}
+		lastFrameAt = now;
+	}
+	function onVisibilityChange() {
+		lastFrameAt = 0;
+	}
+	function stop() {
+		lagTracking = undefined;
+		cancelAnimationFrame(frameRequest);
+		document.removeEventListener("visibilitychange", onVisibilityChange);
+		window.removeEventListener("pagehide", stop);
+		var params = {
+			event: "race_lag_measured",
+			track: trackId,
+			mode: course,
+			online: isOnline ? 1:0,
+			screens: strPlayer.length,
+			mobile: isMobile() ? 1:0,
+			webgl: bLegacyEngine ? 0:1,
+			fps: iFps*15,
+			finished: isRaceOver() ? 1:0,
+			duration_ms: duration,
+			worst_ms: race.worst,
+			slow_frames: race.slow,
+			freezes: race.freezes,
+			freeze_ms: race.freezeTime,
+			zone_changes: zoneChanges,
+			zone_worst_ms: zone.worst,
+			zone_slow_frames: zone.slow,
+			zone_freezes: zone.freezes,
+			zone_freeze_ms: zone.freezeTime
+		};
+		try {
+			var data = new FormData();
+			for (var key in params)
+				data.append(key, (typeof params[key] === "number") ? Math.round(params[key]) : params[key]);
+			navigator.sendBeacon("api/browserEvent.php", data);
+		}
+		catch (e) {
+		}
+	}
+
+	document.addEventListener("visibilitychange", onVisibilityChange);
+	window.addEventListener("pagehide", stop);
+	frameRequest = requestAnimationFrame(onFrame);
+	lagTracking = {
+		onZoneChange: function() {
+			zoneChanges++;
+			zoneChangedAt = performance.now();
+		},
+		stop: stop
+	};
 }
 
 var gameControls = {
