@@ -1,7 +1,3 @@
-var aKarts = new Array();
-var bRunning = false;
-var bCounting = false;
-
 var musicIdInc = 0;
 function loadMusic(src, autoplay, opts) {
 	var res;
@@ -305,16 +301,6 @@ function stopMegaMusic(oKart) {
 	if (shouldStopMegaStarMusic(oKart))
 		postResumeMusic(mapMusic, 0.92);
 }
-function resetPowerup(oKart) {
-	if (oKart.etoile) {
-		oKart.etoile = 0;
-		stopStarMusic(oKart);
-	}
-	if (oKart.megachampi) {
-		oKart.megachampi = 0;
-		stopMegaMusic(oKart);
-	}
-}
 function isOriginalMusic(src) {
 	return (src.indexOf("mp3") != -1);
 }
@@ -547,4 +533,294 @@ function startEndMusic() {
 		var goalSound = playSoundEffect("musics/events/goal.mp3");
 		goalSound.className = "";
 	}
+}
+
+function setMusic(iValue) {
+	if (iValue)
+		localStorage.setItem("bMusic", 1);
+	else
+		localStorage.setItem("bMusic", 0);
+	if (formulaire && formulaire.dataset.disabled) {
+		if (iValue)
+			return showParamChangeDisclaimer();
+		removeMapMusics();
+		removeIfExists(endingMusic);
+	}
+	bMusic = !!iValue;
+	if (gameMenu != -1)
+		updateMenuMusic(gameMenu, true);
+}
+function setSfx(iValue) {
+	if (iValue)
+		localStorage.setItem("iSfx", 1);
+	else
+		localStorage.setItem("iSfx", 0);
+	if (formulaire && formulaire.dataset.disabled) {
+		if (iValue)
+			return showParamChangeDisclaimer();
+		removeSoundEffects();
+		if (oMusicEmbed)
+			unpauseMusic(mapMusic);
+		removeGameMusics(listMapMusics().concat([endingMusic]));
+	}
+	iSfx = !!iValue;
+}
+
+function removeMenuMusic(forceRemove) {
+	clearTimeout(oMusicHandler);
+	if (oMusicEmbed && document.body.contains(oMusicEmbed)) {
+		if (forceRemove)
+			document.body.removeChild(oMusicEmbed);
+		else
+			fadeOutMusic(oMusicEmbed, 1, 0.8, null,vMusic);
+		oMusicEmbed = undefined;
+	}
+	if (muteOnBlur) {
+		window.removeEventListener("blur", muteOnBlur);
+		muteOnBlur = undefined;
+	}
+	if (unmuteOnResume) {
+		window.removeEventListener("focus", unmuteOnResume);
+		unmuteOnResume = undefined;
+	}
+}
+function removeMapMusics() {
+	removeIfExists(mapMusic);
+	foreachLMap(function(lMap) {
+		removeIfExists(lMap.mapMusic);
+	}, {
+		subOverrides: false
+	});
+	removeIfExists(lastMapMusic);
+	removeIfExists(firstMapMusic);
+}
+function stopMapMusics() {
+	stopIfExists(mapMusic);
+	foreachLMap(function(lMap) {
+		stopIfExists(lMap.mapMusic);
+	}, {
+		subOverrides: false
+	});
+	stopIfExists(lastMapMusic);
+	stopIfExists(firstMapMusic);
+}
+function stopIfExists(elt) {
+	if (elt) {
+		pauseMusic(elt);
+		muteSound(elt);
+	}
+}
+function listMapMusics() {
+	var res = [mapMusic];
+	foreachLMap(function(lMap) {
+		res.push(lMap.mapMusic);
+	}, {
+		subOverrides: false
+	});
+	res.push(lastMapMusic);
+	return res;
+}
+function removeGameMusics(whitelist) {
+	if (bMusic || iSfx) {
+		var oMusics = document.getElementsByClassName("gamemusic");
+		for (var i=oMusics.length-1;i>=0;i--) {
+			var oMusic = oMusics[i];
+			if (!whitelist || whitelist.indexOf(oMusic) === -1)
+				document.body.removeChild(oMusic);
+		}
+		oMusicEmbed = undefined;
+	}
+}
+function removeSoundEffects() {
+	playingCarEngine = undefined;
+	removeIfExists(carEngine);
+	carEngine = undefined;
+	removeIfExists(carEngine2);
+	carEngine2 = undefined;
+	removeIfExists(carEngine3);
+	carEngine3 = undefined;
+	removeIfExists(carDrift);
+	carDrift = undefined;
+	removeIfExists(carSpark);
+	carSpark = undefined;
+}
+function pauseSounds() {
+	if (bMusic || iSfx) {
+		if (!clLocalVars.forcePause) {
+			var pauseMusic = playSoundEffect("musics/events/pause.mp3");
+			pauseMusic.className = "";
+		}
+		var oMusics = document.getElementsByClassName("gamemusic");
+		for (var i=0;i<oMusics.length;i++)
+			muteSound(oMusics[i]);
+	}
+}
+function unpauseSounds() {
+	if (bMusic || iSfx) {
+		var pauseMusic = playSoundEffect("musics/events/pause.mp3");
+		pauseMusic.className = "";
+		setTimeout(function() {
+			if (!pause) {
+				var oMusics = document.getElementsByClassName("gamemusic");
+				for (var i=0;i<oMusics.length;i++)
+					unmuteSound(oMusics[i]);
+			}
+		}, 300);
+	}
+}
+
+function setMusicVolume(embed, volume) {
+	if (isOriginalEmbed(embed))
+		embed.volume = volume*vMusic;
+	else {
+		onPlayerReady(embed, function(player) {
+			player.setVolume(Math.round(volume*vMusic*100));
+		});
+	}
+}
+function updateMusicVolume(embed, volume, lastVolume) {
+	if (isOriginalEmbed(embed)) {
+		if (embed.volume === lastVolume)
+			embed.volume = volume;
+	}
+	else {
+		onPlayerReady(embed, function(player) {
+			if (Math.round(player.getVolume()) === Math.round(lastVolume*100))
+				player.setVolume(Math.round(volume*100));
+		});
+	}
+}
+function fadeInMusic(embed, volume, ratio) {
+	if (embed.fadingOut)
+		return;
+	embed.fadingIn = true;
+	volume /= ratio;
+	if (volume < 1) {
+		setMusicVolume(embed,volume);
+		setTimeout(function(){fadeInMusic(embed,volume,ratio)},100);
+	}
+	else {
+		embed.fadingIn = false;
+		setMusicVolume(embed,1);
+	}
+}
+function fadeOutMusic(embed, volume, ratio, remove, vSnd) {
+	if (embed.fadingIn)
+		return;
+	embed.fadingOut = true;
+	volume *= ratio;
+	if (volume > 0.2) {
+		setMusicVolume(embed,volume*vSnd);
+		setTimeout(function(){fadeOutMusic(embed,volume,ratio,remove,vSnd)},100);
+	}
+	else {
+		embed.fadingOut = false;
+		if (remove === false) {
+			pauseMusic(embed);
+			setMusicVolume(embed,vSnd);
+		}
+		else if (remove !== -1)
+			stopMusic(embed);
+	}
+}
+
+var oMusicHandler;
+var muteOnBlur, unmuteOnResume;
+var loungeVoteMusicOn = false;
+var loungeVotePausedMusic = null;
+function setLoungeVoteMusic(on) {
+	if (on === loungeVoteMusicOn) return;
+	loungeVoteMusicOn = on;
+	if (on) {
+		if (oMusicEmbed && !oMusicEmbed.paused) {
+			clearTimeout(oMusicHandler);
+			oMusicEmbed.pause();
+			loungeVotePausedMusic = oMusicEmbed;
+		}
+	}
+	else {
+		if (loungeVotePausedMusic && (loungeVotePausedMusic === oMusicEmbed) && bMusic)
+			loungeVotePausedMusic.play();
+		loungeVotePausedMusic = null;
+	}
+}
+function updateMenuMusic(menu, forceUpdate) {
+	if ((menu != gameMenu) || forceUpdate) {
+		gameMenu = menu;
+		removeMenuMusic(!bMusic);
+		if (bMusic) {
+			playMusicSmoothly("musics/menu/"+ (gameMenu ? "selection-remix":"main-remix") +".mp3", forceUpdate?0:undefined);
+			if (!gameMenu)
+				loopAfterIntro(oMusicEmbed, 60.15,54.9);
+			var cMusicEmbed = oMusicEmbed;
+			muteOnBlur = function() {
+				if (oMusicEmbed == cMusicEmbed) {
+					clearTimeout(oMusicHandler);
+					cMusicEmbed.pause();
+				}
+			};
+			window.addEventListener("blur", muteOnBlur);
+			unmuteOnResume = function() {
+				if ((oMusicEmbed == cMusicEmbed) && !loungeVoteMusicOn)
+					cMusicEmbed.play();
+			};
+			window.addEventListener("focus", unmuteOnResume);
+		}
+	}
+}
+
+function playMusicSmoothly(src,delay) {
+	if (undefined === delay)
+		delay = 1000;
+	oMusicEmbed = document.createElement("audio");
+	oMusicEmbed.volume = vMusic;
+	oMusicEmbed.setAttribute("loop", true);
+	oMusicEmbed.style.position = "absolute";
+	oMusicEmbed.style.left = "-1000px";
+	oMusicEmbed.style.top = "-1000px";
+	var oMusicSource = document.createElement("source");
+	oMusicSource.type = "audio/mpeg";
+	oMusicSource.src = src;
+	oMusicEmbed.appendChild(oMusicSource);
+	clearTimeout(oMusicHandler);
+	if (delay) {
+		oMusicHandler = setTimeout(function() {
+			oMusicEmbed.play();
+		}, delay);
+	}
+	else
+		oMusicEmbed.setAttribute("autoplay", true);
+	document.body.appendChild(oMusicEmbed);
+}
+
+
+function youtube_parser(url) {
+	var regExp = /.*(?:youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=)([^#\&\?]*).*/;
+	var match = url.match(regExp);
+	return (match&&match[1].length==11)? match[1] : false;
+}
+
+
+function handleAudio() {
+	if (mapMusic && mapMusic.opts && mapMusic.yt && mapMusic.yt.getCurrentTime) {
+		var currentTime = mapMusic.yt.getCurrentTime();
+		var isEnd = mapMusic.opts.end ? (currentTime > mapMusic.opts.end) : ((mapMusic.yt.getPlayerState() === 0) && (currentTime > mapMusic.yt.getDuration()-1));
+		if (isEnd) {
+			var start = mapMusic.opts.start || 0;
+			if (start < currentTime)
+				mapMusic.yt.seekTo(start, true);
+		}
+	}
+}
+function distKart(obj) {
+	var res = Infinity;
+	for (var i=0;i<oPlayers.length;i++) {
+		var oPlayer = oPlayers[i];
+		if (kartIsPlayer(oPlayer) && !finishing) {
+			var dist = Math.hypot(obj.x-oPlayer.x, obj.y-oPlayer.y);
+			if (dist < res)
+				res = dist;
+		}
+	}
+	return res;
 }

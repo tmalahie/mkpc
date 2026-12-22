@@ -1,4 +1,3 @@
-var clLocalVars, clHud, clSelected;
 //clSelected = challenges["track"]["7037"]["list"][3];
 
 function openCheats() {
@@ -254,4 +253,3 @@ function processCode(cheatCode) {
             return "Error: This command doesn't exist";*/
     }
 }
-

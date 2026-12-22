@@ -1,7 +1,5 @@
 var gameSettings;
 var ctrlSettings;
-var oChallengeCpts;
-var $speedometers = [], $speedometerVals = [];
 var assetKeys = ["oils","pivots","pointers", "flippers","bumpers","flowers"];
 function loadMap() {
 	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "loading", map: oMap.ref});
@@ -299,10 +297,6 @@ var getItemCollisionLap = function() {
 }
 var isOverrideActive = function() {
 	return false;
-}
-function getSubOverride(lMap, conditionOverrides) {
-	var conditionOverridesHash = conditionOverrides.join(",");
-	return getCurrentLapId({ tours: (lMap.lap||0)+1, demitours: lMap.cp || 0, conditionOverrides: conditionOverrides, conditionOverridesHash: conditionOverridesHash })
 }
 function initMap() {
 	oMap.conditionOverrides = [];
@@ -979,5 +973,89 @@ function initMap() {
 				return res;
 			}
 		}
+	});
+}
+
+function countInLMap(callback) {
+	let res = 0;
+	foreachLMap(function(lMap,pMap) {
+		const nb = callback(pMap);
+		if (nb) res += nb;
+	}, {
+		subOverrides: false
+	});
+	return res;
+}
+function clearResources() {
+	var oMapImg;
+	foreachLMap(function(lMap) {
+		if (lMap.mapImg === oMapImg) return;
+		oMapImg = lMap.mapImg;
+		if (oMapImg.clear)
+			oMapImg.clear();
+	}, {
+		subOverrides: false
+	});
+}
+function getMapIcSrc(playerName) {
+	if (isCustomPerso(playerName))
+		return customPersos[playerName].map;
+	return "images/map_icons/"+ playerName +".png";
+}
+function getMapSelectorSrc(i) {
+	return isCup ? oMaps[aAvailableMaps[i]].icon : "images/selectors/select_" + aAvailableMaps[i] + ".png";
+}
+function getMapId(oMap) {
+	var res = simplified ? oMap.id : oMap.map;
+	if (res == undefined) res = -1;
+	return res;
+}
+
+function mapNameOf(mScreenScale, mID) {
+	var oMapName = document.createElement("div");
+	var mapFS = isCup ? Math.min(Math.max(9/Math.sqrt(stripSpecialChars(lCircuits[mID]).length), 1.4), 4) : 2.1;
+	oMapName.style.fontSize = Math.round(mScreenScale*mapFS) +"px";
+	oMapName.className = "mapname";
+	oMapName.style.textAlign = "center";
+	oMapName.innerHTML = dCircuits[mID];
+	var oMapPrefix = oMapName.querySelector("small");
+	if (oMapPrefix) oMapPrefix.style.fontSize = (iScreenScale*2)+"px";
+	return oMapName;
+}
+function loadCustomOffroadProfile(id, lMap, customKey) {
+	function apply(data) {
+		if (!lMap.customOffroadProfiles) return;
+		if (data && data.profile) {
+			var p = data.profile;
+			lMap.customOffroadProfiles[customKey] = {
+				id: data.id,
+				name: data.name,
+				strength: (p.strength != null) ? p.strength : 1,
+				slippery: !!p.slippery,
+				slipperyFactor: p.slipperyFactor,
+				drifting: !!p.drifting,
+				billBoost: (p.billBoost !== false),
+				affectsInvincible: !!p.affectsInvincible
+			};
+		}
+	}
+	var cached = customOffroadData[id];
+	if (cached) {
+		if (cached.data !== undefined) {
+			apply(cached.data);
+			return;
+		}
+		cached.callbacks.push(apply);
+		return;
+	}
+	customOffroadData[id] = {callbacks: [apply]};
+	xhr("getOffroadProfile.php?id="+id, null, function(res) {
+		var data;
+		try { data = JSON.parse(res); } catch (e) { data = null; }
+		customOffroadData[id].data = data;
+		var cbs = customOffroadData[id].callbacks;
+		for (var i=0;i<cbs.length;i++) cbs[i](data);
+		cbs.length = 0;
+		return true;
 	});
 }

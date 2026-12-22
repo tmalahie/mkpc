@@ -747,26 +747,3 @@ function selectFantomeScreen(ghostsData, map, otherGhostsData) {
 
 	updateMenuMusic(1);
 }
-function isChallengeTtCompatible() {
-	if (!clSelected) return true;
-	var challengeGoal = challengeRules[clSelected.data.goal.type];
-	return challengeGoal.is_tt_compatible;
-}
-function escapeSpecialChars(s) {
-	if (!s) return "";
-	return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-}
-function stripSpecialChars(s) {
-	return s.replace(/&[#\w]+;/g, "_").replace(/<\w+>(.+?)<\/\w+>/g, '$1');
-}
-function mapNameOf(mScreenScale, mID) {
-	var oMapName = document.createElement("div");
-	var mapFS = isCup ? Math.min(Math.max(9/Math.sqrt(stripSpecialChars(lCircuits[mID]).length), 1.4), 4) : 2.1;
-	oMapName.style.fontSize = Math.round(mScreenScale*mapFS) +"px";
-	oMapName.className = "mapname";
-	oMapName.style.textAlign = "center";
-	oMapName.innerHTML = dCircuits[mID];
-	var oMapPrefix = oMapName.querySelector("small");
-	if (oMapPrefix) oMapPrefix.style.fontSize = (iScreenScale*2)+"px";
-	return oMapName;
-}

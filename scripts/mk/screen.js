@@ -434,4 +434,3 @@ function getFrameSettings(currentSettings) {
 		framefade: (currentSettings.framefade >= 0) ? +currentSettings.framefade : 1
 	}
 }
-

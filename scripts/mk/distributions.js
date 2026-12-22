@@ -443,3 +443,166 @@ function getDefaultPointDistribution(nbPlayers) {
 
 }
 
+
+function isSameDistrib(d1,d2) {
+	if (d1.length !== d2.length)
+		return false;
+	for (var i=0;i<d1.length;i++) {
+		var d1i = d1[i], d2i = d2[i];
+		for (var key in d1i) {
+			if (d1i[key] !== d2i[key])
+				return false;
+		}
+		for (var key in d2i) {
+			if (d1i[key] !== d2i[key])
+				return false;
+		}
+	}
+	return true;
+}
+function getItemDistributionRange(oKart, algorithm) {
+	var nbRacingKarts = getNbRacingKarts();
+	var a = (oKart.place-1)/nbRacingKarts, b = oKart.place/nbRacingKarts;
+	if (course != "BB") {
+		var x, d;
+		if (oKart.place == 1) {
+			var distToSecond = -distanceToSecond(oKart);
+			x = 0;
+			d = 0.18*Math.exp(distToSecond/150);
+		}
+		else {
+			var distToFirst = distanceToFirst(oKart);
+			x = Math.pow(distToFirst/metaItemRange,0.75);
+			d = 0.07;
+		}
+		var a2 = Math.min(1,x), b2 = Math.min(1,x+d);
+		a = getItemAvgRange(a2,a,algorithm);
+		b = getItemAvgRange(b2,b,algorithm);
+	}
+	else {
+		var maxBalloons = 0;
+		for (var i=0;i<aKarts.length;i++)
+			maxBalloons = Math.max(maxBalloons, aKarts[i].ballons.length+aKarts[i].reserve);
+		var myBalloons = oKart.ballons.length+oKart.reserve;
+		var x = (maxBalloons-myBalloons)/2.5;
+		var d = 0.07;
+		var a2 = x, b2 = x+d;
+		a = getItemAvgRange(a2,a,algorithm);
+		b = getItemAvgRange(b2,b,algorithm);
+	}
+	return [a*itemDistribution.value.length,b*itemDistribution.value.length];
+}
+function getItemAvgRange(x1,x2,algorithm) {
+	var res;
+	switch (algorithm) {
+	case "dist":
+		res = x1;
+		break;
+	case "rank":
+		res = x2;
+		break;
+	default:
+		res = Math.pow(x1,1-metaItemPosition)*Math.pow(x2,metaItemPosition);
+	}
+	return Math.min(0.99999, res);
+}
+function isLightningRankBased() {
+	return (itemDistribution.lightningrank == 1) && (itemDistribution.algorithm != "rank") && (course != "BB");
+}
+function randObj(oKart) {
+	var distrib = getItemDistributionRange(oKart, itemDistribution.algorithm);
+	if (isLightningRankBased()) {
+		var rankObj = randObjInRange(getItemDistributionRange(oKart, "rank"));
+		if ((rankObj === "eclair") || !hasObjsInRange(distrib, {eclair:1}))
+			return rankObj;
+		var iObj;
+		do {
+			iObj = randObjInRange(distrib);
+		} while (iObj === "eclair");
+		return iObj;
+	}
+	return randObjInRange(distrib);
+}
+function randObjInRange(distrib) {
+	var a = distrib[0], b = distrib[1];
+	/*if (oKart == oPlayers[0]) { // Uncomment to test item distribution
+		var pdf = {};
+		var a_ = Math.floor(a), b_ = Math.ceil(b);
+		for (var i=a_;i<b_;i++) {
+			var x = 1;
+			if (i == a_)
+				x -= (a-a_);
+			if (i == b_-1)
+				x -= (b_-b);
+			var distribution = itemDistribution.value[i];
+			for (var key in distribution) {
+				if (!pdf[key]) pdf[key] = 0;
+				pdf[key] += x*distribution[key];
+			}
+		}
+		var totalProb = 0;
+		for (var key in pdf)
+			totalProb += pdf[key];
+		for (var key in pdf)
+			pdf[key] = Math.round(pdf[key]*100/totalProb);
+		alert(JSON.stringify(pdf,null,2));
+	}*/
+	var i = Math.floor(a + (b-a)*Math.random());
+	var distribution = itemDistribution.value[i];
+	var nbObjs = 0;
+	for (var key in distribution)
+		nbObjs += distribution[key];
+	var randId = Math.floor(Math.random()*nbObjs);
+	nbObjs = 0;
+	for (var key in distribution) {
+		nbObjs += distribution[key];
+		if (nbObjs > randId)
+			return key;
+	}
+}
+function possibleObjs(oKart, except) {
+	var distrib = getItemDistributionRange(oKart, itemDistribution.algorithm);
+	if (isLightningRankBased()) {
+		var rankObjs = objsInRange(getItemDistributionRange(oKart, "rank"), {});
+		var objs = objsInRange(distrib, {eclair:1});
+		if (!hasKeys(objs))
+			objs = rankObjs;
+		else {
+			if (rankObjs.eclair && (Object.keys(rankObjs).length === 1))
+				objs = {};
+			if (rankObjs.eclair)
+				objs.eclair = true;
+		}
+		var res = {};
+		for (var key in objs) {
+			if (!except[key])
+				res[key] = true;
+		}
+		return res;
+	}
+	return objsInRange(distrib, except);
+}
+function hasObjsInRange(distrib, except) {
+	return hasKeys(objsInRange(distrib, except));
+}
+function objsInRange(distrib, except) {
+	var d = 0.005; // Safety belt to avoid infinite loops
+	var a = Math.floor(distrib[0]+d), b = Math.ceil(distrib[1]-d);
+	var res = {};
+	if (a >= itemDistribution.value.length) {
+		a = itemDistribution.value.length-1;
+		b = itemDistribution.value.length;
+	}
+	for (var i=a;i<b;i++) {
+		var distribution = itemDistribution.value[i];
+		for (var key in distribution) {
+			if (!except[key])
+				res[key] = true;
+		}
+	}
+	return res;
+}
+function otherObjects(oKart, blackList) {
+	var pObjs = possibleObjs(oKart, blackList);
+	return Object.getOwnPropertyNames(pObjs).length>0;
+}

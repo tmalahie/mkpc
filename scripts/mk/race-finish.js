@@ -1,40 +1,3 @@
-function resetFall(oKart) {
-	delete oKart.aX;
-	delete oKart.aY;
-	delete oKart.aRotation;
-	for (var i=0;i<oPlayers.length;i++) {
-		if (oKart == getPlayerAtScreen(i))
-			oContainers[i].style.opacity = 1;
-		oKart.sprite[i].img.style.display = "block";
-	}
-}
-
-function loseBall(i) {
-	if (course == "BB" && !aKarts[i].autoplay) {
-		var lg = aKarts[i].ballons.length-1;
-		if (!aKarts[i].tourne && aKarts[i].ballons[lg]) {
-			popBalloon(aKarts[i]);
-			if (!aKarts[i].cpu) {
-				clLocalVars.lostBalloons++;
-				updateChallengeHud("balloons", clLocalVars.lostBalloons);
-			}
-			if (isOnline) {
-				var sID = getScreenPlayerIndex(i);
-				if ((sID < oPlayers.length) && !aKarts[i].ballons.length) {
-					supprArme(i);
-					document.getElementById("infoPlace"+sID).style.visibility = "hidden";
-				}
-			}
-		}
-	}
-}
-
-function showTimer(timeMS) {
-	var tps = timeStr(timeMS);
-	for (var i=0;i<strPlayer.length;i++)
-		document.getElementById("temps"+i).innerHTML = tps;
-}
-
 function handlePlayerFinish(getId, lapTimer, lMap) {
 	var oKart = aKarts[getId];
 	var nbjoueurs = aKarts.length;
@@ -251,3 +214,48 @@ function handlePlayerFinish(getId, lapTimer, lMap) {
 	}
 }
 
+
+function handleEndRace() {
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("raceEnd", {race: iRaceCount, online: false});
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "results"});
+	if (bMusic||iSfx)
+		startEndMusic();
+	var events = ["next_circuit"];
+	challengeCheck("end_game", events);
+	challengeCheck("end_gp", events);
+	clGlobalVars.nbcircuits++;
+
+	if (raceLog.items.length > 0) {
+		let text = "";
+
+		// single items
+		for (let spot = 1; spot <= aKarts.length; spot++) {
+			if (Object.keys(raceLog.getDefinedItemAtSpot(spot)).length === 0) {
+				text += `${spot}: -\n`;
+				continue;
+			}
+
+			text += `${spot}: `;
+			for (const itemName in raceLog.getDefinedItemAtSpot(spot)) {
+				const itemCount = raceLog.getItemSpot(spot, itemName);
+				const spotTotal = raceLog.getTotalSpot(spot);
+				const percent = ((itemCount / spotTotal) * 100).toFixed(2);
+				text += `${itemName}(${itemCount} / ${spotTotal} -> ${percent}%)  `;
+			}
+			text += "\n";
+		}
+
+		// totals
+		text += "\nTotal:\n";
+		for (let i = 0; i < raceLog.items.length; i++) {
+			const itemName = raceLog.items[i];
+			const itemTotal = raceLog.getItemTotal(itemName);
+			const allTotal = raceLog.data.total.all;
+			const percent = ((itemTotal / allTotal) * 100).toFixed(2);
+			text += `${itemName}: ${itemTotal} / ${allTotal} -> ${percent}%\n`;
+		}
+
+		alert(text);
+	}
+	raceLog.reset();
+}

@@ -720,3 +720,106 @@ function ai(oKart) {
 		}
 	}
 }
+
+function resetAiPoints(oKart, lMap,nMap) {
+	if (oKart.cpu) {
+		delete oKart.aishortcut;
+		delete oKart.aishortcuts;
+		initAiPoints(nMap, oKart, aKarts.indexOf(oKart));
+		if (isConditionalAiOverride(lMap) || isConditionalAiOverride(nMap))
+			delete oKart.aipoint;
+		else
+			oKart.aipoint = 0;
+	}
+	else
+		delete oKart.aipoint;
+}
+function isConditionalAiOverride(lMap) {
+	if (lMap.parentOverrideId === undefined) return false;
+	var lapOverride = getCurrentLMap(lMap.parentOverrideId);
+	return (lapOverride.aipoints !== lMap.aipoints);
+}
+function initAiPoints(lMap, oKart, inc) {
+	var iPt = inc%lMap.airoutesmeta.cpu;
+	oKart.aipoints = lMap.aipoints[iPt]||[];
+	if (lMap.aishortcuts && lMap.aishortcuts[iPt]) {
+		var validShortcuts = {};
+		var isValidShortcuts = false;
+		for (var k=0;k<lMap.aishortcuts[iPt].length;k++) {
+			var aishortcut = lMap.aishortcuts[iPt][k];
+			var startPt = aishortcut[0];
+			aishortcut = aishortcut.slice(1);
+			if (!aishortcut[2]) aishortcut[2] = {};
+			var aiOptions = aishortcut[2];
+			if (aiOptions.items == null) aiOptions.items = ["champi", "champiX2", "champiX3", "champior", "megachampi", "etoile"];
+			if (aiOptions.difficulty == null) aiOptions.difficulty = 1.01;
+			if (aiOptions.cc == null) aiOptions.cc = 150;
+			if (aiOptions.ccm == null) aiOptions.ccm = 1000;
+			var minDifficulty = 4 + aiOptions.difficulty*0.5;
+			var minSelectedClass = getRelSpeedFromCc(aiOptions.cc);
+			var maxSelectedClass = getRelSpeedFromCc(aiOptions.ccm);
+			if ((iDificulty >= minDifficulty) && (fSelectedClass >= minSelectedClass) && (fSelectedClass <= maxSelectedClass)) {
+				isValidShortcuts = true;
+				if (!aiOptions.itemsDict) {
+					var oItems = {};
+					for (var j=0;j<aiOptions.items.length;j++)
+						oItems[aiOptions.items[j]] = 1;
+					aiOptions.itemsDict = oItems;
+				}
+				validShortcuts[startPt] = aishortcut;
+			}
+		}
+		if (isValidShortcuts)
+			oKart.aishortcuts = validShortcuts;
+	}
+}
+function nextAiStop(x1,y1,u1,v1,x2,y2,u2,v2,r) {
+	var w1 = Math.hypot(u1,v1), w2 = Math.hypot(u2,v2), w0 = u2*v1-u1*v2;
+	if (w1 && w2 && w0) {
+		for (var e1=-1;e1<2;e1+=2) {
+			for (var e2=-1;e2<2;e2+=2) {
+				var x0 = (u1*(-r*e2*w2+u2*(y2-y1)-v2*x2)+u2*r*e1*w1+v1*u2*x1)/w0;
+				var y0 = (v1*(-r*e2*w2+u2*y2+v2*(x1-x2))+v2*r*e1*w1-u1*v2*y1)/w0;
+				var xT = -e1*(v1*r)/w1, yT = e1*(u1*r)/w1;
+				var xN = -e2*(v2*r)/w2, yN = e2*(u2*r)/w2;
+				var l1 = projete(x0+xT,y0+yT, x1,y1,x1+u1,y1+v1), l2 = projete(x0+xN,y0+yN, x2,y2,x2+u2,y2+v2);
+				if ((l1 <= 1) && (l2 >= 0))
+					return l1;
+			}
+		}
+	}
+	if (u1*u2 + v1*v2 > 0)
+		return 1;
+	else
+		return 0;
+}
+function aiMarginLimitSpeed(x1,y1,u1,v1,x2,y2,u2,v2,h,o) {
+	var w2 = Math.hypot(u2,v2);
+	var minR = Infinity;
+	for (var e=-1;e<2;e+=2) {
+		var xH = x2 + e*v2*h/w2, yH = y2 - e*u2*h/w2;
+		var r = aiMarginLimitRadius(x1,y1,u1,v1,xH,yH,u2,v2);
+		if (r < minR)
+			minR = r;
+	}
+	return 2*minR*o;
+}
+function aiMarginLimitRadius(x1,y1,u1,v1,xH,yH,u2,v2) {
+	var uH = xH-x1, vH = yH-y1, d1 = u1*u1*v2*v2-2*u1*v1*u2*v2+v1*v1*u2*u2, d2 = u1*u1*(v2*v2*v2*v2+u2*u2*v2*v2)+u1*v1*u2*v2*(-2*v2*v2-2*u2*u2)+v1*v1*u2*u2*(v2*v2+u2*u2);
+	if (d1 && d2) {
+		for (var e=-1;e<2;e+=2) {
+			var w1 = Math.hypot(u1,v1), w2 = Math.hypot(u2,v2);
+			var X1 = (v1*(-e*uH*w1*v2*w2+e*vH*w1*u2*w2+u1*(uH*u2*v2-vH*u2*u2))+v1*v1*(uH*v2*v2-vH*u2*v2))/d1;
+			var Y1 = -(u1*(e*vH*w1*u2*w2-e*uH*w1*v2*w2)+u1*v1*(uH*v2*v2-vH*u2*v2)+u1*u1*(uH*u2*v2-vH*u2*u2))/d1;
+			var X2 = (v1*v2*v2*(e*vH*w1*u2*w2-e*uH*w1*v2*w2)+u1*u2*v2*(e*vH*w1*u2*w2-e*uH*w1*v2*w2)+v1*v1*v2*(uH*v2*v2*v2-vH*u2*v2*v2+uH*u2*u2*v2-vH*u2*u2*u2)+u1*u1*v2*(uH*v2*v2*v2-vH*u2*v2*v2+uH*u2*u2*v2-vH*u2*u2*u2))/d2;
+			var Y2 = -(v1*u2*v2*(e*vH*w1*u2*w2-e*uH*w1*v2*w2)+u1*u2*u2*(e*vH*w1*u2*w2-e*uH*w1*v2*w2)+v1*v1*u2*(uH*v2*v2*v2-vH*u2*v2*v2+uH*u2*u2*v2-vH*u2*u2*u2)+u1*u1*(uH*u2*v2*v2*v2-vH*u2*u2*v2*v2+uH*u2*u2*u2*v2-vH*u2*u2*u2*u2))/d2;
+			var x0 = x1-X1, y0 = y1-Y1, x2 = X2+x0, y2 = Y2+y0;
+			var theta = Math.atan2(Y2,X2)-Math.atan2(Y1,X1);
+			var w0 = rotateVector(u1,v1,theta);
+			var dot = w0[0]*u2-w0[1]*v2;
+			if (dot >= 0)
+				return Math.hypot(X1,Y1);
+		}
+	}
+	return Infinity;
+}

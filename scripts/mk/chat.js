@@ -4,23 +4,6 @@ function isChatting() {
 	if (!oChatMsg) return false;
 	return (document.activeElement == oChatMsg);
 }
-function onButtonTouch(e) {
-	if (e) e.preventDefault();
-	this.style.backgroundColor = "#603";
-	this.dataset.pressed = "1";
-	navigator.vibrate(30);
-	var keycodes = this.dataset.key.split(",");
-	for (var i=0;i<keycodes.length;i++)
-		doPressKey(keycodes[i]);
-	return false;
-}
-function onButtonPress(e) {
-	this.style.backgroundColor = "";
-	this.dataset.pressed = "";
-	var keycodes = this.dataset.key.split(",");
-	for (var i=0;i<keycodes.length;i++)
-		doReleaseKey(keycodes[i]);
-}
 
 function setChat() {
 	if (chatting) return;
@@ -636,4 +619,3 @@ function handleChatPos() {
 	'}';
 	document.getElementsByTagName("head")[0].appendChild($chatOffsetStyle);
 }
-

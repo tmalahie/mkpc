@@ -1,12 +1,4 @@
-var timer = 0;
-var timerMS;
-var lapTimers = new Array();
 iScreenScale = optionOf("screenscale");
-
-var oLapTimeDiv;
-
-var fMaxRotInc = 6;
-var fTurboDriftCpt = 80, fTurboDriftCpt2 = 160;
 
 function throwItem(oKart,newItem,k) {
 	var lastItem = oKart.using[k||0];
@@ -19,112 +11,6 @@ function throwItem(oKart,newItem,k) {
 		updateUsingItemsHud(oKart);
 	}
 	return lastItem;
-}
-function loadNewItem(kart,item) {
-	addNewItem(kart,item);
-	kart.using.push(item);
-}
-function dropNewItem(oKart, item) {
-	switch (item.type) {
-	case "carapace":
-		item.vx = 0; item.vy = 0; item.owner = -1; item.lives = 10;
-		break;
-	case "carapace-rouge":
-		item.theta = -1; item.owner = -1; item.aipoint = -2; item.aimap = -1; item.ailap = 0; item.target = -1;
-		break;
-	}
-	if (tombe(item.x, item.y))
-		return;
-	addNewItem(oKart, item);
-}
-function addNewItem(kart,item) {
-	var collection = item.type;
-	var itemBehavior = itemBehaviors[collection];
-	if (itemBehavior.sprite !== false) {
-		item.sprite = new Sprite(collection);
-		item.size = itemBehavior.size;
-	}
-	if (itemBehavior.init)
-		itemBehavior.init(item);
-	if (kart)
-	if (kart) {
-		item.lapId = getCurrentLapId(kart);
-		item.sender = kart;
-	}
-	items[collection].push(item);
-	if (isOnline) {
-		if (kart && isOwnKart(kart))
-			syncItems.push(item);
-	}
-	else {
-		if (kart == oPlayers[0] && clLocalVars.myItems)
-			clLocalVars.myItems.push(item);
-	}
-	if (item.team != -1) {
-		var hallowSize;
-		switch (collection) {
-		case "champi":
-		case "etoile":
-			break;
-		case "banane":
-			hallowSize = 50;
-			break;
-		case "poison":
-			hallowSize = 60;
-			break;
-		case "carapace":
-		case "carapace-rouge":
-			hallowSize = 60;
-			break;
-		case "fauxobjet":
-			hallowSize = 65;
-			break;
-		case "carapace-bleue":
-		case "carapace-noire":
-			hallowSize = 60;
-			break;
-		case "bobomb":
-			hallowSize = 40;
-			break;
-		default:
-			hallowSize = 60;
-		}
-		if (hallowSize) {
-			var hallowLeft = 50-hallowSize, hallowTop = 50-hallowSize;
-			switch (collection) {
-			case "banane":
-				hallowTop += 5;
-				break;
-			case "poison":
-				hallowTop += 5;
-				break;
-			case "bobomb":
-				hallowTop += 5;
-				break;
-			case "fauxobjet":
-				hallowTop -= 5;
-			}
-			for (var i=0;i<oPlayers.length;i++) {
-				var oDiv = document.createElement("div");
-				oDiv.className = "sprite-hallow";
-				oDiv.style.position = "absolute";
-				oDiv.style.left = hallowLeft+"%";
-				oDiv.style.top = hallowTop+"%";
-				oDiv.style.width = (hallowSize*2)+"%";
-				oDiv.style.height = (hallowSize*2)+"%";
-				oDiv.style.borderRadius = hallowSize+"%";
-				oDiv.style.backgroundColor = cTeamColors.primary[item.team];
-				oDiv.style.opacity = 0.25;
-				if (item.sprite) {
-					var oImg = item.sprite[i].div.firstChild;
-					if (oImg)
-						item.sprite[i].div.insertBefore(oDiv,oImg);
-					else
-						item.sprite[i].div.appendChild(oDiv);
-				}
-			}
-		}
-	}
 }
 
 function setStarState(oKart, duration) {
@@ -531,3 +417,148 @@ function arme(ID, backwards, forwards) {
 	}
 }
 
+
+function consumeItem(i) {
+	var oKart = aKarts[i];
+	passBoomerangThrows(oKart);
+	oKart.arme = oKart.stash;
+	oKart.stash = false;
+	oKart.roulette = oKart.roulette2;
+	oKart.roulette2 = 0;
+	if (kartIsPlayer(oKart)) {
+		updateObjHud(i);
+		updateItemCountdownHud(i, null);
+	}
+}
+function consumeItemIfDouble(i) {
+	if (oDoubleItemsEnabled)
+		consumeItem(i);
+}
+function loseUsingItems(oKart) {
+	if (oKart.using.length) {
+		for (var i=0;i<oKart.using.length;i++) {
+			var oItem = oKart.using[i];
+			// space rotating shells to prevent instant breaking
+			if (oKart.rotitem && (oItem.type == "carapace" || oItem.type == "carapace-rouge")) {
+				oItem.x += (oKart.x - oItem.x) * 3.5;
+				oItem.y += (oKart.y - oItem.y) * 3.5;
+			}
+			if (oItem.z)
+				oItem.z = 0;
+
+			if (tombe(oItem.x, oItem.y))
+				detruit(oItem);
+
+			var itemBehavior = itemBehaviors[oItem.type];
+			if (itemBehavior.drop)
+				itemBehavior.drop(oItem,oKart);
+			if (isOnline)
+				syncItems.push(oItem);
+		}
+		oKart.using.length = 0;
+		consumeItemIfDouble(aKarts.indexOf(oKart));
+	}
+}
+function loseUsingItem(oKart) {
+	if (oKart.rotitem === undefined)
+		loseUsingItems(oKart);
+}
+function dropCurrentItem(oKart) {
+	delete oKart.champiType;
+	delete oKart.champior;
+	delete oKart.champior0;
+	delete oKart.boomerangArme;
+	delete oKart.boomerangStash;
+	var iKart = aKarts.indexOf(oKart);
+	for (let j = 0; j < 2; j++) {
+		var sArme = j == 0 ? oKart.arme : oKart.stash; 
+		if (!sArme) continue;
+		var sRoulette = j == 0 ? oKart.roulette : oKart.roulette2;
+		if (sRoulette < 25) continue;
+		if (isOnline && !isOwnKart(oKart)) continue;
+		var itemCount = 1;
+		var sArmeCountRegex = sArme.match(/^(.+)X(\d+)$/);
+		if (sArmeCountRegex) {
+			sArme = sArmeCountRegex[1];
+			itemCount = +sArmeCountRegex[2];
+		}
+		var itemType;
+		switch (sArme) {
+		case "champi":
+		case "etoile":
+		case "banane":
+		case "carapace":
+		case "poison":
+		case "fauxobjet":
+			itemType = sArme;
+			break;
+		case "carapacerouge":
+			itemType = "carapace-rouge";
+			break;
+		default:
+			continue;
+		}
+		if (itemType) {
+			for (var i=0;i<itemCount;i++) {
+				var rAngle = oKart.rotation*Math.PI/180 + i/itemCount*2*Math.PI + (Math.random()-0.5)*0.5*Math.PI;
+				let rDist = 8 + Math.random()*5;
+				var item = {type: itemType, team:oKart.team, x:oKart.x - rDist*Math.sin(rAngle), y:oKart.y - rDist*Math.cos(rAngle), z:0};
+				dropNewItem(oKart, item);
+				if (item.sprite)
+					item.sprite[0].fadein(200);
+			}
+		}
+	}
+	consumeItem(iKart);
+	consumeItemIfDouble(iKart);
+}
+function deleteUsingItems(oKart) {
+	for (var i=oKart.using.length-1;i>=0;i--)
+		detruit(oKart.using[i]);
+}
+function moveUsingItems(oKart, triggered) {
+	if (oKart.using.length) {
+		var rotItem = 0;
+		var l = 5;
+		var dtheta = 360/oKart.using.length;
+		var isBanana = (oKart.using[0].type === "banane");
+		if (oKart.rotitem !== undefined) {
+			rotItem = oKart.rotitem;
+			if (isBanana)
+				l = 4;
+			else
+				l = 4.5;
+			if (!triggered)
+				oKart.rotitem -= 30;
+		}
+		for (var i=0;i<oKart.using.length;i++) {
+			var oArme = oKart.using[i];
+			if (isBanana) {
+				oArme.x = (oKart.x - l * (0.7+(oKart.using.length-i)*0.35) * direction(0, oKart.rotation));
+				oArme.y = (oKart.y - l * (0.7+(oKart.using.length-i)*0.35) * direction(1, oKart.rotation));
+			}
+			else {
+				oArme.x = (oKart.x - l * direction(0, oKart.rotation+rotItem+i*dtheta));
+				oArme.y = (oKart.y - l * direction(1, oKart.rotation+rotItem+i*dtheta));
+			}
+			oArme.z = oKart.z;
+		}
+	}
+	else
+		delete oKart.rotitem;
+}
+function hasOnHoldItem(oKart) {
+	if (!oKart.using.length)
+		return false;
+	if (oKart.rotitem !== undefined)
+		return false;
+	return true;
+}
+
+// transfers boomerang throws from stash to arme
+function passBoomerangThrows(oKart) {
+	if (oKart.stash === "boomerang") {
+		oKart.boomerangArme = oKart.boomerangStash;
+		delete oKart.boomerangStash;
+	}
+}

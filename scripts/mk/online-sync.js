@@ -670,3 +670,5 @@ function resetDatas() {
 	refreshDatas = false;
 }
 
+
+var syncItems = [];
