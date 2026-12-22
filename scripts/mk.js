@@ -2446,8 +2446,8 @@ function initMap() {
 					if (isMain)
 						lMap.mapImg = oGif;
 					oGif.onload = function() {
-						reduceMapImg(oGif, function(oReducedImg) {
-							if (oReducedImg === oGif) {
+						prepareMapImg(oGif, function(oPreparedImg) {
+							if (oPreparedImg === oGif) {
 								oMapImg = document.createElement("canvas");
 								oMapImg.width = oGif.naturalWidth;
 								oMapImg.height = oGif.naturalHeight;
@@ -2455,7 +2455,7 @@ function initMap() {
 								oMapCtx.drawImage(oGif, 0,0);
 							}
 							else
-								oMapImg = oReducedImg;
+								oMapImg = oPreparedImg;
 							if (isMain) {
 								replaceMapImg(oGif, oMapImg);
 								resolve(oMapImg);
@@ -2494,8 +2494,8 @@ function initMap() {
 					lMap.mapImg = oFullImg;
 				oFullImg.onload = function() {
 					oFullImg.onload = null;
-					reduceMapImg(oFullImg, function(oReducedImg) {
-						oMapImg = oReducedImg;
+					prepareMapImg(oFullImg, function(oPreparedImg) {
+						oMapImg = oPreparedImg;
 						if (isMain) {
 							replaceMapImg(oFullImg, oMapImg);
 							resolve(oMapImg);
@@ -8374,20 +8374,28 @@ function createReducedMapImg(source, w, h, factor) {
 	var ctx = res.getContext("2d");
 	ctx.imageSmoothingQuality = "medium";
 	ctx.drawImage(source, 0,0, rw*factor,rh*factor, 0,0, rw,rh);
-	res.reductionFactor = factor;
+	if (factor > 1)
+		res.reductionFactor = factor;
 	return res;
 }
-function reduceMapImg(oImg, callback) {
+function hasMapImgOverrides() {
+	return (oMap.lapOverrides || []).concat(oMap.conditionOverrides).some(function(lapOverride) {
+		return lapOverride.img;
+	});
+}
+function prepareMapImg(oImg, callback) {
 	var w = oImg.naturalWidth, h = oImg.naturalHeight;
 	var factor = getMapImgFactor(w, h);
-	if (factor === 1) {
+	// Browsers decode an <img> when it is first drawn, which freezes the race when an override shows it.
+	// With a size limit, images that fit are therefore decoded into a canvas in advance too.
+	if (factor === 1 && !(gameSettings.maxmap && hasMapImgOverrides())) {
 		callback(oImg);
 		return;
 	}
-	function onReduced(oReducedImg) {
+	function onPrepared(oPreparedImg) {
 		// Leave the promise chain, so that errors in callback are reported as usual
 		setTimeout(function() {
-			callback(oReducedImg);
+			callback(oPreparedImg);
 		}, 0);
 	}
 	new Promise(function(resolve) {
@@ -8407,7 +8415,8 @@ function reduceMapImg(oImg, callback) {
 				if (bitmap.width !== rw || bitmap.height !== rh)
 					throw new Error("Resize not supported");
 				var res = createReducedMapImg(bitmap, rw, rh, 1);
-				res.reductionFactor = factor;
+				if (factor > 1)
+					res.reductionFactor = factor;
 				return res;
 			}
 			finally {
@@ -8418,7 +8427,7 @@ function reduceMapImg(oImg, callback) {
 		return createReducedMapImg(oImg, w, h, factor);
 	}).catch(function() {
 		return oImg;
-	}).then(onReduced);
+	}).then(onPrepared);
 }
 function replaceMapImg(oldImg, newImg) {
 	foreachLMap(function(lMap) {

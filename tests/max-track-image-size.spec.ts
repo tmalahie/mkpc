@@ -1,7 +1,8 @@
 import { test, expect, Page } from '@playwright/test';
 
 // "Max track image size" (settings.maxmap, in megapixels of 1024x1024) divides every map image
-// above the limit by a whole factor. Only the pixels change: the track must be drawn at the same
+// above the limit by a whole factor, and decodes the others in advance on tracks that swap images.
+// Only the pixels change: the track must be drawn at the same
 // place, in both engines.
 
 const W = 3601, H = 2280;
@@ -13,6 +14,7 @@ type Options = {
   mirror?: boolean;
   breakBitmaps?: boolean;
   baseImage?: 'large' | 'small';
+  overrides?: boolean;
 };
 
 // Blocks of 12x12 pixels: a multiple of the factors used here (2 and 3), so that reducing the
@@ -54,6 +56,7 @@ async function openGame(page: Page, options: Options) {
   };
   await page.route(/images\/maps\/map[123]\.png/, (route) =>
     route.fulfill({ contentType: 'image/png', body: images[route.request().url().match(/map\d/)![0]] }));
+  if (options.overrides === false) return;
   // Lap 2 has another large image, lap 3 a small one
   await page.evaluate(() => {
     const w = window as any;
@@ -171,6 +174,20 @@ test('keeps the plain image and fetches nothing more when unlimited', async ({ p
   expect(await page.evaluate(() => (window as any).mkDevEval(
     'lMaps.every(function(m) { return m.mapImg instanceof HTMLImageElement; }) && !oScreens[0].glInfo.mapFactorLoc'
   ))).toBe(true);
+});
+
+test('decodes the images under the limit in advance on tracks with image overrides', async ({ page }) => {
+  const tags = () => page.evaluate(() => (window as any).mkDevEval('lMaps.map(function(m) { return m.mapImg.tagName; })'));
+  await openGame(page, { maxmap: 4, baseImage: 'small' });
+  await startRace(page);
+  expect(await mapImages(page)).toEqual([[SMALL, SMALL, 1], [1800, 1140, 2], [SMALL, SMALL, 1]]);
+  expect(await tags()).toEqual(['CANVAS', 'CANVAS', 'CANVAS']);
+});
+
+test('keeps the plain image under the limit on tracks without image overrides', async ({ page }) => {
+  await openGame(page, { maxmap: 4, baseImage: 'small', overrides: false });
+  await startRace(page);
+  expect(await page.evaluate(() => (window as any).mkDevEval('oMap.mapImg.tagName'))).toBe('IMG');
 });
 
 test('reduces without createImageBitmap', async ({ page }) => {
