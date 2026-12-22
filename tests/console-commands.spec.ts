@@ -12,7 +12,7 @@ test('/give accepts English and French item names', async ({ page }) => {
 
   expect(await give('banana')).toBe('banane');
   expect(await give('RedShellX3')).toBe('carapacerougeX3');
-  expect(await give('mushroom')).toBe('champi');
+  expect(await give('shroom')).toBe('champi');
   expect(await give('carapacerouge')).toBe('carapacerouge');
   expect(await give('notanitem')).toContain('not present');
 
