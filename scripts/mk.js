@@ -22238,22 +22238,33 @@ function cheatArgs(cheatCode) {
 }
 var itemEnglishNames = {
 	"fakebox": "fauxobjet",
+	"fib": "fauxobjet",
 	"banana": "banane",
 	"bananax3": "bananeX3",
 	"greenshell": "carapace",
+	"green": "carapace",
 	"greenshellx3": "carapaceX3",
+	"greenx3": "carapaceX3",
 	"redshell": "carapacerouge",
+	"red": "carapacerouge",
 	"redshellx3": "carapacerougeX3",
+	"redx3": "carapacerougeX3",
 	"blueshell": "carapacebleue",
+	"blue": "carapacebleue",
 	"darkshell": "carapacenoire",
+	"dark": "carapacenoire",
 	"blooper": "bloops",
 	"shroom": "champi",
 	"shroomx3": "champiX3",
 	"goldshroom": "champior",
+	"gold": "champior",
 	"megashroom": "megachampi",
+	"mega": "megachampi",
 	"star": "etoile",
 	"bulletbill": "billball",
-	"lightning": "eclair"
+	"bill": "billball",
+	"lightning": "eclair",
+	"shock": "eclair"
 };
 function processCode(cheatCode) {
     const rawArgs = cheatArgs(cheatCode);
