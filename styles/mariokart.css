@@ -801,6 +801,8 @@ form[name="modes"] {
 #cTable .cOptional {
 	font-size: 0.7em;
 	opacity: 0.8;
+	position: relative;
+	bottom: 0.06em;
 }
 #cTable .cLabel {
 	text-align: right;
