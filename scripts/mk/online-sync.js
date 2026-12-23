@@ -217,9 +217,12 @@ function isKartStateApplied(oKart, jCode) {
 	oKart.syncedState = stateKey;
 	return false;
 }
-// Leaves out the item states that would undo a more recent one
-function filterOnlineItems(updatedItems, seq) {
-	return updatedItems.filter(function(updatedItem) {
+// Leaves out the item states that would undo a more recent one. `since` is the time to ask the next
+// changes from: a state left out because of a local change still on its way is asked for again, as
+// it may turn out to be the most recent.
+function filterOnlineItems(updatedItems, seq, serverTime) {
+	var since = serverTime;
+	var newItems = updatedItems.filter(function(updatedItem) {
 		var uId = updatedItem[0], uData = updatedItem[4], uKey = updatedItem[5];
 		var ownItem = ownOnlineItems[uKey];
 		if (ownItem)
@@ -234,15 +237,21 @@ function filterOnlineItems(updatedItems, seq) {
 			removedOnlineItems[uId] = true;
 			return !!uItem;
 		}
-		// a change of ours that the server didn't have yet when it answered replaces this one
-		if (uItem && ((uItem.syncSeq > seq) || (syncItems.indexOf(uItem) !== -1)))
+		if (uItem && hasLocalItemChange(uItem, seq)) {
+			since = Math.min(since, updatedItem[3]);
 			return false;
+		}
 		var stateKey = updatedItem.join(",");
 		if (appliedOnlineItems[uId] === stateKey)
 			return false;
 		appliedOnlineItems[uId] = stateKey;
 		return true;
 	});
+	return {items: newItems, since: since};
+}
+// Whether the server may not have had our last change of the item when it answered this update
+function hasLocalItemChange(item, seq) {
+	return (syncItems.indexOf(item) !== -1) || (item.syncSeq > seq) || !!(item.syncRequest && !item.syncRequest.answered);
 }
 function setOnlineItemId(item, id) {
 	item.id = id;
@@ -714,6 +723,9 @@ function sendOnlineUpdate(payload, seq, sentItems, newItems) {
 	var request = onlineSyncWindow.sent(performance.now());
 	request.seq = seq;
 	request.items = sentItems;
+	sentItems.forEach(function(item) {
+		item.syncRequest = request;
+	});
 	var options = {
 		method: 'post',
 		body: JSON.stringify(payload)
@@ -726,6 +738,7 @@ function sendOnlineUpdate(payload, seq, sentItems, newItems) {
 		return response.json();
 	}).then(function(rCode) {
 		if (request.lost || !refreshDatas) return;
+		request.answered = true;
 		var now = performance.now();
 		onlineSyncWindow.markOvertaken(request, now);
 		onlineSyncWindow.received(request, now);
@@ -770,11 +783,13 @@ function handleOnlineResponse(rCode, seq, newItems) {
 	// Each response has everything that changed since the last one applied: when they arrive out of
 	// order, the older ones have nothing to add.
 	var serverTime = rCode[2];
-	if (serverTime < lastOnlineSync) return;
-	applyOnlineKarts(rCode);
-	applyOnlineItems(filterOnlineItems(rCode[1][1], seq), serverTime);
-	connecte = serverTime;
+	if ((serverTime < lastOnlineSync) || ((serverTime == lastOnlineSync) && (seq < lastOnlineSyncSeq))) return;
 	lastOnlineSync = serverTime;
+	lastOnlineSyncSeq = seq;
+	applyOnlineKarts(rCode);
+	var updates = filterOnlineItems(rCode[1][1], seq, serverTime);
+	applyOnlineItems(updates.items, serverTime);
+	connecte = updates.since;
 	if (rCode[3]) {
 		refreshDatas = false;
 		handleOnlineRaceEnd(rCode);
@@ -786,5 +801,5 @@ var onlineSyncWindow = createSyncWindow(SPF);
 // The server compares the sequence numbers of a same session only (php/includes/onlineSyncUtils.php)
 var onlineSyncSession = Math.floor(1 + Math.random()*0x7FFFFFFE)*0x100000;
 var onlineSyncCount = 0, onlineItemCount = 0;
-var lastOnlineSync = 0;
+var lastOnlineSync = 0, lastOnlineSyncSeq = 0;
 var ownOnlineItems = {}, removedOnlineItems = {}, appliedOnlineItems = {};

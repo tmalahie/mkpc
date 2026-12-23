@@ -244,7 +244,7 @@ test('a late answer brings back neither a removed item nor an older state', asyn
 	await page.waitForFunction(() => !!(window as any).mkDevEval);
 	const kept = await page.evaluate(() => (window as any).mkDevEval(`(function() {
 		var row = function(id, data, key) { return key ? [id, 0, 0, 100, data, key] : [id, 0, 0, 100, data]; };
-		var ids = function(rows, seq) { return filterOnlineItems(rows, seq).map(function(r) { return r[0]; }); };
+		var ids = function(rows, seq) { return filterOnlineItems(rows, seq, 200).items.map(function(r) { return r[0]; }); };
 		var item = function(props) { props.type = itemTypes[0]; items[props.type].push(props); return props; };
 		var res = {};
 
@@ -261,6 +261,14 @@ test('a late answer brings back neither a removed item nor an older state', asyn
 		res.removedByOther = ids([row(3, "")], 4);
 		res.afterRemoval = ids([row(3, "CC")], 9);
 
+		// changed locally, in an update that a later one overtook: the state is asked for again
+		var request = {};
+		item({id: 5, syncSeq: 1, syncRequest: request});
+		res.changePending = ids([row(5, "AA")], 2);
+		res.askedFrom = filterOnlineItems([row(5, "AA")], 2, 200).since;
+		request.answered = true;
+		res.changeAnswered = ids([row(5, "AA")], 2);
+
 		// an item of ours that comes back before the answer that gives its id
 		var own = item({});
 		ownOnlineItems[77] = own;
@@ -271,6 +279,7 @@ test('a late answer brings back neither a removed item nor an older state', asyn
 	expect(kept).toEqual({
 		new: [1], repeated: [], changed: [1], removed: [],
 		changedSince: [], changedBefore: [3], removedByOther: [3], afterRemoval: [],
+		changePending: [], askedFrom: 100, changeAnswered: [5],
 		own: [4], ownId: 4,
 	});
 });

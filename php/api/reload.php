@@ -139,8 +139,9 @@ if ($id) {
 				}
 				unset($playerPayload);
 				if (!rand(0,99)) {
-					// Run a GC some times to remove old deleted items
-					mysql_query('DELETE FROM items WHERE course="'. $course .'" AND data="" AND updated_at<"'.$limIdle.'"');
+					// Run a GC some times to remove old deleted items. Those with a key are kept longer:
+					// their creation may still be sent again, by a player who gets no answers
+					mysql_query('DELETE FROM items WHERE course="'. $course .'" AND data="" AND updated_at<IF(client_key IS NULL,"'.$limIdle.'","'.timeInFrames($timeMs-120).'")');
 				}
 				if ($spectatorId)
 					mysql_query('UPDATE `mkspectators` SET refresh_date=NOW() WHERE id='. $spectatorId);
