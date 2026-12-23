@@ -27,10 +27,12 @@ if ($id) {
 
 		include('../includes/initdb.php');
 		include('../includes/onlineUtils.php');
+		include('../includes/onlineSyncUtils.php');
 		$spectatorId = isset($payload['spectator']) ? intval($payload['spectator']) : 0;
 		$course = getCourse(array(
 			'spectator' => $spectatorId,
 		));
+		$syncSeq = isset($payload['seq']) ? intval($payload['seq']) : 0;
 		$lastconnect = isset($payload['lastcon']) ? intval($payload['lastcon']):0;
 		if ($course) {
 			$fLaps = (isset($payload['laps'])&&is_numeric($payload['laps'])) ? ($payload['laps']+1):4;
@@ -90,7 +92,10 @@ if ($id) {
 					foreach ($payload['item'] as $item) {
 						$holder = isset($item['holder']) ? intval($item['holder']):0;
 						if (isset($item['id'])) {
-							mysql_query('UPDATE items SET data=UNHEX('. $dbh->quote($item['data']) .'),holder="'. $holder .'",updated_at="'. timeInFrames() .'",updated_by="'.$id.'" WHERE id="'. intval($item['id']) .'" AND data!=""');
+							updateOnlineItem($item['id'], $item['data'], $holder, $syncSeq);
+						}
+						elseif (isset($item['key'])) {
+							$newItems[] = createOnlineItem($course, $item, $holder, $syncSeq);
 						}
 						else {
 							mysql_query('INSERT INTO items SET course="'. $course .'",type="'. intval($item['type']) .'",holder="'. $holder .'",updated_at="'. timeInFrames() .'",updated_by="'.$id.'",data=UNHEX('. $dbh->quote($item['data']) .')');
@@ -104,8 +109,19 @@ if ($id) {
 					$sql = 'UPDATE `mkplayers` SET ';
 					$pWon = mysql_numrows(mysql_query('SELECT * FROM `mkplayers` WHERE id='.$playerId.' AND '. ($isBattle ? 'ballons=0':'tours>='.$fLaps)));
 					$pWinning = !$pWon && ($isBattle ? ($payloadData['ballons']==0) : ($payloadData['tours']==$fLaps));
-					if ($pWon)
+					if ($pWon || $pWinning)
 						unset($payloadData['place']);
+					if ($pWinning) {
+						if ($playerId == $id)
+							$winning = $pWinning;
+						// Two updates of the same player can get here together: the kart isn't counted in its
+						// own place, and only the first one to be written sets it. These assignments come
+						// before the ones of `tours` and `ballons`, which they read the previous value of.
+						$getPlace = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS place FROM `mkplayers` WHERE course='.$course.' AND id!='.$playerId.' AND '. ($isBattle ? 'ballons!=0':'tours>='.$fLaps)));
+						$alreadyWon = $isBattle ? 'ballons=0' : 'tours>='.$fLaps;
+						$sql .= 'place=IF('.$alreadyWon.',place,'.($getPlace['place']+1).'),';
+						$sql .= 'finalts=IF('.$alreadyWon.',finalts,'.$time.'),';
+					}
 					foreach ($payloadData as $key => $value) {
 						if (null !== $value)
 							$sql .= $key .'='.$dbh->quote($value) .',';
@@ -116,14 +132,9 @@ if ($id) {
 								$sql .= $key .'='.$dbh->quote($value) .',';
 						}
 					}
-					if ($pWinning) {
-						if ($playerId == $id)
-							$winning = $pWinning;
-						$getPlace = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS place FROM `mkplayers` WHERE course='.$course.' AND '. ($isBattle ? 'ballons!=0':'tours>='.$fLaps)));
-						$sql .= 'place='.($getPlace['place']+1-$isBattle).',';
-						$sql .= 'finalts='.$time.',';
-					}
-					$sql .= 'connecte='.$lConnect.' WHERE id="'. $playerId .'"'. (($playerId != $id) ? " AND controller=$id" : ((!$isBattle&&!$mkState['cup']) ? (' AND tours>='.($payloadData['tours']-1)) : ''));
+					if ($syncSeq)
+						$sql .= 'sync_seq='.$syncSeq.',';
+					$sql .= 'connecte='.$lConnect.' WHERE id="'. $playerId .'"'. (($playerId != $id) ? " AND controller=$id" : ((!$isBattle&&!$mkState['cup']) ? (' AND tours>='.($payloadData['tours']-1)) : '')) . ($syncSeq ? ' AND '. isNewerSync($syncSeq) : '');
 					mysql_query($sql);
 				}
 				unset($playerPayload);
@@ -214,16 +225,19 @@ if ($id) {
 			echo '],[';
 			echo json_encode($newItems);
 			echo ',';
-			$getUpdatedItems = mysql_query('SELECT id,type,holder,HEX(data) AS data,updated_at FROM items WHERE course="'. $course .'" AND updated_at>="'. $lastconnect .'" AND updated_by!="'. $id .'" ORDER BY id');
+			$getUpdatedItems = mysql_query('SELECT id,type,holder,HEX(data) AS data,updated_at,IF(created_by="'. $id .'",client_key,NULL) AS client_key FROM items WHERE course="'. $course .'" AND updated_at>="'. $lastconnect .'" AND updated_by!="'. $id .'" ORDER BY id');
 			$updatedItems = array();
 			while ($updatedItem = mysql_fetch_array($getUpdatedItems)) {
-				$updatedItems[] = array(
+				$updatedItemData = array(
 					$updatedItem['id'],
 					$updatedItem['type'],
 					$updatedItem['holder'],
 					$updatedItem['updated_at'],
 					$updatedItem['data']
 				);
+				if ($updatedItem['client_key'])
+					$updatedItemData[] = +$updatedItem['client_key'];
+				$updatedItems[] = $updatedItemData;
 			}
 			echo json_encode($updatedItems);
 			echo '],'.$lConnect;
@@ -231,11 +245,16 @@ if ($id) {
 			if (($racing < 2) || !$racingHumans || (!$isBattle&&($mkState['time'] <= ($time-35)))) {
 				$finishing = !$finished;
 				if ($finishing) {
-					$mkState['time'] = $time+35;
+					$finishTime = $time+35;
 					mysql_query('UPDATE `mkspectators` s INNER JOIN `mkjoueurs` j ON s.player=j.id AND j.course=0 SET j.course='. $course .' WHERE s.course='. $course .' AND s.state="queuing" AND s.refresh_date >= NOW()-INTERVAL 5 SECOND');
 					mysql_query('UPDATE `mkspectators` SET state="pending" WHERE course='. $course .' AND state="joined"');
-					mysql_query('UPDATE `mariokart` SET map=-1,time='.$mkState['time'].' WHERE id='. $course);
-					$finished = true;
+					// Several updates can see the end of the race at once: one of them closes it, the
+					// others get the results with their next update.
+					$q = mysql_query('UPDATE `mariokart` SET map=-1,time='.$finishTime.' WHERE id='. $course .' AND map!=-1');
+					$finishing = (mysql_affected_rows() > 0);
+					$finished = $finishing;
+					if ($finishing)
+						$mkState['time'] = $finishTime;
 				}
 			}
 			if ($finished) {

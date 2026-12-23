@@ -37,6 +37,7 @@
 		"item-hits.js",
 		"knockout.js",
 		"checkpoints.js",
+		"online-sync-window.js",
 		"online-sync.js",
 		"move.js",
 		"kart-state.js",

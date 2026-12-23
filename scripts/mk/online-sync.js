@@ -73,6 +73,8 @@ function applyOnlineKarts(rCode) {
 							break;
 					}
 				}
+				if (isKartStateApplied(oKart, jCode))
+					break;
 				var pCode = jCode[1];
 				var aX = oKart.x, aY = oKart.y, aZ = oKart.z, aRotation = oKart.rotation, aEtoile = oKart.etoile, aBillBall = oKart.billball, aTombe = oKart.tombe, aDriftCpt = oKart.driftcpt, aChampi = oKart.champi, aItem = oKart.arme, aTours = oKart.tours, aDemitours = oKart.demitours, aReserve = oKart.reserve, aTourne = oKart.tourne;
 				var nDemitours;
@@ -204,6 +206,53 @@ function applyOnlineKarts(rCode) {
 			}
 		}
 	}
+}
+// Overlapping updates get the same kart states several times
+function isKartStateApplied(oKart, jCode) {
+	var stateTime = jCode[0][1];
+	var stateKey = stateTime +":"+ jCode[1].join(",");
+	if ((stateTime < oKart.syncedAt) || (stateKey === oKart.syncedState))
+		return true;
+	oKart.syncedAt = stateTime;
+	oKart.syncedState = stateKey;
+	return false;
+}
+// Leaves out the item states that would undo a more recent one
+function filterOnlineItems(updatedItems, seq) {
+	return updatedItems.filter(function(updatedItem) {
+		var uId = updatedItem[0], uData = updatedItem[4], uKey = updatedItem[5];
+		var ownItem = ownOnlineItems[uKey];
+		if (ownItem)
+			setOnlineItemId(ownItem, uId);
+		if (removedOnlineItems[uId])
+			return false;
+		var uType = itemTypes[updatedItem[1]];
+		var uItem = uType && items[uType].find(function(item) {
+			return (item.id == uId);
+		});
+		if (!uData) {
+			removedOnlineItems[uId] = true;
+			return !!uItem;
+		}
+		// a change of ours that the server didn't have yet when it answered replaces this one
+		if (uItem && ((uItem.syncSeq > seq) || (syncItems.indexOf(uItem) !== -1)))
+			return false;
+		var stateKey = updatedItem.join(",");
+		if (appliedOnlineItems[uId] === stateKey)
+			return false;
+		appliedOnlineItems[uId] = stateKey;
+		return true;
+	});
+}
+function setOnlineItemId(item, id) {
+	item.id = id;
+	if (item.deleted)
+		markOnlineItemRemoved(item);
+}
+// A removed item never comes back, whatever a response sent before its removal says
+function markOnlineItemRemoved(item) {
+	if (item.id && !onlineSpectatorId)
+		removedOnlineItems[item.id] = true;
 }
 function applyOnlineItems(updatedItems, serverTime) {
 	var localKarts = [];
@@ -532,7 +581,14 @@ function handleOnlineRaceEnd(rCode) {
 	else
 		displayRankings();
 }
+function syncOnline() {
+	var now = performance.now();
+	onlineSyncWindow.getLost(now).forEach(failOnlineUpdate);
+	if (onlineSyncWindow.canSend(now))
+		resetDatas();
+}
 function resetDatas() {
+	var seq = onlineSyncSession + (++onlineSyncCount);
 	var oPlayer = oPlayers[0];
 	var playerMapping = getOnlinePlayerMapping();
 	var playerMappingExtra = (course != "BB") ? ["finaltime"]:[];
@@ -541,6 +597,7 @@ function resetDatas() {
 		player: [],
 		extra: {},
 		item: [],
+		seq: seq,
 		lastcon: connecte
 	};
 	var payloadsToSync = [{
@@ -603,7 +660,7 @@ function resetDatas() {
 			var syncItem = aSyncItems[i];
 			var itemData = "";
 			if (syncItem.deleted) {
-				if (!syncItem.id) continue;
+				if (!syncItem.id && !syncItem.syncKey) continue;
 			}
 			else {
 				var itemBehavior = itemBehaviors[syncItem.type];
@@ -630,9 +687,15 @@ function resetDatas() {
 			if (syncItem.id)
 				itemPayload.id = syncItem.id;
 			else {
+				if (!syncItem.syncKey) {
+					syncItem.syncKey = onlineSyncSession + (++onlineItemCount);
+					ownOnlineItems[syncItem.syncKey] = syncItem;
+				}
+				itemPayload.key = syncItem.syncKey;
 				itemPayload.type = itemTypes.indexOf(syncItem.type);
 				nSyncItems.push(syncItem);
 			}
+			syncItem.syncSeq = seq;
 			payload.item.push(itemPayload);
 		}
 	}
@@ -645,47 +708,83 @@ function resetDatas() {
 	}
 	if (onlineSpectatorId)
 		payload.spectator = onlineSpectatorId;
-	var responseReceived = false;
-	fetch('api/reload.php', {
+	sendOnlineUpdate(payload, seq, aSyncItems, nSyncItems);
+}
+function sendOnlineUpdate(payload, seq, sentItems, newItems) {
+	var request = onlineSyncWindow.sent(performance.now());
+	request.seq = seq;
+	request.items = sentItems;
+	var options = {
 		method: 'post',
 		body: JSON.stringify(payload)
-	}).then(function(response) {
+	};
+	if (typeof AbortController !== "undefined") {
+		request.controller = new AbortController();
+		options.signal = request.controller.signal;
+	}
+	fetch('api/reload.php', options).then(function(response) {
 		return response.json();
 	}).then(function(rCode) {
-		responseReceived = true;
-		if (rCode != -1) {
-			refreshDatas = true;
-			var oCodes = rCode[1];
-			var newItems = oCodes[0], updatedItems = oCodes[1];
-			for (var i=0;i<newItems.length;i++) {
-				var newItem = newItems[i];
-				if (nSyncItems[i])
-					nSyncItems[i].id = newItem;
-			}
-			applyOnlineKarts(rCode);
-			applyOnlineItems(updatedItems, rCode[2]);
-			connecte = rCode[2];
-			if (rCode[3]) {
-				refreshDatas = false;
-				handleOnlineRaceEnd(rCode);
-			}
+		if (request.lost || !refreshDatas) return;
+		var now = performance.now();
+		onlineSyncWindow.markOvertaken(request, now);
+		onlineSyncWindow.received(request, now);
+		try {
+			handleOnlineResponse(rCode, seq, newItems);
 		}
-		else {
-			iDeco();
-			interruptGame();
+		catch (e) {
+			console.error(e);
+			logGameError(e);
 		}
 	}).catch(function(e) {
+		if (request.lost || !refreshDatas) return;
 		console.error(e);
-		if (responseReceived)
-			logGameError(e);
-		if (!refreshDatas) {
-			refreshDatas = true;
-			for (var i=aSyncItems.length-1;i>=0;i--)
-				syncItems.unshift(aSyncItems[i]);
-		}
+		failOnlineUpdate(request);
 	});
-	refreshDatas = false;
+}
+// The server may have processed it all the same: sending its items again is safe, thanks to their
+// key and to the sequence number.
+function failOnlineUpdate(request) {
+	request.lost = true;
+	onlineSyncWindow.failed(request, performance.now());
+	if (request.controller)
+		request.controller.abort();
+	for (var i=request.items.length-1;i>=0;i--) {
+		var item = request.items[i];
+		if ((item.syncSeq === request.seq) && (syncItems.indexOf(item) === -1))
+			syncItems.unshift(item);
+	}
+}
+function handleOnlineResponse(rCode, seq, newItems) {
+	if (rCode == -1) {
+		refreshDatas = false;
+		iDeco();
+		interruptGame();
+		return;
+	}
+	var newItemIds = rCode[1][0];
+	for (var i=0;i<newItemIds.length;i++) {
+		if (newItems[i])
+			setOnlineItemId(newItems[i], newItemIds[i]);
+	}
+	// Each response has everything that changed since the last one applied: when they arrive out of
+	// order, the older ones have nothing to add.
+	var serverTime = rCode[2];
+	if (serverTime < lastOnlineSync) return;
+	applyOnlineKarts(rCode);
+	applyOnlineItems(filterOnlineItems(rCode[1][1], seq), serverTime);
+	connecte = serverTime;
+	lastOnlineSync = serverTime;
+	if (rCode[3]) {
+		refreshDatas = false;
+		handleOnlineRaceEnd(rCode);
+	}
 }
 
-
 var syncItems = [];
+var onlineSyncWindow = createSyncWindow(SPF);
+// The server compares the sequence numbers of a same session only (php/includes/onlineSyncUtils.php)
+var onlineSyncSession = Math.floor(1 + Math.random()*0x7FFFFFFE)*0x100000;
+var onlineSyncCount = 0, onlineItemCount = 0;
+var lastOnlineSync = 0;
+var ownOnlineItems = {}, removedOnlineItems = {}, appliedOnlineItems = {};

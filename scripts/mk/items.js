@@ -2,6 +2,7 @@ function detruit(item, sound) {
 	if (isOnline) {
 		item = getItemToDestroy(item);
 		item.deleted = 1;
+		markOnlineItemRemoved(item);
 		syncItems.push(item);
 	}
 	supprime(item, sound);
