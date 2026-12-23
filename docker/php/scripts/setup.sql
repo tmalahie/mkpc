@@ -88,7 +88,11 @@ CREATE TABLE `items` (
   `updated_at` bigint(20) unsigned NOT NULL,
   `updated_by` int(11) NOT NULL,
   `data` varbinary(252) NOT NULL,
+  `created_by` int(11) NOT NULL DEFAULT 0,
+  `client_key` bigint(20) unsigned DEFAULT NULL,
+  `sync_seq` bigint(20) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `client_key` (`course`,`created_by`,`client_key`),
   KEY `course` (`course`)
 ) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1554,6 +1558,7 @@ CREATE TABLE `mkplayers` (
   `connecte` bigint(11) NOT NULL DEFAULT 0,
   `finaltime` int(11) NOT NULL,
   `finalts` int(10) unsigned NOT NULL,
+  `sync_seq` bigint(20) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`) USING HASH,
   KEY `course` (`course`) USING HASH
 ) ENGINE=MEMORY DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
@@ -2470,3 +2475,4 @@ INSERT INTO mkmigrations SET name="20261219-2300-lounge-strikes.php";
 INSERT INTO mkmigrations SET name="20261220-1200-lounge-ban-datetime.sql";
 INSERT INTO mkmigrations SET name="20261220-1800-analytics.sql";
 INSERT INTO mkmigrations SET name="20261221-1800-knockout-game-mode.php";
+INSERT INTO mkmigrations SET name="20261223-1900-online-sync-order.sql";

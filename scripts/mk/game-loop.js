@@ -91,7 +91,7 @@ function runOneFrame() {
 		if (!oPlayers[0].cpu && !oPlayers[0].loose)
 			handleChallengeEvents();
 		if (refreshDatas)
-			resetDatas();
+			syncOnline();
 		handleAudio();
 		render();
 	}
