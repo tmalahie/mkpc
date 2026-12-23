@@ -277,3 +277,81 @@ function findFirstRacingPlayer(fSprite) {
 	return aKarts.length-1;
 }
 
+
+function handleWrongWay(oKart) {
+	var lMap = getCurrentLMap(collisionLap);
+	if (!lMap.checkpoint) return;
+	if (isCup) return;
+	if (onlineSpectatorId) return;
+
+	var isWrongWay = true;
+	var isRightWay = false;
+	for (var i=1;i<=lMap.checkpointCoords.length;i++) {
+		var dest = (oKart.demitours+i) % lMap.checkpointCoords.length;
+		var iLine = lMap.checkpointCoords[dest];
+
+		var hLine = projete(oKart.x,oKart.y, iLine.O[0],iLine.O[1], iLine.O[0]+iLine.u[0],iLine.O[1]+iLine.u[1]);
+		var xLine = iLine.O[0] + hLine*iLine.u[0], yLine = iLine.O[1] + hLine*iLine.u[1];
+		var lAngle = Math.atan2(xLine-oKart.x,yLine-oKart.y);
+		var oAngle = Math.atan2(iLine.O[0]-oKart.x,iLine.O[1]-oKart.y);
+		var kAngle = oKart.rotation*Math.PI/180;
+		var dAngle1 = Math.abs(nearestAngle(lAngle-kAngle, 0,2*Math.PI));
+		var dAngle2 = Math.abs(nearestAngle(oAngle-kAngle, 0,2*Math.PI));
+		var dAngle = (dAngle1 + dAngle2) / 2;
+
+		if (dAngle < Math.PI*0.6) {
+			isWrongWay = false;
+			if (dAngle < Math.PI*0.45) {
+				isRightWay = true;
+				break;
+			}
+		}
+		if (!lMap.checkpoint[dest][4])
+			break;
+	}
+
+	if (oKart.wrongWaySince) {
+		if (oKart.rightWaySince) {
+			oKart.rightWaySince++;
+			if (oKart.rightWaySince > 10)
+				resetWrongWay(oKart);
+		}
+		else {
+			oKart.wrongWaySince++;
+			if (oKart.wrongWaySince > 10) {
+				if (!oKart.wrongWaySprite) {
+					oKart.wrongWaySprite = new Sprite("wrongway");
+					for (var j=0;j<oPlayers.length;j++) {
+						var wrongWaySprite = oKart.wrongWaySprite[j];
+						wrongWaySprite.nbSprites = 2;
+						wrongWaySprite.w = 36;
+						wrongWaySprite.h = 32;
+					}
+					if (!oKart.wrongWaySound && shouldPlaySound(oKart)) {
+						oKart.wrongWaySound = loadMusic("musics/events/wrongway.mp3", true);
+						document.body.appendChild(oKart.wrongWaySound);
+					}
+				}
+			}
+			if (isRightWay) {
+				oKart.rightWaySince = 1;
+				removeIfExists(oKart.wrongWaySound);
+			}
+		}
+	}
+	else {
+		if (isWrongWay && !oKart.tombe && !oKart.tourne)
+			oKart.wrongWaySince = 1;
+	}
+}
+
+function resetWrongWay(oKart) {
+	delete oKart.wrongWaySince;
+	delete oKart.rightWaySince;
+	if (oKart.wrongWaySprite) {
+		oKart.wrongWaySprite[0].suppr();
+		delete oKart.wrongWaySprite;
+	}
+	removeIfExists(oKart.wrongWaySound);
+	delete oKart.wrongWaySound;
+}

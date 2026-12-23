@@ -167,25 +167,6 @@ function discordButton() {
 	return link;
 }
 
-function onlineExitLink() {
-	// ranked.php and the lounge both build their links as online.php?mid=...&ranked, so the
-	// way back is spelled the same rather than going through onlineModeLink(), whose param
-	// depends on the cup shape
-	if (isRanked)
-		return (shareLink && shareLink.key) ? ("online.php?mid=" + nid + "&ranked") : "mariokart.php";
-	if (!isCup)
-		return "index.php";
-	var exitPage = isBattle ? (complete ? "battle" : "arena") : (complete ? "map" : "circuit");
-	var idParam;
-	if (isMCups)
-		idParam = "mid";
-	else if (isSingle)
-		idParam = complete ? "i" : "id";
-	else
-		idParam = "cid";
-	return exitPage + ".php?" + idParam + "=" + nid;
-}
-
 function quitter() {
 	if (isOnline) {
 		if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("redirect", {reason: "quit"});
@@ -297,39 +278,6 @@ function handleRankingStyle() {
 		oTd.style.whiteSpace = "nowrap";
 		document.getElementById("j"+i);
 	}
-}
-
-function createTeamTable(teamsRecap) {
-	var teamsRank = [];
-	for (var i=0;i<teamsRecap.length;i++)
-		teamsRank.push(i);
-	teamsRank.sort(function(i1,i2) {
-		return teamsRecap[i2] - teamsRecap[i1];
-	});
-	var oTeamTable = document.createElement("table");
-	oTeamTable.id = "team-table";
-	var positions = '<tr style="font-size: '+ iScreenScale * 1.8 +'px; background-color: white; color: black;"><td>Places</td><td>'+ toLanguage('Team','Équipe') +'</td><td>Pts</td></tr>';
-	for (var i=0;i<teamsRank.length;i++) {
-		var teamRank = teamsRank[i];
-		var teamName = cTeamColors.name[teamRank];
-		positions += '<tr id="fJ'+i+'" style="background-color:'+ cTeamColors.primary[teamRank] +'; text-shadow: -1px 0 #603, 0 1px #603, 1px 0 #603, 0 -1px #603"><td>'+ toPlace(i+1) +' </td><td id="j'+i+'" style="padding: 0 '+ Math.round(iScreenScale/2) +'px; max-width: '+ Math.round(iScreenScale*12) +'px; font-size: '+ Math.round(Math.max(1,Math.min(14,iScreenScale*4.75/Math.sqrt(teamName.length)))) +'pt; word-wrap: break-word">'+ teamName +'</td><td id="pts'+i+'" style="padding: 0 '+ Math.round(iScreenScale/2) +'px">'+ teamsRecap[teamRank] +'</td></tr>';
-	}
-	oTeamTable.style.visibility = "hidden";
-	oTeamTable.style.position = "absolute";
-	oTeamTable.style.zIndex = 20000;
-	oTeamTable.style.left = Math.round(iScreenScale*0.5 + 10) +"px";
-	oTeamTable.style.top = (iScreenScale*10) +"px";
-	oTeamTable.style.backgroundColor = "blue";
-	oTeamTable.style.color = primaryColor;
-	oTeamTable.style.opacity = 0.7;
-	oTeamTable.style.textAlign = "center";
-	oTeamTable.style.fontSize = Math.round(iScreenScale*1.5+2) +"pt";
-	oTeamTable.style.fontFamily = "Courier";
-	oTeamTable.style.fontWeight = "bold";
-	oTeamTable.style.fontFamily = "arial";
-	oTeamTable.innerHTML = positions;
-	$mkScreen.appendChild(oTeamTable);
-	return oTeamTable;
 }
 
 function resetScores() {
@@ -870,4 +818,3 @@ function rankingColor(getId) {
 		return sID ? cTeamColors.dark[0] : "#990";
 	return "transparent";
 }
-

@@ -114,16 +114,6 @@ function drawPlanDecorLayer(layer) {
 		ctx.restore();
 	}
 }
-var oTeamColors = {
-	primary: ["blue","red","green","#db1","#f80","magenta"],
-	secondary: ["#ccf", "#fcc", "#cfc", "#ff8", "#fc8", "#f9f"],
-	light: ["#69f", "#f96", "#9f6", "#ff7", "#fa4", "#f8f"],
-	dark: ["navy","brown","#030","#330","#630","#303"],
-	contrast: ["#abf", "#fba", "#bfa", "#eea", "#fd9", "#ebe"],
-	name: [toLanguage("Blue","Bleue"),toLanguage("Red","Rouge"),toLanguage("Green","Verte"),toLanguage("Yellow","Jaune"),toLanguage("Orange","Orange"),toLanguage("Magenta","Magenta")],
-	name2: [toLanguage("blue","bleu"),toLanguage("red","rouge"),toLanguage("green","vert"),toLanguage("yellow","jaune"),toLanguage("orange","orange"),toLanguage("magenta","magenta")]
-}
-var cTeamColors = oTeamColors;
 function setPlanPos(frameState, lMap) {
 	var oPlayer = frameState.players[0];
 	if (oSpecCam)
@@ -836,4 +826,3 @@ function removePlan() {
 	catch (e) {
 	}
 }
-

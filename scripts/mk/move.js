@@ -1701,4 +1701,3 @@ function move(getId, triggered) {
 		}
 	}
 }
-

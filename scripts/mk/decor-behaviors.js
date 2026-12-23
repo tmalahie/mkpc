@@ -1888,4 +1888,3 @@ for (var type in decorBehaviors) {
 	decorBehaviors[type].type = type;
 	decorBehaviors[type].ctx = {};
 }
-

@@ -17,11 +17,12 @@ if (isset($_GET['map'])) {
 	echo json_encode(mkSourceMap($build['lines']), JSON_UNESCAPED_SLASHES);
 	exit;
 }
-$etag = '"'. md5($build['code']) .'"';
+$hash = md5($build['code']);
 header('Content-Type: text/javascript; charset=utf-8');
 header('Cache-Control: no-cache');
-header("ETag: $etag");
-if (($_SERVER['HTTP_IF_NONE_MATCH'] ?? '') === $etag) {
+header("ETag: \"$hash\"");
+// Not an exact match: Apache adds "-gzip" to the ETag of compressed responses
+if (str_contains($_SERVER['HTTP_IF_NONE_MATCH'] ?? '', $hash)) {
 	http_response_code(304);
 	exit;
 }

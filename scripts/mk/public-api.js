@@ -12,4 +12,3 @@ window.MarioKartControl = {
 		setFps(iValue);
 	}
 };
-

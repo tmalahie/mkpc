@@ -1,24 +1,3 @@
-function addOption(pID, pValue, vID, vName, vValue, vDefaut) {
-	document.getElementById(pID).innerHTML = pValue.replace(/ /g,"&nbsp;");
-	document.getElementById(vID).innerHTML = "";
-	var oSelect = document.createElement("select");
-	oSelect.name = vName;
-	var optionIndex;
-	for (var i=0;i<vValue.length;i++) {
-		var oOption = document.createElement("option");
-		var nValue = vValue[i][0];
-		oOption.value = nValue;
-		oOption.innerHTML = vValue[i][1];
-		if (nValue == vDefaut)
-			optionIndex = i;
-		oSelect.appendChild(oOption);
-	}
-	oSelect.selectedIndex = optionIndex;
-	document.getElementById(vID).appendChild(oSelect);
-}
-function optionOf(vName) {
-	return formulaire ? formulaire.elements[vName].value*1 : baseOptions[vName];
-}
 function displayCommands(html) {
 	var $commandes = document.getElementById("commandes");
 	if ($commandes) {
@@ -70,7 +49,6 @@ function updateCommandSheet() {
 			aKeyName("quit")
 	);
 }
-var pollingGamepadsHandler;
 function editCommands(options) {
 	clearInterval(pollingGamepadsHandler);
 	var reload = !!options;
@@ -933,72 +911,11 @@ function getKeyName(keyCode, inputDevice) {
 		return "#"+keyCode;
 	}
 }
-function getGamepadPressedBtns(gamepad) {
-	var stickThreshold = 0.75;
-	var res = [];
-	if (gamepad.axes) {
-		for (var i=0;i<gamepad.axes.length;i++) {
-			if (Math.abs(gamepad.axes[i]) >= stickThreshold) {
-				res.push({
-					key: "stick."+i,
-					type: "stick",
-					id: i,
-					value: gamepad.axes[i]
-				});
-			}
-		}
-	}
-	if (gamepad.buttons) {
-		for (var i=0;i<gamepad.buttons.length;i++) {
-			if (gamepad.buttons[i] && gamepad.buttons[i].pressed) {
-				res.push({
-					key: "button."+i,
-					type: "button",
-					id: i
-				});
-			}
-		}
-	}
-	return res;
-}
-function isGamepadControlSubset(inputs1, inputs2) {
-	for (var i=0;i<inputs1.length;i++) {
-		var input1 = inputs1[i];
-		if (inputs2.every(function(input) {
-			return (input.key !== input1.key) || (input.value !== input1.value);
-		})) {
-			return false;
-		}
-	}
-	return true;
-}
 function getLocalControlKey(inputDevice) {
 	var defaultInputDevice = "keyboard";
 	if (!inputDevice || (inputDevice === defaultInputDevice))
 		return "controls";
 	return "controls." + inputDevice;
-}
-function findGamePadById(localControls, selectedPlayer) {
-	if (!localControls) return;
-	var gamepads = navigator.getGamepads();
-	var plSuffix = "";
-	if (selectedPlayer)
-		plSuffix = "_p2";
-	for (var i=0;i<gamepads.length;i++) {
-		var gamepad = gamepads[i];
-		if (gamepad && gamepad.id === localControls["_name"+plSuffix] && gamepad.index === localControls["_id"+plSuffix])
-			return gamepad;
-	}
-	for (var i=0;i<gamepads.length;i++) {
-		var gamepad = gamepads[i];
-		if (gamepad && gamepad.id === localControls["_name"+plSuffix])
-			return gamepad;
-	}
-	for (var i=0;i<gamepads.length;i++) {
-		var gamepad = gamepads[i];
-		if (gamepad && gamepad.index === localControls["_id"+plSuffix])
-			return gamepad;
-	}
 }
 function getCommands(inputDevice, nbPlayers) {
 	nbPlayers = nbPlayers || strPlayer.length;
@@ -1152,160 +1069,9 @@ function getGameControls() {
 	}
 	return res;
 }
-
-function initGamepadMenuEvents() {
-	if (gamepadMenuEventsHandler) return false;
-	if (!gameControls.gamepad) return false;
-	var gamepads = navigator.getGamepads();
-	if (!gamepads.some(Boolean)) return false;
-	var lastPressedActions = {};
-	function handlePressedAction(key, nextPressedActions) {
-		nextPressedActions[key] = true;
-		if (lastPressedActions[key]) return;
-		if (oPlayers.length) {
-			var oInfos = document.getElementById("infos0");
-			if (oInfos && oInfos.onkeydown && oInfos.contains(document.activeElement)) {
-				switch (key) {
-				case "ArrowUp":
-					oInfos.onkeydown({ keyCode: 38 });
-					break;
-				case "ArrowDown":
-					oInfos.onkeydown({ keyCode: 40 });
-					break;
-				case "Enter":
-					document.activeElement.click();
-					oInfos.onkeydown({ keyCode: 13 });
-					break;
-				}
-			}
-		}
-		else
-			document.onkeydown({ key: key });
-	}
-	var menuPressedBtns = [];
-	gamepadMenuEventsHandler = setInterval(function() {
-		var gamepadInputsData = getGamepadInputsData(0, menuPressedBtns);
-		if (!gamepadInputsData) return;
-		var pressedBtnsRaw = gamepadInputsData.pressedBtnsRaw;
-		var pressActions = gamepadInputsData.pressActions;
-		var nextPressedActions = {};
-		for (var i=0;i<pressedBtnsRaw.length;i++) {
-			var pressedBtn = pressedBtnsRaw[i];
-			if (pressedBtn.type === "stick") {
-				var mappedKeyName = null;
-				if (pressedBtn.id % 2)
-					mappedKeyName = pressedBtn.value > 0 ? "ArrowDown" : "ArrowUp";
-				else
-					mappedKeyName = pressedBtn.value > 0 ? "ArrowRight" : "ArrowLeft";
-				handlePressedAction(mappedKeyName, nextPressedActions);
-			}
-		}
-		for (var j=0;j<pressActions.length;j++) {
-			var pressAction = pressActions[j];
-			var key = pressAction.key;
-			if (lastPressedActions[key])
-				continue;
-			var mappedKeyName = null;
-			switch (key) {
-			case "up":
-				mappedKeyName = "Enter";
-				break;
-			case "down":
-				mappedKeyName = "_Back";
-				break;
-			}
-			if (mappedKeyName)
-				handlePressedAction(mappedKeyName, nextPressedActions);
-		}
-
-		lastPressedActions = nextPressedActions;
-	}, SPF);
-	if (window.gamePadEventListener) {
-		window.removeEventListener("gamepadconnected", window.gamePadEventListener);
-		window.gamePadEventListener = undefined;
-	}
-	return true;
-}
 function refreshGameControls() {
 	gameControls = getGameControls();
 	return initGamepadMenuEvents();
-}
-
-function toLanguage(english, french) {
-	return language ? english:french;
-}
-function toPlace(place) {
-	var term;
-	if (language) {
-		var dec = place%100;
-		if ((dec >= 10) && (dec < 20))
-			term = 'th';
-		else {
-			switch (place%10) {
-			case 1 :
-				term = "st";
-				break;
-			case 2 :
-				term = "nd";
-				break;
-			case 3 :
-				term = "rd";
-				break;
-			default :
-				term = "th";
-			}
-		}
-	}
-	else
-		term = (place!=1) ? "e":"er";
-	return place +"<sup>"+ term +"</sup>";
-}
-function toTitle(text, top) {
-	var oTitle = document.createElement("div");
-	oTitle.style.width = (iWidth*iScreenScale)+"px";
-	oTitle.style.fontSize = Math.round(8*iScreenScale)+"px";
-	oTitle.style.fontWeight = "normal";
-	oTitle.style.position = "absolute";
-	oTitle.style.left = "0px";
-	oTitle.style.top = Math.round(top*iScreenScale)+"px";
-	oTitle.style.textAlign = "center";
-	oTitle.style.color = primaryColor;
-	oTitle.innerHTML = text;
-	oTitle.style.fontFamily = "Tahoma";
-	return oTitle;
-}
-function ucwords(str) {
-	return str.replace(/(^([a-zA-Z\p{M}]))|([ -][a-zA-Z\p{M}])/g, function(s){
-		return s.toUpperCase();
-	});
-}
-function toPerso(sPerso) {
-	if (isCustomPerso(sPerso))
-		return customPersos[sPerso].name;
-	var res = sPerso;
-	if (language) {
-		if (sPerso == "maskass")
-			res = "shy guy";
-		else if (sPerso == "skelerex")
-			res = "dry bones";
-		else if (sPerso == "harmonie")
-			res = "rosalina";
-		else if (sPerso == "roi_boo")
-			res = "king boo";
-		else if (sPerso == "frere_marto")
-			res = "hammer bro";
-		else if (sPerso == "bowser_skelet")
-			res = "dry bowser";
-		else if (sPerso == "flora_piranha")
-			res = "petey piranha";
-	}
-	else {
-		if (sPerso == "frere_marto")
-			res = "frère marto";
-	}
-	res = res.replace(/_/g, " ");
-	res = ucwords(res);
-	return res;
 }
 
 var isMobileCache = !!(navigator.userAgent.match(/Android/i) || navigator.userAgent.match(/webOS/i) || navigator.userAgent.match(/iPhone/i) || navigator.userAgent.match(/iPad/i) || navigator.userAgent.match(/iPod/i) || navigator.userAgent.match(/BlackBerry/i));
@@ -1313,3 +1079,12 @@ function isMobile() {
 	return isMobileCache;
 }
 
+
+var gameControls = {
+	keyboard: {}
+};
+function getGameAction(e) {
+	if (e.keyAction)
+		return e.keyAction;
+	return gameControls.keyboard[e.keyCode];
+}

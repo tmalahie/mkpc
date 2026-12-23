@@ -1806,4 +1806,3 @@ function privateLink(options) {
 
 	oContainers[0].appendChild(oScr);
 }
-
