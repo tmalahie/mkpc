@@ -12,7 +12,7 @@ function createSyncWindow(tick) {
 	var OVERLAP_INTERVAL = 2*tick;
 	var BASE_PERIOD = 5000;
 	var MIN_TIMEOUT = 5000, MAX_TIMEOUT = 30000;
-	var MIN_HOLD = 500, MAX_HOLD = 16000;
+	var MIN_HOLD = 500, MAX_HOLD = 30000;
 
 	var pending = [];
 	var size = 1;
@@ -29,7 +29,12 @@ function createSyncWindow(tick) {
 		return Math.min(minRtt, previousMinRtt);
 	}
 	function lateRtt() {
-		return baseRtt()*1.25 + 1.5*tick;
+		return baseRtt()*1.25 + tick;
+	}
+	// Close enough to the shortest one to try one more update at once: on a slow link, the first ones to
+	// overlap already take longer.
+	function steadyRtt() {
+		return baseRtt()*1.1 + tick;
 	}
 	function maxSize() {
 		var base = baseRtt();
@@ -106,7 +111,7 @@ function createSyncWindow(tick) {
 					shrink(now, Math.max(1, size/2), isRepeated ? Math.min(MAX_HOLD, hold*2) : MIN_HOLD);
 				}
 			}
-			else if ((lateSince === null) && (now >= growAt))
+			else if ((rtt <= steadyRtt()) && (now >= growAt))
 				size += 1/size;
 			size = Math.min(size, maxSize());
 		},

@@ -156,7 +156,7 @@ async function simulate(page: Page, link: any, seconds = 60) {
 		const syncWindow = (window as any).mkDevEval('createSyncWindow')(TICK);
 		let seed = 1;
 		const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-		const pending: any[] = [], sentAt: number[] = [], inFlight: number[] = [], roundTrips: number[] = [];
+		const pending: any[] = [], sentAt: number[] = [], inFlight: number[] = [], roundTrips: number[] = [], answers: any[] = [];
 		let linkFreeAt = 0;
 		for (let now = 0; now < seconds * 1000; now++) {
 			for (const update of pending.filter(u => u.endsAt <= now)) {
@@ -167,6 +167,7 @@ async function simulate(page: Page, link: any, seconds = 60) {
 					syncWindow.markOvertaken(update.request, now);
 					syncWindow.received(update.request, now);
 					roundTrips.push(now - update.request.sentAt);
+					answers.push({ sentAt: update.request.sentAt, roundTrip: now - update.request.sentAt });
 				}
 			}
 			if (now % TICK) continue;
@@ -184,6 +185,7 @@ async function simulate(page: Page, link: any, seconds = 60) {
 		roundTrips.sort((a, b) => a - b);
 		return {
 			sentAt,
+			answers,
 			rate: sentAt.length / seconds,
 			maxInFlight: Math.max(...inFlight),
 			avgInFlight: inFlight.reduce((a, b) => a + b, 0) / inFlight.length,
@@ -212,9 +214,16 @@ test('the number of updates in flight adapts to the connection', async ({ page }
 
 	// a link that can't take more than an update at a time: they must not queue up
 	for (const service of [300, 800]) {
-		const slow = await simulate(page, { ping: 60, service });
-		expect(slow.avgInFlight).toBeLessThan(1.5);
-		expect(slow.medianRoundTrip).toBeLessThan(1.1 * (60 + service));
+		const slow = await simulate(page, { ping: 60, service }, 180);
+		expect(slow.maxInFlight).toBeLessThanOrEqual(2);
+		expect(slow.medianRoundTrip).toBe(60 + service);
+		// it is tried again from time to time, less and less often
+		const lateShare = (from: number) => {
+			const answers = slow.answers.filter((a: any) => a.sentAt >= from);
+			return answers.filter((a: any) => a.roundTrip > 1.25 * (60 + service)).length / answers.length;
+		};
+		expect(lateShare(0)).toBeLessThan(0.25);
+		expect(lateShare(60000)).toBeLessThan(0.1);
 	}
 
 	// nothing more is sent while the connection is stuck, and the rate comes back by itself
@@ -311,6 +320,10 @@ test('a player with a high ping and lost answers shares the same items as the ot
 			await page.getByRole('button', { name: 'Random', exact: true }).click({ timeout: 60_000 });
 			await page.waitForFunction(() => (window as any).mkDevEvents.some((e: any) => e.name === 'race'), null, { timeout: 60_000 });
 		}));
+
+		// with the countdown sped up, the race starts before the time the server planned for it, and the
+		// first update asks for the changes since that time: wait for its answer
+		await Promise.all(pages.map(page => page.waitForFunction(() => (window as any).mkDevEval('lastOnlineSync') > 0)));
 
 		const itemIds = (page: Page): Promise<number[]> => page.evaluate(() =>
 			(window as any).mkDevEval('items.banane.concat(items.fauxobjet).map(function(item) { return +item.id; })').sort((a: number, b: number) => a - b));
