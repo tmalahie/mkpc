@@ -6,5 +6,5 @@ if ($_SERVER['HTTP_HOST'] !== 'mkpc.malahieude.net') {
 	echo '<script type="text/javascript" src="scripts/mk.php"></script>';
 }
 else
-	echo '<script type="text/javascript" src="scripts/mk.v354.js"></script>';
+	echo '<script type="text/javascript" src="scripts/mk.v355.js"></script>';
 ?>
