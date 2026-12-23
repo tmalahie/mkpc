@@ -7,10 +7,15 @@ const MK_GAME_OPEN = "function MarioKart() {\n";
 const MK_GAME_CLOSE = "}\n";
 
 function mkSourceFiles(): array {
-	$files = json_decode(file_get_contents(MK_SOURCE_DIR .'/files.json'), true, 512, JSON_THROW_ON_ERROR);
-	$unlisted = array_diff(array_map('basename', glob(MK_SOURCE_DIR .'/*.js')), ...array_values($files));
-	if ($unlisted)
+	$files = json_decode(file_get_contents(MK_SOURCE_DIR .'/files.json'), true);
+	if (!is_array($files))
+		throw new RuntimeException('scripts/mk/files.json is invalid: '. json_last_error_msg());
+	$listed = array_merge(...array_values($files));
+	$existing = array_map('basename', glob(MK_SOURCE_DIR .'/*.js'));
+	if ($unlisted = array_diff($existing, $listed))
 		throw new RuntimeException('Missing from scripts/mk/files.json: '. implode(', ', $unlisted));
+	if ($missing = array_diff($listed, $existing))
+		throw new RuntimeException('Listed in scripts/mk/files.json but missing from scripts/mk/: '. implode(', ', $missing));
 	return $files;
 }
 
@@ -22,8 +27,6 @@ function mkBuild(): array {
 	$lines = array();
 	$append = function(string $name) use (&$code, &$lines) {
 		$content = file_get_contents(MK_SOURCE_DIR .'/'. $name);
-		if ($content === false)
-			throw new RuntimeException("scripts/mk/$name is listed in files.json but can't be read");
 		if ($content !== '' && !str_ends_with($content, "\n"))
 			$content .= "\n";
 		$code .= $content;
