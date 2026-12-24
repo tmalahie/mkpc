@@ -58,7 +58,7 @@ $titles = array(
 );
 $countries = array(
 	'France' => 'France',
-	'United States North' => 'États-Unis Nord',
+	'United States North' => 'États-Unis du Nord',
 	'United States' => 'États-Unis',
 	'Mexico' => 'Mexique',
 	'Japan' => 'Japon',
