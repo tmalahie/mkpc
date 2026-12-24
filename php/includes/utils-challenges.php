@@ -3,7 +3,6 @@ require_once('touch.php');
 require_once('challenge-consts.php');
 require_once('cache_creations.php');
 require_once('rosterNames.php');
-require_once('knockout.php');
 $clRulesByType = array(
 	'main' => array(
 		'finish_circuit_first' => array(
@@ -275,11 +274,7 @@ $clRulesByType = array(
 	'basic' => array(
 		'game_mode' => array(
 			'description' => $language ? 'in $options[$value] mode':'en mode $options[$value]',
-			'description_mockup' => function($language) {
-				if (isKnockoutAvailable())
-					return $language ? 'game mode (VS, TT, Knockout)...':'mode de jeu (VS, CLM, Survie)...';
-				return $language ? 'game mode (VS, TT)...':'mode de jeu (VS, CLM)...';
-			},
+			'description_mockup' => $language ? 'game mode (VS, TT, Knockout)...':'mode de jeu (VS, CLM, Survie)...',
 			'description_lambda' => 'getKnockoutModeDescription',
 			'scope' => array(
 				'options' => $language ? array('VS','Time Trial','Knockout Tour') : array('Course VS','Contre-la-montre','Survie')
@@ -293,11 +288,7 @@ $clRulesByType = array(
 		),
 		'game_mode_cup' => array(
 			'description' => $language ? 'in $options[$value] mode':'en mode $options[$value]',
-			'description_mockup' => function($language) {
-				if (isKnockoutAvailable())
-					return $language ? 'game mode (GP, VS, Knockout)...':'mode de jeu (GP, VS, Survie)...';
-				return $language ? 'game mode (GP, VS)...':'mode de jeu (GP, VS)...';
-			},
+			'description_mockup' => $language ? 'game mode (GP, VS, Knockout)...':'mode de jeu (GP, VS, Survie)...',
 			'description_lambda' => 'getKnockoutModeDescription',
 			'scope' => array(
 				'options' => $language ? array('Grand Prix','VS','Knockout Tour') : array('Grand Prix','Course VS','Survie')
@@ -1277,11 +1268,8 @@ function getRuleDescription($rule,$rulesClass=null) {
 	else
 		$data = $clRules[$rule->type];
 	if (!empty($rule->mockup)) {
-		if (isset($data['description_mockup'])) {
+		if (isset($data['description_mockup']))
 			$res = $data['description_mockup'];
-			if ($res instanceof Closure)
-				$res = $res($language);
-		}
 		elseif (!empty($rule->mockup) && isset($data['placeholder'])) {
 			foreach ($data['placeholder'] as $name => $value) {
 				if (!isset($rule->$name))
