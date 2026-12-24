@@ -25,11 +25,10 @@ if (!isset($_GET['user']) || !isset($_GET['award']) || !isset($_GET['token'], $_
 $awardedSnapshot = array(
 	'type' => 'awarded',
 	'member' => snapshotMember($_GET['user']),
-	'award' => snapshotQuery('SELECT id,name FROM mkawards WHERE id="'. $_GET['award'] .'"'),
-	'value' => null
+	'award' => snapshotQuery('SELECT id,name_en,name_fr FROM mkawards WHERE id="'. $_GET['award'] .'"')
 );
-if ($awarded = snapshotQuery('SELECT value FROM mkawarded WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"'))
-	$awardedSnapshot['value'] = $awarded['value'];
+if ($awarded = snapshotQuery('SELECT value_en,value_fr FROM mkawarded WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"'))
+	$awardedSnapshot = array_merge($awardedSnapshot, $awarded);
 $award = mysql_fetch_array(mysql_query('DELETE FROM mkawarded WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"'));
 insertLog($id, 'SAwarded '. $_GET['user'] .' '. $_GET['award'], $awardedSnapshot);
 header('location: awards.php?awarded-deleted');

@@ -321,8 +321,9 @@
 							$toDelete = true;
 						break;
 					case 'award':
-						$nameCol = $language ? 'notif_msg_en' : 'notif_msg_fr';
-						if ($getAward = mysql_fetch_array(mysql_query('SELECT a.name,a.'.$nameCol.' AS notif_msg,u.value FROM mkawards a INNER JOIN mkawarded u ON a.id=u.award AND u.user="'. $id .'" WHERE a.id="'. $myNotif['link'] .'"'))) {
+						require_once('utils-awards.php');
+						$msgCol = $language ? 'notif_msg_en' : 'notif_msg_fr';
+						if ($getAward = mysql_fetch_array(mysql_query('SELECT '. awardTextSql('a.name') .' AS name,a.'. $msgCol .' AS notif_msg,'. awardTextSql('u.value') .' AS value FROM mkawards a INNER JOIN mkawarded u ON a.id=u.award AND u.user="'. $id .'" WHERE a.id="'. $myNotif['link'] .'"'))) {
 							$notifData['link'] = 'profil.php?id='.$id;
 							$notifData['award'] = $getAward;
 						}
