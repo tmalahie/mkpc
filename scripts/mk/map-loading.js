@@ -147,7 +147,7 @@ function loadMap() {
 		var infoPlace = document.createElement("div");
 		infoPlace.id = "infoPlace"+i;
 		infoPlace.style.right = Math.round(iScreenScale*0.7) +"px";
-		infoPlace.style.bottom = 0 +"px";
+		infoPlace.style.bottom = Math.round(iScreenScale*0.05) +"px";
 		infoPlace.style.fontSize = iScreenScale * 8 +"px";
 		hudScreen.appendChild(infoPlace);
 		var oInfos = document.getElementById("infos"+i);
