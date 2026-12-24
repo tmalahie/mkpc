@@ -29,26 +29,26 @@ if ($editting) {
 }
 else
 	$award = array();
-if (isset($_POST['name']) && isset($_POST['link']) && isset($_POST['notif_msg_en']) && isset($_POST['notif_msg_fr'])) {
+if (isset($_POST['name_en']) && isset($_POST['name_fr']) && isset($_POST['link']) && isset($_POST['notif_msg_en']) && isset($_POST['notif_msg_fr'])) {
 	if ($editting) {
-		$formerAward = snapshotQuery('SELECT name,link,notif_msg_en,notif_msg_fr FROM mkawards WHERE id="'. $_GET['id'] .'"');
-		mysql_query('UPDATE mkawards SET link="'. $_POST['link'] .'",name="'. $_POST['name'] .'",notif_msg_en="'. $_POST['notif_msg_en'] .'",notif_msg_fr="'. $_POST['notif_msg_fr'] .'" WHERE id="'. $_GET['id'] .'"');
+		$formerAward = snapshotQuery('SELECT name_en,name_fr,link,notif_msg_en,notif_msg_fr FROM mkawards WHERE id="'. $_GET['id'] .'"');
+		mysql_query('UPDATE mkawards SET link="'. $_POST['link'] .'",name_en="'. $_POST['name_en'] .'",name_fr="'. $_POST['name_fr'] .'",notif_msg_en="'. $_POST['notif_msg_en'] .'",notif_msg_fr="'. $_POST['notif_msg_fr'] .'" WHERE id="'. $_GET['id'] .'"');
 		insertLog($id, 'EAward '. $_GET['id'], array(
 			'type' => 'award',
 			'id' => intval($_GET['id']),
 			'before' => $formerAward,
-			'after' => snapshotQuery('SELECT name,link,notif_msg_en,notif_msg_fr FROM mkawards WHERE id="'. $_GET['id'] .'"')
+			'after' => snapshotQuery('SELECT name_en,name_fr,link,notif_msg_en,notif_msg_fr FROM mkawards WHERE id="'. $_GET['id'] .'"')
 		));
 		header('location: awards.php?award-edited');
 	}
 	else {
 		$newOrdering = mysql_fetch_array(mysql_query('SELECT 1+MAX(ordering) AS ordering FROM mkawards'));
 		if (!$newOrdering['ordering']) $newOrdering['ordering'] = 0;
-		mysql_query('INSERT INTO mkawards SET ordering="'. $newOrdering['ordering'] .'",link="'. $_POST['link'] .'",name="'. $_POST['name'] .'",notif_msg_en="'. $_POST['notif_msg_en'] .'",notif_msg_fr="'. $_POST['notif_msg_fr'] .'"');
+		mysql_query('INSERT INTO mkawards SET ordering="'. $newOrdering['ordering'] .'",link="'. $_POST['link'] .'",name_en="'. $_POST['name_en'] .'",name_fr="'. $_POST['name_fr'] .'",notif_msg_en="'. $_POST['notif_msg_en'] .'",notif_msg_fr="'. $_POST['notif_msg_fr'] .'"');
 		$awardId = mysql_insert_id();
 		insertLog($id, 'CAward '. $awardId, array_merge(
 			array('type' => 'award', 'id' => intval($awardId)),
-			snapshotWord('mkawards', $awardId, 'name,link,notif_msg_en,notif_msg_fr')
+			snapshotWord('mkawards', $awardId, 'name_en,name_fr,link,notif_msg_en,notif_msg_fr')
 		));
 		header('location: awards.php?award-created');
 	}
@@ -96,10 +96,18 @@ include('../includes/menu.php');
 		<table>
 			<tr>
 				<td class="ligne">
-					<label for="name"><?php echo $language ? 'Name':'Nom'; ?></label>
+					<label for="name_en"><?php echo $language ? 'Name EN':'Nom EN'; ?></label>
 				</td>
 				<td>
-					<input type="text" name="name" id="name" value="<?php if (isset($award['name'])) echo htmlspecialchars($award['name']); ?>" placeholder="Oscars" required="required" />
+					<input type="text" name="name_en" id="name_en" value="<?php if (isset($award['name_en'])) echo htmlspecialchars($award['name_en']); ?>" placeholder="Advent Calendar 2026" required="required" />
+				</td>
+			</tr>
+			<tr>
+				<td class="ligne">
+					<label for="name_fr"><?php echo $language ? 'Name FR':'Nom FR'; ?></label>
+				</td>
+				<td>
+					<input type="text" name="name_fr" id="name_fr" value="<?php if (isset($award['name_fr'])) echo htmlspecialchars($award['name_fr']); ?>" placeholder="Calendrier de l'Avent 2026" required="required" />
 				</td>
 			</tr>
 			<tr>

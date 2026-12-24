@@ -22,7 +22,7 @@ if (!isset($_GET['id']) || !isset($_GET['token'], $_SESSION['csrf']) || $_GET['t
 	mysql_close();
 	exit;
 }
-$awardSnapshot = snapshotQuery('SELECT id,name,link,notif_msg_en,notif_msg_fr FROM mkawards WHERE id="'. $_GET['id'] .'"');
+$awardSnapshot = snapshotQuery('SELECT id,name_en,name_fr,link,notif_msg_en,notif_msg_fr FROM mkawards WHERE id="'. $_GET['id'] .'"');
 $award = mysql_fetch_array(mysql_query('DELETE FROM mkawards WHERE id="'. $_GET['id'] .'"'));
 insertLog($id, 'SAward '. $_GET['id'], array_merge(
 	array('type' => 'award', 'id' => intval($_GET['id'])),

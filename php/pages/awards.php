@@ -12,6 +12,7 @@ if (!$id) {
 	exit;
 }
 require_once('../includes/getRights.php');
+require_once('../includes/utils-awards.php');
 if (!hasRight('organizer')) {
 	echo "Vous n'&ecirc;tes pas animateur";
 	mysql_close();
@@ -106,7 +107,7 @@ include('../includes/menu.php');
 			<td style="width:60%"><?php echo $language ? 'Action':'Action'; ?></td>
 		</tr>
 	<?php
-	$getAwards = mysql_query('SELECT * FROM `mkawards` ORDER BY ordering DESC');
+	$getAwards = mysql_query('SELECT id,link,'. awardTextSql('name') .' AS name FROM `mkawards` ORDER BY ordering DESC');
 	while ($award = mysql_fetch_array($getAwards)) {
 		?>
 		<tr>
@@ -134,7 +135,7 @@ include('../includes/menu.php');
 			<td style="width: 30%"><?php echo $language ? 'Action':'Action'; ?></td>
 		</tr>
 	<?php
-	$getAwarded = mysql_query('SELECT j.nom,a.name,p.user,p.award,p.value FROM mkawarded p INNER JOIN mkawards a ON p.award=a.id INNER JOIN mkjoueurs j ON p.user=j.id ORDER BY a.ordering DESC');
+	$getAwarded = mysql_query('SELECT j.nom,'. awardTextSql('a.name') .' AS name,p.user,p.award,'. awardTextSql('p.value') .' AS value FROM mkawarded p INNER JOIN mkawards a ON p.award=a.id INNER JOIN mkjoueurs j ON p.user=j.id ORDER BY a.ordering DESC');
 	while ($awarded = mysql_fetch_array($getAwarded)) {
 		?>
 		<tr>
@@ -142,10 +143,10 @@ include('../includes/menu.php');
 				<a href="profil.php?id=<?php echo $awarded['user']; ?>"><?php echo $awarded['nom']; ?></a>
 			</td>
 			<td>
-				<?php echo $awarded['name']; ?>
+				<?php echo htmlspecialchars($awarded['name']); ?>
 			</td>
 			<td>
-				<?php echo $awarded['value']; ?>
+				<?php echo htmlspecialchars($awarded['value']); ?>
 			</td>
 			<td>
 				<a class="action_button" href="awarded-edit.php?user=<?php echo $awarded['user']; ?>&amp;award=<?php echo $awarded['award']; ?>"><?php echo $language ? 'Edit':'Modifier'; ?></a>

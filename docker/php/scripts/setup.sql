@@ -181,7 +181,9 @@ CREATE TABLE `mkavis` (
 CREATE TABLE `mkawarded` (
   `user` int(11) NOT NULL,
   `award` int(11) NOT NULL,
-  `value` varchar(255) NOT NULL,
+  `value` varchar(255) NOT NULL DEFAULT '',
+  `value_en` varchar(255) NOT NULL DEFAULT '',
+  `value_fr` varchar(255) NOT NULL DEFAULT '',
   PRIMARY KEY (`user`,`award`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -191,7 +193,9 @@ CREATE TABLE `mkawards` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `ordering` int(11) NOT NULL,
   `link` varchar(255) NOT NULL,
-  `name` varchar(255) NOT NULL,
+  `name` varchar(255) NOT NULL DEFAULT '',
+  `name_en` varchar(255) NOT NULL DEFAULT '',
+  `name_fr` varchar(255) NOT NULL DEFAULT '',
   `notif_msg_en` varchar(255) NOT NULL DEFAULT '',
   `notif_msg_fr` varchar(255) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`)
@@ -2476,3 +2480,4 @@ INSERT INTO mkmigrations SET name="20261220-1200-lounge-ban-datetime.sql";
 INSERT INTO mkmigrations SET name="20261220-1800-analytics.sql";
 INSERT INTO mkmigrations SET name="20261221-1800-knockout-game-mode.php";
 INSERT INTO mkmigrations SET name="20261223-1900-online-sync-order.sql";
+INSERT INTO mkmigrations SET name="20261224-1200-translatable-awards.php";
