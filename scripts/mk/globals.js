@@ -24,9 +24,6 @@ var selectedTeamOpts = 0;
 var selectedDoubleItems = (localStorage.getItem("doubleitems") != 0);
 var knockoutOptions = getStoredKnockoutOptions();
 var selectedKnockout = localStorage.getItem("knockout") ? knockoutOptions : null;
-if (typeof knockoutAvailable === 'undefined') {
-	var knockoutAvailable = false;
-}
 function getStoredKnockoutOptions() {
 	try {
 		var storedValue = JSON.parse(localStorage.getItem("knockoutOpts"));

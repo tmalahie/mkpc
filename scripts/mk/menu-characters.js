@@ -1154,7 +1154,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oTable.appendChild(oTr);
 			}
 
-			if ((course == "VS") && !isOnline && knockoutAvailable) {
+			if ((course == "VS") && !isOnline) {
 				var oTr = document.createElement("tr");
 				var oTd = document.createElement("td");
 				oTd.setAttribute("colspan", 2);

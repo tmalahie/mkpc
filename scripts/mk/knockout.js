@@ -1,7 +1,7 @@
 var knockoutState = null;
 var KNOCKOUT_GAME_MODE = 2;
 function getKnockoutSettings() {
-	if (!knockoutAvailable || isOnline || (course != "VS"))
+	if (isOnline || (course != "VS"))
 		return null;
 	if (clSelected)
 		return (clSelected.autoset && clSelected.autoset.knockoutSettings) || null;

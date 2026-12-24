@@ -284,7 +284,6 @@ if (isset($chRules))
 	echo 'var chRules = '. json_encode($chRules) .';';
 echo 'var clCourse = "'. $clCourse .'";';
 ?>
-var knockoutAvailable = <?php echo isKnockoutAvailable() ? 'true':'false'; ?>;
 var persoOptions = <?php echo isset($persoOptions) ? json_encode($persoOptions) : 'null'; ?>;
 var decorOptions = <?php echo isset($decorOptions) ? json_encode($decorOptions) : 'null'; ?>;
 var offroadOptions = <?php echo isset($offroadOptions) ? json_encode($offroadOptions) : 'null'; ?>;
@@ -840,9 +839,6 @@ function isGameModeRule(ruleId) {
 function isKnockoutAllowed() {
 	return gpOnlyGoals.indexOf($("#challenge-main-rule").val()) === -1;
 }
-function isKnockoutOffered() {
-	return knockoutAvailable && isKnockoutAllowed();
-}
 function findConstraintRule(ruleId) {
 	return $(".challenge-constraint-select").filter(function() {
 		return this.value === ruleId;
@@ -1011,7 +1007,7 @@ function getConstraintOptions(clClass,ruleId) {
 	var ruleOptions = clRules[clClass][ruleId].scope.options;
 	var res = [];
 	for (var i=0;i<ruleOptions.length;i++) {
-		if (isGameModeRule(ruleId) && (i === knockoutGameMode) && !isKnockoutOffered())
+		if (isGameModeRule(ruleId) && (i === knockoutGameMode) && !isKnockoutAllowed())
 			continue;
 		res.push({label:ucfirst(ruleOptions[i]),value:i});
 	}
