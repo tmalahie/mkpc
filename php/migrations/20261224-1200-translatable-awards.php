@@ -107,7 +107,7 @@ foreach ($dbh->query('SELECT id, name FROM `mkawards` WHERE name_en="" AND name_
 	$setName->execute(array($translation[0], $translation[1], $award['id']));
 }
 
-$setValue = $dbh->prepare('UPDATE `mkawarded` SET value_en=?, value_fr=? WHERE value=? AND value_en="" AND value_fr=""');
+$setValue = $dbh->prepare('UPDATE `mkawarded` SET value_en=?, value_fr=? WHERE BINARY value=BINARY ? AND value_en="" AND value_fr=""');
 foreach ($dbh->query('SELECT DISTINCT BINARY value FROM `mkawarded` WHERE value!="" AND value_en="" AND value_fr=""')->fetchAll(PDO::FETCH_COLUMN) as $value) {
 	$translation = $translateValue($value);
 	if (!$translation) {
