@@ -462,7 +462,15 @@
 	function strikeReasonLabel(reason) {
 		if (reason === 'no_show') return toLanguage('did not join', 'pas venu');
 		if (reason === 'disconnect') return toLanguage('left the mogi', 'a quitté le mogi');
+		if (reason === 'afk') return toLanguage('inactive in the lineup', 'inactif dans le lobby');
+		if (reason === 'staff') return toLanguage('given by a moderator', 'donné par un modérateur');
 		return reason;
+	}
+
+	function rankedBanText(until, permanent) {
+		return permanent
+			? toLanguage('You are permanently banned from ranked.', 'Vous êtes banni définitivement du classé.')
+			: toLanguage('You are banned from ranked until ', 'Vous êtes banni du classé jusqu\'au ') + (until || '');
 	}
 
 	function strikeCountLabel(charge) {
@@ -1490,6 +1498,65 @@
 		if (data.live && data.live.length)
 			container.appendChild(liveMatchCard(data.live, mId, data.multicup_id));
 		renderVoidNotice(container, data.voided);
+		renderStrikeNotice(container, data.strike_notice);
+	}
+
+	// Players used to get strikes without noticing. Said once, until dismissed: the server
+	// forgets the strikes up to the last one shown, and a strike lifted or expired in the
+	// meantime is never offered.
+	var strikeNoticeDismissed = 0;
+	function renderStrikeNotice(container, notice) {
+		if (!notice || (notice.id <= strikeNoticeDismissed)) return;
+		var box = document.createElement('div');
+		box.className = 'lounge-strike-notice';
+		var text = document.createElement('p');
+		var head = document.createElement('strong');
+		head.className = 'lounge-strike-head';
+		var reasons = notice.reasons.map(strikeReasonLabel).join(', ');
+		head.textContent = (notice.strikes > 1)
+			? toLanguage('You received ' + notice.strikes + ' strikes (' + reasons + ').', 'Vous avez reçu ' + notice.strikes + ' strikes (' + reasons + ').')
+			: toLanguage('You received a strike (' + reasons + ').', 'Vous avez reçu un strike (' + reasons + ').');
+		text.appendChild(head);
+		text.appendChild(document.createTextNode(' ' + strikeNoticeDetails(notice)));
+		box.appendChild(text);
+		var close = document.createElement('button');
+		close.type = 'button';
+		close.className = 'lounge-strike-close';
+		close.textContent = 'OK';
+		close.addEventListener('click', function() {
+			strikeNoticeDismissed = Math.max(strikeNoticeDismissed, notice.id);
+			postJSON('lounge/dismiss-strike.php', 'strike=' + notice.id, function() {});
+			if (box.parentNode) box.parentNode.removeChild(box);
+		});
+		box.appendChild(close);
+		container.insertBefore(box, container.firstChild);
+	}
+
+	function strikeNoticeDetails(notice) {
+		if (notice.banned_until)
+			return notice.banned_permanently
+				? rankedBanText(notice.banned_until, true)
+				: toLanguage('That reached the limit of ' + notice.limit + ' strikes: ', 'Cela atteint la limite de ' + notice.limit + ' strikes : ')
+					+ rankedBanText(notice.banned_until, false).replace(/^./, function(c) { return c.toLowerCase(); }) + '.';
+		var parts = [notice.limit
+			? toLanguage('You now have ' + notice.total + '/' + notice.limit + ' strikes.', 'Vous en êtes à ' + notice.total + '/' + notice.limit + ' strikes.')
+			: ((notice.total > 1)
+				? toLanguage('You now have ' + notice.total + ' active strikes.', 'Vous avez ' + notice.total + ' strikes actifs.')
+				: toLanguage('You now have ' + notice.total + ' active strike.', 'Vous avez ' + notice.total + ' strike actif.'))];
+		if (notice.expires_on) {
+			var date = noticeDate(notice.expires_on);
+			parts.push(notice.expiries_differ
+				? toLanguage('The first one expires on ' + date + '.', 'Le premier expire le ' + date + '.')
+				: ((notice.strikes > 1)
+					? toLanguage('They expire on ' + date + '.', 'Ils expirent le ' + date + '.')
+					: toLanguage('It expires on ' + date + '.', 'Il expire le ' + date + '.')));
+		}
+		return parts.join(' ');
+	}
+
+	function noticeDate(ymd) {
+		var d = ymd.split('-');
+		return language ? ymd : (d[2] + '/' + d[1] + '/' + d[0]);
 	}
 
 	// A player who was not in the room when their mogi was voided would otherwise only see
@@ -1759,9 +1826,7 @@
 				'Your mogi has gathered: you cannot join another tier.',
 				'Votre mogi est réuni : vous ne pouvez pas rejoindre un autre tier.'
 			);
-			case 'banned': return data.banned_permanently
-				? toLanguage('You are permanently banned from ranked.', 'Vous êtes banni définitivement du classé.')
-				: toLanguage('You are banned from ranked until ', 'Vous êtes banni du classé jusqu\'au ') + (data.banned_until || '');
+			case 'banned': return rankedBanText(data.banned_until, data.banned_permanently);
 			case 'tier_not_found': return toLanguage('That tier no longer exists.', 'Ce tier n\'existe plus.');
 			case 'site_banned': return toLanguage('Your account is banned.', 'Votre compte est banni.');
 			case 'account_too_new': return toLanguage('Your account is too new for ranked.', 'Votre compte est trop récent pour le classé.');

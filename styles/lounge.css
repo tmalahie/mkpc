@@ -422,6 +422,7 @@ a {
 .lounge-draft-pick,
 .lounge-ratings-edit,
 .lounge-void-close,
+.lounge-strike-close,
 .lounge-ratings-actions button {
 	appearance: none;
 	background: var(--lounge-btn);
@@ -442,6 +443,7 @@ a {
 .lounge-draft-pick:not(:disabled):active,
 .lounge-ratings-edit:active,
 .lounge-void-close:active,
+.lounge-strike-close:active,
 .lounge-ratings-actions button:not(:disabled):active {
 	border: inset 2px var(--lounge-frame);
 }
@@ -452,6 +454,7 @@ a {
 .lounge-results-back:hover,
 .lounge-ratings-edit:hover,
 .lounge-void-close:hover,
+.lounge-strike-close:hover,
 .lounge-ratings-actions button:hover:not(:disabled) {
 	background: var(--lounge-btn-hover);
 }
@@ -1864,7 +1867,8 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 }
 
 /* A mogi voided on the player, said once on the tier screen and dismissed for good. */
-.lounge-void-notice {
+.lounge-void-notice,
+.lounge-strike-notice {
 	grid-column: 1 / -1;
 	display: flex;
 	align-items: center;
@@ -1878,9 +1882,19 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	line-height: 1.45;
 }
 
-.lounge-void-notice p {
+.lounge-void-notice p,
+.lounge-strike-notice p {
 	flex: 1;
 	margin: 0;
+}
+
+/* A strike, said the same way, in the colour the strip gives the strike count. */
+.lounge-strike-notice {
+	border-color: var(--lounge-warn);
+}
+
+.lounge-strike-head {
+	color: var(--lounge-warn);
 }
 
 .lounge-void-link {
@@ -1888,7 +1902,8 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	white-space: nowrap;
 }
 
-.lounge-void-close {
+.lounge-void-close,
+.lounge-strike-close {
 	flex: none;
 }
 

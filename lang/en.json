@@ -392,5 +392,16 @@
 	"admin_characters.delete_selected": "Delete {htmlCharacterNb}",
 	"admin_characters.name": "Name:",
 	"admin_characters.baby_mario": "Baby Mario",
-	"admin_characters.author": "Author:"
+	"admin_characters.author": "Author:",
+	"notifs.lounge_strike_received": "{count, plural, one {You received a ranked strike} other {You received # ranked strikes}} ({reasons}).",
+	"notifs.lounge_strike_total": "You now have <strong>{total}/{limit}</strong> strikes.",
+	"notifs.lounge_strike_total_no_limit": "{total, plural, one {You now have <strong>#</strong> active strike.} other {You now have <strong>#</strong> active strikes.}}",
+	"notifs.lounge_strike_expires": "{count, plural, one {It expires on {date}.} other {They expire on {date}.}}",
+	"notifs.lounge_strike_expires_first": "The first one expires on {date}.",
+	"notifs.lounge_strike_banned": "That reached the limit of {limit} strikes: <strong>you are banned from ranked until {date}</strong>.",
+	"notifs.lounge_strike_banned_permanently": "<strong>You are permanently banned from ranked.</strong>",
+	"notifs.lounge_strike_reason_no_show": "did not join",
+	"notifs.lounge_strike_reason_disconnect": "left the mogi",
+	"notifs.lounge_strike_reason_afk": "inactive in the lineup",
+	"notifs.lounge_strike_reason_staff": "given by a moderator"
 }

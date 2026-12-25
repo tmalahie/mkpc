@@ -33,6 +33,7 @@ echo json_encode(array(
 	'account_age_days' => ($access && !is_null($access['account_age'])) ? intval($access['account_age']) : null,
 	'access_error' => lounge_access_error($id),
 	'voided' => lounge_recent_void_for($id),
+	'strike_notice' => lounge_strike_notice($id),
 	'live' => lounge_live_matches(),
 	'multicup_id' => lounge_get_season_multicup(),
 	'season_starts_at' => lounge_season_start()['upcoming'] ? lounge_season_start()['at'] : null

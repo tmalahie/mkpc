@@ -133,6 +133,7 @@ async function deleteLoungeBots(where: string, params: any[]) {
     await sql('DELETE FROM mklounge_queue_members WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mklounge_players WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mklounge_strikes WHERE player IN (?)', [ids]);
+    await sql('DELETE FROM mknotifs WHERE user IN (?)', [ids]);
     await sql('DELETE FROM mkgamerank WHERE player IN (?)', [ids]);
     // one row per race per player, and it feeds the site's activity counters - a spec that
     // drives a race to its end has to take its own rows back out

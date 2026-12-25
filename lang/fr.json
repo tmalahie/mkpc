@@ -383,5 +383,16 @@
 	"admin_characters.delete_selected": "Supprimer {htmlCharacterNb}",
 	"admin_characters.name": "Nom :",
 	"admin_characters.baby_mario": "Bébé Mario",
-	"admin_characters.author": "Auteur :"
+	"admin_characters.author": "Auteur :",
+	"notifs.lounge_strike_received": "{count, plural, one {Vous avez reçu un strike en classé} other {Vous avez reçu # strikes en classé}} ({reasons}).",
+	"notifs.lounge_strike_total": "Vous en êtes à <strong>{total}/{limit}</strong> strikes.",
+	"notifs.lounge_strike_total_no_limit": "{total, plural, one {Vous avez <strong>#</strong> strike actif.} other {Vous avez <strong>#</strong> strikes actifs.}}",
+	"notifs.lounge_strike_expires": "{count, plural, one {Il expire le {date}.} other {Ils expirent le {date}.}}",
+	"notifs.lounge_strike_expires_first": "Le premier expire le {date}.",
+	"notifs.lounge_strike_banned": "Cela atteint la limite de {limit} strikes : <strong>vous êtes banni du classé jusqu'au {date}</strong>.",
+	"notifs.lounge_strike_banned_permanently": "<strong>Vous êtes banni définitivement du classé.</strong>",
+	"notifs.lounge_strike_reason_no_show": "pas venu",
+	"notifs.lounge_strike_reason_disconnect": "a quitté le mogi",
+	"notifs.lounge_strike_reason_afk": "inactif dans le lobby",
+	"notifs.lounge_strike_reason_staff": "donné par un modérateur"
 }

@@ -2178,10 +2178,113 @@ function lounge_insert_strikes($playerId, $reason, $count, $matchId = null, $que
 				reason="'. mysql_real_escape_string($reason) .'",
 				`match`='. ($matchId ? '"'. intval($matchId) .'"' : 'NULL') .',
 				queue='. ($queueId ? '"'. intval($queueId) .'"' : 'NULL') .',
-				added_by='. ($addedBy ? '"'. intval($addedBy) .'"' : 'NULL')
+				added_by='. ($addedBy ? '"'. intval($addedBy) .'"' : 'NULL') .',
+				notice=1'
 		);
 	}
 	lounge_sync_strike_count($playerId);
+	lounge_notify_strike($playerId);
+}
+
+// Players kept getting strikes without noticing, so each one is announced: a site notification
+// as it is given, then a message in the lounge until they dismiss it. `notice` is 1 until then
+// and 0 after; strikes given before the announcements existed have none and stay silent.
+// One notification per player, which reads lounge_strike_notice() whenever it is shown: a new
+// strike moves it back to the top rather than stacking another under it.
+function lounge_notify_strike($playerId) {
+	mysql_query('DELETE FROM `mknotifs` WHERE user="'. intval($playerId) .'" AND type="lounge_strike"');
+	mysql_query('INSERT INTO `mknotifs` SET type="lounge_strike", user="'. intval($playerId) .'", link=""');
+}
+
+// The strikes the player has not been told about yet, as they stand now: one lifted or expired
+// since is left out, and one the ban cleared only counts while that ban runs.
+function lounge_strike_notice($playerId) {
+	$days = intval(lounge_setting('strike_expiry_days'));
+	$res = mysql_query(
+		'SELECT id, reason, cleared_reason, ('. lounge_sql_active_strike() .') AS active,
+			'. ($days ? 'DATE(created_at + INTERVAL '. $days .' DAY)' : 'NULL') .' AS expires_on
+		FROM `mklounge_strikes`
+		WHERE '. lounge_sql_player_strikes($playerId) .' AND notice=1
+		ORDER BY id'
+	);
+	$ban = lounge_player_ban($playerId);
+	$notice = array('id' => 0, 'strikes' => 0, 'reasons' => array(), 'banned' => false, 'expiries' => array());
+	while ($row = mysql_fetch_array($res)) {
+		if ($row['active']) {
+			if (!is_null($row['expires_on']))
+				$notice['expiries'][] = $row['expires_on'];
+		}
+		elseif (($row['cleared_reason'] === 'ban') && $ban['until'])
+			$notice['banned'] = true;
+		else
+			continue;
+		$notice['id'] = intval($row['id']);
+		$notice['strikes']++;
+		if (!in_array($row['reason'], $notice['reasons']))
+			$notice['reasons'][] = $row['reason'];
+	}
+	if (!$notice['strikes'])
+		return null;
+	$expiries = array_unique($notice['expiries']);
+	sort($expiries);
+	return array(
+		'id' => $notice['id'],
+		'strikes' => $notice['strikes'],
+		'reasons' => $notice['reasons'],
+		'total' => lounge_active_strike_count($playerId),
+		'limit' => intval(lounge_setting('strikes_before_ban')),
+		'expires_on' => $expiries ? $expiries[0] : null,
+		'expiries_differ' => count($expiries) > 1,
+		'banned_until' => $notice['banned'] ? $ban['until'] : null,
+		'banned_permanently' => $notice['banned'] && $ban['permanent']
+	);
+}
+
+function lounge_strike_reason_text($reason) {
+	switch ($reason) {
+	case 'no_show': return t('notifs.lounge_strike_reason_no_show');
+	case 'disconnect': return t('notifs.lounge_strike_reason_disconnect');
+	case 'afk': return t('notifs.lounge_strike_reason_afk');
+	case 'staff': return t('notifs.lounge_strike_reason_staff');
+	}
+	return htmlspecialchars($reason);
+}
+
+function lounge_strike_notice_html($notice) {
+	global $language;
+	require_once(__DIR__ .'/../utils-date.php');
+	$dateFormat = $language ? 'Y-m-d' : 'd/m/Y';
+	$parts = array(t('notifs.lounge_strike_received',
+		count: $notice['strikes'],
+		reasons: implode(', ', array_map('lounge_strike_reason_text', $notice['reasons']))
+	));
+	if ($notice['banned_permanently'])
+		$parts[] = t('notifs.lounge_strike_banned_permanently');
+	elseif ($notice['banned_until'])
+		$parts[] = t('notifs.lounge_strike_banned', limit: $notice['limit'],
+			date: (new \DateTime($notice['banned_until'], new \DateTimeZone('Europe/Paris')))
+				->setTimezone(new \DateTimeZone(get_client_tz()))
+				->format($language ? 'Y-m-d H:i' : 'd/m/Y à H:i'));
+	else {
+		$parts[] = $notice['limit']
+			? t('notifs.lounge_strike_total', total: $notice['total'], limit: $notice['limit'])
+			: t('notifs.lounge_strike_total_no_limit', total: $notice['total']);
+		if ($notice['expires_on']) {
+			$date = date($dateFormat, strtotime($notice['expires_on']));
+			$parts[] = $notice['expiries_differ']
+				? t('notifs.lounge_strike_expires_first', date: $date)
+				: t('notifs.lounge_strike_expires', count: $notice['strikes'], date: $date);
+		}
+	}
+	return implode(' ', $parts);
+}
+
+// Up to the last strike the player was shown, so that one given in the meantime still is.
+function lounge_dismiss_strike_notice($playerId, $upToId) {
+	mysql_query(
+		'UPDATE `mklounge_strikes` SET notice=0
+		WHERE '. lounge_sql_player_strikes($playerId) .' AND notice=1 AND id<="'. intval($upToId) .'"'
+	);
 }
 
 // Clears the player's strikes that still count, the newest first when $limit is set, and
