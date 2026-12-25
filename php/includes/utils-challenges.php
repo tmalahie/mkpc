@@ -1368,21 +1368,25 @@ function resetChallengeCompletion($challenge) {
 function wasChallengeActive($challengeId) {
 	return (bool) mysql_fetch_array(mysql_query('SELECT id FROM `mklogs` WHERE log="UAChallenge '. $challengeId .'" LIMIT 1'));
 }
+// Returns false if the challenge isn't pending anymore, e.g. published by someone else in the meantime
 function activateChallenge($challenge) {
-	global $id;
+	global $id, $q;
 	$challengeId = $challenge['id'];
 	$challengeRewards = getChallengeRewards();
 	$difficulty = $challenge['difficulty'];
 	$challengeReward = $challengeRewards[$difficulty];
 	$getWins = mysql_query('SELECT player FROM `mkclwin` WHERE challenge="'. $challengeId .'"');
+	$q = mysql_query('UPDATE `mkchallenges` SET status="active",date=NULL WHERE id="'. $challengeId .'" AND status IN ("pending_publication","pending_moderation")');
+	if (!mysql_affected_rows())
+		return false;
 	while ($clWin = mysql_fetch_array($getWins))
 		mysql_query('UPDATE `mkjoueurs` SET pts_challenge=pts_challenge+'.$challengeReward.' WHERE id="'. $clWin['player'] .'"');
-	mysql_query('UPDATE `mkchallenges` SET status="active",date=NULL WHERE id="'. $challengeId .'"');
 	if ($id && !wasChallengeActive($challengeId)) {
 		$getFollowers = mysql_query('SELECT follower FROM `mkfollowusers` WHERE followed="'. $id .'"');
 		while ($follower = mysql_fetch_array($getFollowers))
 			mysql_query('INSERT INTO `mknotifs` SET type="follower_challenge", user="'. $follower['follower'] .'", link="'. $challengeId .'"');
 	}
+	return true;
 }
 function challengeAutoSet(&$res,$challenge) {
 	global $clRules;
