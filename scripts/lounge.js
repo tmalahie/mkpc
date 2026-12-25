@@ -1517,6 +1517,7 @@
 		close.type = 'button';
 		close.className = 'lounge-void-close';
 		close.title = toLanguage('Dismiss', 'Masquer');
+		close.setAttribute('aria-label', close.title);
 		close.textContent = '×';
 		close.addEventListener('click', function() {
 			try { localStorage.setItem(VOID_SEEN_STORAGE_KEY, String(voided.id)); } catch (e) {}
