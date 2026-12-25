@@ -109,6 +109,8 @@
 	"home.loading": "Chargement",
 	"home.worldwide": "Worldwide",
 	"home.ranked": "Ranked",
+	"home.ranked_waiting_count": "{count, plural, one {# joueur en attente} other {# joueurs en attente}}",
+	"home.ranked_live_count": "{count, plural, one {# mogi en cours} other {# mogis en cours}}",
 	"news.mario_kart_pc_news": "Mario Kart PC - News",
 	"news.warning_message_youre_writing_wont": "Attention, le message que vous êtes en train d'écrire ne sera pas sauvegardé",
 	"news.draft_saved": "Votre brouillon a été enregistré. Vous pourrez le modifier à tout moment",

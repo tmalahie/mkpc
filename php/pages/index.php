@@ -834,13 +834,18 @@ $placeholderPath = 'images/pages/pixel.png';
 					echo '</ul>';
 					echo '</div>';
 				}
-				function print_lounge_badge() {
-					global $loungeQueues;
+				function print_lounge_badge($count, $label, $class = '') {
+					if ($count)
+						echo '<span class="ranking_badge'. $class .'" role="img" title="'. htmlspecialchars($label) .'" aria-label="'. htmlspecialchars($label) .'"><span>'. $count .'</span></span>';
+				}
+				function print_lounge_badges() {
+					global $loungeQueues, $loungeLive;
 					$waiting = 0;
 					foreach ($loungeQueues as $loungeQueue)
 						$waiting += $loungeQueue['players'];
-					if ($waiting)
-						echo '<span class="ranking_badge"><span>'. $waiting .'</span></span>';
+					print_lounge_badge($waiting, t('home.ranked_waiting_count', count: $waiting));
+					$live = count($loungeLive);
+					print_lounge_badge($live, t('home.ranked_live_count', count: $live), ' ranking_badge_live');
 				}
 				function print_active_players($game,$type) {
 					global $activePlayers, $activePlayersByLink;
@@ -888,7 +893,7 @@ $placeholderPath = 'images/pages/pixel.png';
 				?>
 			<div id="vs_sub">
 			<a class="vs_sub_worldwide" href="javascript:dispRankTab(0)"><?= t('home.worldwide') ?></a> <span>|</span>
-			<a class="vs_sub_ranked" href="javascript:dispRankTab(4)"><?= t('home.ranked') ?><?php print_lounge_badge(); ?></a>
+			<a class="vs_sub_ranked" href="javascript:dispRankTab(4)"><?= t('home.ranked') ?><?php print_lounge_badges(); ?></a>
 			</div>
 				<?php
 			}

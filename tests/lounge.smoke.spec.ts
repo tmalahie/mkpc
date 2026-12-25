@@ -1066,6 +1066,90 @@ test('a mogi being raced is listed on the home page Ranked view, with a link to 
 	}
 });
 
+// Two numbers can sit on the Ranked link: players waiting in a queue, and mogis being raced.
+test('the home page Ranked link counts live mogis apart from queued players', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	const keys = [LOUNGE_KEY_MIN + 81, LOUNGE_KEY_MIN + 82];
+	const link = page.locator('.vs_sub_ranked');
+	const liveBadge = link.locator('.ranking_badge_live');
+	const queueBadge = link.locator('.ranking_badge:not(.ranking_badge_live)');
+	const liveRows = page.locator('#ranking_current_ranked .action_button[href*="&key="]');
+	const openHome = async (language = '1') => {
+		await page.context().addCookies([{ name: 'language', value: language, url: BASE_URL }]);
+		await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
+	};
+	try {
+		await openHome();
+		await expect(link).toHaveAccessibleName('Ranked');
+		await expect(link.locator('.ranking_badge')).toHaveCount(0);
+
+		const mogis = [await stageLiveMogi('livebadge1', keys[0])];
+		await openHome();
+		await expect(liveBadge).toBeVisible();
+		await expect(liveBadge).toHaveText('1');
+		await expect(liveBadge).toHaveAttribute('title', '1 live mogi');
+		await expect(link).toHaveAccessibleName('Ranked 1 live mogi');
+		await expect(queueBadge).toHaveCount(0);
+		await expect(liveRows).toHaveCount(1);
+		await openHome('0');
+		await expect(link).toHaveAccessibleName('Ranked 1 mogi en cours');
+
+		mogis.push(await stageLiveMogi('livebadge2', keys[1]));
+		const [gatherer] = await createLoungeBots(1, 'badgequeue');
+		const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+		const queue: any = await sql(`INSERT INTO mklounge_queues (season, tier, status) VALUES (1, ?, 'open')`, [tier.id]);
+		await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [queue.insertId, gatherer]);
+		await openHome('0');
+		await expect(link).toHaveAccessibleName('Ranked 1 joueur en attente 2 mogis en cours');
+		await openHome();
+		await expect(liveBadge).toHaveText('2');
+		await expect(queueBadge).toHaveText('1');
+		await expect(link).toHaveAccessibleName('Ranked 1 player waiting 2 live mogis');
+		await expect(liveRows).toHaveCount(2);
+		const colors = await link.locator('.ranking_badge')
+			.evaluateAll(badges => badges.map(b => getComputedStyle(b).backgroundColor));
+		expect(new Set(colors).size).toBe(2);
+		// drawn as a pair, the queue number over the edge of the live one
+		const queueBox = await queueBadge.boundingBox();
+		expect((await liveBadge.boundingBox()).x).toBeLessThan(queueBox.x + queueBox.width);
+
+		// the list itself takes over in the Ranked view, and both numbers have then been seen
+		await link.click();
+		await expect(liveBadge).toBeHidden();
+		await expect(queueBadge).toBeHidden();
+		await page.locator('.vs_sub_worldwide').click();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(liveBadge).toBeHidden();
+		await expect(queueBadge).toBeHidden();
+
+		const short = 'e2e-lounge-badge-short';
+		await createEntryBot(short, 500);
+		await login(page, short, LOUNGE_BOT_PASSWORD);
+		await openHome();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(page.locator('.ranking_badge_live')).toHaveCount(0);
+		await sql(`DELETE FROM mkjoueurs WHERE nom = ?`, [short]);
+		await page.context().clearCookies();
+		await openHome();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(page.locator('.ranking_badge_live')).toHaveCount(0);
+
+		await login(page);
+		await cleanupLoungeQueues(loungeBotPattern('badgequeue'));
+		for (const mogi of mogis)
+			await endLiveMogi(mogi);
+		await openHome();
+		await expect(link).toBeVisible();
+		await expect(link.locator('.ranking_badge')).toHaveCount(0);
+	}
+	finally {
+		for (const key of keys)
+			await removeLiveRoom(key);
+	}
+});
+
 test('the full standings carry every column but the two the staff struck out', async ({ page }) => {
 	await cleanupLoungeQueues();
 	await stageFinishedMatch(LOUNGE_KEY_MIN + 62, 'lbstats', 'FFA', [
