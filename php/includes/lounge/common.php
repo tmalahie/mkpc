@@ -148,7 +148,7 @@ function lounge_settings_schema() {
 			'default' => LOUNGE_QUEUE_READY_THRESHOLD, 'min' => 2, 'max' => 12,
 			'group' => 'queue', 'unit_en' => 'players', 'unit_fr' => 'joueurs',
 			'label_en' => 'Lineup size that starts the vote at once',
-			'label_fr' => 'Nombre de joueurs qui lance le vote immédiatement',
+			'label_fr' => 'Effectif qui lance le vote immédiatement',
 			'help_en' => 'A full lineup does not wait out the timer below.',
 			'help_fr' => 'Un lobby complet n\'attend pas le chrono ci-dessous.'
 		),
