@@ -438,7 +438,7 @@
 	}
 
 	function voidedShortLabel(reason) {
-		if (reason === 'no_show') return toLanguage('Lineup never turned up', 'Effectif absent');
+		if (reason === 'no_show') return toLanguage('Lineup never turned up', 'Joueurs absents');
 		if (reason === 'too_many_bots') return toLanguage('Too many players left', 'Trop de départs');
 		if (reason === 'room_failed') return toLanguage('Room failed to start', 'Salle jamais lancée');
 		return toLanguage('Abandoned', 'Abandonné');
@@ -1213,7 +1213,7 @@
 
 	function voidedLabel(reason) {
 		if (reason === 'no_show')
-			return toLanguage('Voided: the lineup never turned up', 'Annulé : l\'effectif ne s\'est pas présenté');
+			return toLanguage('Voided: the lineup never turned up', 'Annulé : les joueurs ne se sont pas présentés');
 		if (reason === 'room_failed')
 			return toLanguage('Voided: the room never started, nobody who turned up is penalised',
 				'Annulé : la salle n\'a jamais démarré, personne parmi ceux présents n\'est pénalisé');
@@ -1721,7 +1721,7 @@
 		hint.className = 'lounge-othertiers-hint';
 		hint.textContent = toLanguage(
 			'The first lineup to gather is the one you play: you then leave the others, with no penalty.',
-			'Vous jouez avec le premier effectif réuni : vous quittez alors les autres files, sans pénalité.'
+			'Vous jouez avec le premier lobby réuni : vous quittez alors les autres files, sans pénalité.'
 		);
 		container.appendChild(hint);
 		var grid = document.createElement('div');
@@ -1816,7 +1816,7 @@
 		if (placeIsKept()) return;
 		var message = toLanguage(
 			'You are in a ranked lineup. Closing MKPC now can drop you from it and cost you a strike.',
-			'Vous êtes dans un effectif classé. Fermer MKPC maintenant peut vous en retirer et vous coûter un strike.'
+			'Vous êtes dans un lobby classé. Fermer MKPC maintenant peut vous en retirer et vous coûter un strike.'
 		);
 		e.preventDefault();
 		e.returnValue = message;
