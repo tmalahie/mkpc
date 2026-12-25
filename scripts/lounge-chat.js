@@ -85,28 +85,27 @@ var loungeChat = (function() {
 
 		var body = el('div', 'lounge-chat-body', root);
 		body.id = 'lounge-chat-body';
-		log = el('div', 'lounge-chat-log', body);
-		log.setAttribute('role', 'log');
-		log.setAttribute('aria-label', text('Lineup chat', 'Chat de l\'effectif'));
+		ignoreButton = el('button', 'lounge-chat-ignore', el('div', 'lounge-chat-header', body));
+		ignoreButton.textContent = text('Ignore a player...', 'Ignorer un joueur...');
+		ignoreButton.setAttribute('aria-expanded', 'false');
+		ignoreButton.addEventListener('click', onIgnoreClick);
 		ignoreList = el('div', 'lounge-chat-ignorelist', body);
 		ignoreList.hidden = true;
+		log = el('div', 'lounge-chat-log', body);
+		log.setAttribute('role', 'log');
+		log.setAttribute('aria-label', text('Lineup chat', 'Chat des joueurs'));
 
 		form = el('form', 'lounge-chat-form', body);
 		input = el('input', 'lounge-chat-input', form);
 		input.type = 'text';
 		input.maxLength = 255;
 		input.autocomplete = 'off';
-		input.placeholder = text('Message your lineup…', 'Écrire à votre effectif…');
+		input.placeholder = text('Message your lineup…', 'Écrire aux autres joueurs…');
 		input.setAttribute('aria-label', input.placeholder);
 		sendButton = el('button', 'lounge-chat-send', form);
 		sendButton.type = 'submit';
 		sendButton.textContent = text('Send', 'Envoyer');
 		form.addEventListener('submit', onSubmit);
-		ignoreButton = el('button', 'lounge-chat-ignore', form);
-		ignoreButton.textContent = text('Ignore...', 'Ignorer...');
-		ignoreButton.title = text('Ignore player...', 'Ignorer un joueur...');
-		ignoreButton.setAttribute('aria-expanded', 'false');
-		ignoreButton.addEventListener('click', onIgnoreClick);
 
 		toggle = el('button', 'lounge-chat-toggle', root);
 		toggle.setAttribute('aria-controls', body.id);
