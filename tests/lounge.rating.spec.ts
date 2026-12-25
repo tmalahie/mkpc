@@ -1637,6 +1637,6 @@ test('a mogi voided before its first race sends the players waiting in the room 
 
 	// and the page it is sent to says it was voided and that it cost this player nothing
 	await page.goto('/lounge.php?key=' + key);
-	await expect(page.locator('.lounge-voided-mine')).toHaveText(/nothing|rien/);
+	await expect(page.locator('.lounge-voided-mine')).toHaveText(/No impact on your MMR|Aucun impact sur votre MMR/);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id = ?`, [players[0]]);
 });
