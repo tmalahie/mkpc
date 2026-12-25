@@ -189,7 +189,7 @@ test('a mogi voided before its first race sends the player waiting in the room t
 	const [match]: any = await sql(`SELECT cancelled_reason FROM mklounge_matches WHERE privgame_key = ?`, [key]);
 	expect(match.cancelled_reason).toBe('no_show');
 	await expect(waiting.locator('.lounge-results-sub')).toContainText(/never turned up/);
-	await expect(waiting.locator('.lounge-voided-mine')).toContainText(/cost you nothing/);
+	await expect(waiting.locator('.lounge-voided-mine')).toContainText(/gain or lose any MMR/);
 });
 
 // Anyone can retune the stats of a character someone else made, and races it with those

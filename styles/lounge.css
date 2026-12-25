@@ -421,6 +421,7 @@ a {
 .lounge-drop,
 .lounge-draft-pick,
 .lounge-ratings-edit,
+.lounge-void-close,
 .lounge-ratings-actions button {
 	appearance: none;
 	background: var(--lounge-btn);
@@ -440,6 +441,7 @@ a {
 .lounge-drop:not(:disabled):active,
 .lounge-draft-pick:not(:disabled):active,
 .lounge-ratings-edit:active,
+.lounge-void-close:active,
 .lounge-ratings-actions button:not(:disabled):active {
 	border: inset 2px var(--lounge-frame);
 }
@@ -449,6 +451,7 @@ a {
 .lounge-rules-accept:hover:not(:disabled),
 .lounge-results-back:hover,
 .lounge-ratings-edit:hover,
+.lounge-void-close:hover,
 .lounge-ratings-actions button:hover:not(:disabled) {
 	background: var(--lounge-btn-hover);
 }
@@ -1865,11 +1868,11 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	grid-column: 1 / -1;
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 14px;
 	margin-bottom: 12px;
-	padding: 6px 6px 6px 14px;
-	border: solid 1px rgba(240, 180, 74, 0.45);
-	border-radius: 6px;
+	padding: 7px 11px;
+	border: outset 2px var(--lounge-frame);
+	border-radius: 5px;
 	background: var(--lounge-panel);
 	font-size: 13px;
 	line-height: 1.45;
@@ -1887,25 +1890,6 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 
 .lounge-void-close {
 	flex: none;
-	width: 30px;
-	height: 30px;
-	padding: 0;
-	font: 22px/28px Tahoma, Verdana, Geneva, sans-serif;
-	color: var(--lounge-dim);
-	background: none;
-	border: 0;
-	border-radius: 4px;
-	cursor: pointer;
-}
-
-.lounge-void-close:hover {
-	color: var(--lounge-ink);
-	background: var(--lounge-hair);
-}
-
-.lounge-void-close:focus-visible {
-	outline: solid 2px var(--lounge-hot);
-	outline-offset: -2px;
 }
 
 .lounge-voided-mine {
