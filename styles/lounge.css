@@ -421,6 +421,7 @@ a {
 .lounge-drop,
 .lounge-draft-pick,
 .lounge-ratings-edit,
+.lounge-void-close,
 .lounge-ratings-actions button {
 	appearance: none;
 	background: var(--lounge-btn);
@@ -440,6 +441,7 @@ a {
 .lounge-drop:not(:disabled):active,
 .lounge-draft-pick:not(:disabled):active,
 .lounge-ratings-edit:active,
+.lounge-void-close:active,
 .lounge-ratings-actions button:not(:disabled):active {
 	border: inset 2px var(--lounge-frame);
 }
@@ -449,6 +451,7 @@ a {
 .lounge-rules-accept:hover:not(:disabled),
 .lounge-results-back:hover,
 .lounge-ratings-edit:hover,
+.lounge-void-close:hover,
 .lounge-ratings-actions button:hover:not(:disabled) {
 	background: var(--lounge-btn-hover);
 }
@@ -1864,12 +1867,15 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 .lounge-void-notice {
 	grid-column: 1 / -1;
 	display: flex;
-	align-items: flex-start;
-	gap: 10px;
-	padding: 8px 12px;
-	border: outset 2px var(--lounge-warn);
+	align-items: center;
+	gap: 14px;
+	margin-bottom: 12px;
+	padding: 7px 11px;
+	border: outset 2px var(--lounge-frame);
+	border-radius: 5px;
 	background: var(--lounge-panel);
 	font-size: 13px;
+	line-height: 1.45;
 }
 
 .lounge-void-notice p {
@@ -1883,9 +1889,7 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 }
 
 .lounge-void-close {
-	padding: 0 6px;
-	font-size: 14px;
-	line-height: 1.2;
+	flex: none;
 }
 
 .lounge-voided-mine {

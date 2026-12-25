@@ -509,7 +509,7 @@
 					: toLanguage('you got a strike (' + strikeReasonLabel(charge.strike) + ')', 'vous avez reçu un strike (' + strikeReasonLabel(charge.strike) + ')')));
 		}
 		if (!parts.length)
-			return toLanguage('It cost you nothing.', 'Cela ne vous a rien coûté.');
+			return toLanguage('No impact on your MMR or strike count.', 'Aucun impact sur votre MMR ou votre compteur de strikes.');
 		var text = parts.join(toLanguage(' and ', ' et '));
 		return text.charAt(0).toUpperCase() + text.slice(1) + '.';
 	}
@@ -1516,8 +1516,7 @@
 		var close = document.createElement('button');
 		close.type = 'button';
 		close.className = 'lounge-void-close';
-		close.title = toLanguage('Dismiss', 'Masquer');
-		close.textContent = '×';
+		close.textContent = 'OK';
 		close.addEventListener('click', function() {
 			try { localStorage.setItem(VOID_SEEN_STORAGE_KEY, String(voided.id)); } catch (e) {}
 			if (box.parentNode) box.parentNode.removeChild(box);
