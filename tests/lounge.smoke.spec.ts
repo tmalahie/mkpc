@@ -1111,6 +1111,18 @@ test('the home page Ranked link counts live mogis apart from queued players', as
 		const colors = await link.locator('.ranking_badge')
 			.evaluateAll(badges => badges.map(b => getComputedStyle(b).backgroundColor));
 		expect(new Set(colors).size).toBe(2);
+		// drawn as a pair, the queue number over the edge of the live one
+		const gapBefore = async (badge) => {
+			const box = await badge.boundingBox();
+			return box.x - await link.evaluate(a => {
+				const range = document.createRange();
+				range.selectNode(a.firstChild);
+				return range.getBoundingClientRect().right;
+			});
+		};
+		const queueBox = await queueBadge.boundingBox();
+		expect((await liveBadge.boundingBox()).x).toBeLessThan(queueBox.x + queueBox.width);
+		const firstBadgeGap = await gapBefore(queueBadge);
 
 		// the list itself takes over in the Ranked view. Coming back, the mogis are still on,
 		// while the queue number has been seen
@@ -1120,6 +1132,7 @@ test('the home page Ranked link counts live mogis apart from queued players', as
 		await page.locator('.vs_sub_worldwide').click();
 		await expect(liveBadge).toBeVisible();
 		await expect(queueBadge).toBeHidden();
+		expect(await gapBefore(liveBadge)).toBeCloseTo(firstBadgeGap, 0);
 
 		const short = 'e2e-lounge-badge-short';
 		await createEntryBot(short, 500);
