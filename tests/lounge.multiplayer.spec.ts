@@ -257,3 +257,47 @@ test('the first track vote of a mogi rings and notifies a player who is looking 
 	await waitForEvents(pages[0], 2, 'screen', 'cupSelect');
 	expect(await trackVoteAlerts(pages[0])).toEqual({ notifications: 1, rings: 1 });
 });
+
+// What the lineup said in its queue opens the room's chat, once each and in order, whatever the
+// number of races, and the results page goes on with all of it.
+test('the lineup\'s chat follows it from the queue to the results', async ({ browser }) => {
+	test.setTimeout(150_000);
+	const shots = process.env.CHAT_SHOTS;
+	const { key, pages } = await launchLineup(browser, 'mpchat', 4, {
+		beforeOpen: async (pages) => {
+			await sql(`UPDATE mklounge_settings SET value = 2 WHERE name = 'races_per_match'`);
+			const { queue } = await (await pages[0].request.post(BASE_URL + '/api/lounge/poll.php')).json();
+			const messages = [[0, 'FFA or 2v2?'], [1, '2v2 for me'], [2, 'FFA!'], [0, 'ok, FFA']] as const;
+			for (const [i, msg] of messages)
+				await pages[i].request.post(BASE_URL + '/api/lounge/chat.php', { form: { queue: String(queue.id), msg } });
+		}
+	});
+	const queueLines = ['FFA or 2v2?', '2v2 for me', 'FFA!', 'ok, FFA'];
+	const chat = (page) => page.locator('.online-chat-message');
+	for (const page of pages)
+		await expect(chat(page)).toHaveText(queueLines, { timeout: 60_000 });
+	await pages[3].locator('.online-chat-answer input[name="rMessage"]').fill('good luck');
+	await pages[3].locator('.online-chat-answer input[name="rMessage"]').press('Enter');
+	for (const page of pages)
+		await expect(chat(page)).toHaveText([...queueLines, 'good luck']);
+	if (shots) await pages[0].screenshot({ path: shots + '/room.png' });
+
+	await raceOnce(pages, 1);
+	await expect(chat(pages[0])).toHaveText([...queueLines, 'good luck'], { timeout: 30_000 });
+	for (const page of pages)
+		page.on('dialog', dialog => dialog.accept());
+	await raceOnce(pages, 2);
+	for (const page of pages)
+		await page.waitForURL('**/lounge.php?key=' + key, { timeout: 60_000 });
+
+	// everything was read in the room, so nothing is news here
+	await expect(pages[0].locator('.lounge-chat-toggle')).toBeVisible();
+	await expect(pages[0].locator('.lounge-chat-unread')).toBeHidden();
+	if (shots) await pages[0].screenshot({ path: shots + '/results-folded.png' });
+	await pages[0].locator('.lounge-chat-toggle').click();
+	await expect(pages[0].locator('.lounge-chat-content')).toHaveText([...queueLines, 'good luck']);
+	await pages[0].locator('.lounge-chat-input').fill('gg');
+	await pages[0].locator('.lounge-chat-input').press('Enter');
+	await expect(pages[1].locator('.lounge-chat-unread')).toHaveText('1', { timeout: 30_000 });
+	if (shots) await pages[0].screenshot({ path: shots + '/results-open.png' });
+});
