@@ -2118,6 +2118,7 @@
 		var container = $('lounge-queueup');
 		if (!container) return;
 
+		loungeChat.setQueue(queue.id);
 		var wasWatching = (announcedStatus !== null);
 		claimSeen();
 		announceStatus(queue);
@@ -2640,6 +2641,7 @@
 		if (!queueUp || !tiers) return;
 		renderOtherTiers();
 		if (view === 'results') {
+			loungeChat.showResults(mResultKey);
 			queueUp.style.display = 'none';
 			tiers.style.display = 'none';
 			if (results) results.style.display = '';
@@ -2647,6 +2649,7 @@
 		}
 		if (results) results.style.display = 'none';
 		if (view === 'tiers') {
+			loungeChat.hide();
 			queueUp.style.display = 'none';
 			tiers.style.display = '';
 		} else {
@@ -2715,7 +2718,7 @@
 	function pollQueue(queueId) {
 		if (pollTimer) clearTimeout(pollTimer);
 		var id = ++pollId;
-		postJSON('lounge/poll.php', 'queue=' + queueId, function(data) {
+		postJSON('lounge/poll.php', 'queue=' + queueId + loungeChat.pollParams(), function(data) {
 			if (id !== pollId) return;
 			if (!data || data.error) {
 				pollTimer = setTimeout(pollOnce, POLL_INTERVAL_WAITING);
@@ -2732,6 +2735,7 @@
 				return;
 			}
 			applyQueue(data);
+			loungeChat.receive(data.chat);
 			renderWaiting(currentQueue);
 			reportStateToParent();
 			pollTimer = setTimeout(pollOnce, POLL_INTERVAL_WAITING);

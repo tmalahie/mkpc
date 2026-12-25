@@ -33,6 +33,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 <script type="text/javascript" src="scripts/xhr.js"></script>
 <script type="text/javascript" src="scripts/notify.js?reload=1"></script>
 <script type="text/javascript" src="scripts/lounge-alerts.js?reload=2"></script>
+<script type="text/javascript" src="scripts/lounge-chat.js" defer></script>
 <script type="text/javascript" src="scripts/lounge.js" defer></script>
 </head>
 <body>
@@ -67,6 +68,7 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 		<div class="lounge-waiting" id="lounge-queueup" style="display:none"></div>
 		<div class="lounge-othertiers" id="lounge-othertiers"></div>
 		<div class="lounge-results" id="lounge-results" style="display:none"></div>
+		<div class="lounge-chat" id="lounge-chat" hidden></div>
 	</section>
 
 	<section class="lounge-tabpanel" data-panel="leaderboard">
