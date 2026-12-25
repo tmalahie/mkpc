@@ -34,18 +34,23 @@ var loungeChat = (function() {
 		try { localStorage.setItem(key, value); } catch (e) {}
 	}
 
-	function loadSeen() {
-		try { return JSON.parse(load(SEEN_KEY)) || {}; } catch (e) { return {}; }
+	function loadJSON(key) {
+		try { return JSON.parse(load(key)) || {}; } catch (e) { return {}; }
 	}
 
 	function seenUntil() {
-		return Math.max(loadSeen()[queueId] || 0, +load(ROOM_SEEN_KEY) || 0);
+		return loadJSON(SEEN_KEY)[queueId] || 0;
 	}
 
-	function markSeen() {
-		if (!lastMsg || (seenUntil() >= lastMsg)) return;
-		var seen = loadSeen();
-		seen[queueId] = lastMsg;
+	function markRoomSeen() {
+		var room = loadJSON(ROOM_SEEN_KEY);
+		if (resultKey && (room.key === resultKey)) markSeen(room.lastMsg);
+	}
+
+	function markSeen(id) {
+		if (seenUntil() >= id) return;
+		var seen = loadJSON(SEEN_KEY);
+		seen[queueId] = id;
 		var ids = Object.keys(seen).sort(function(a, b) { return a - b; });
 		while (ids.length > MAX_QUEUES_SEEN)
 			delete seen[ids.shift()];
@@ -139,7 +144,8 @@ var loungeChat = (function() {
 		root.parentNode.classList.toggle('has-chat', isShown);
 		root.parentNode.classList.toggle('has-open-chat', isShown && isOpen);
 		if (!isShown) return;
-		if (isOpen && isOnScreen()) markSeen();
+		markRoomSeen();
+		if (isOpen && isOnScreen()) markSeen(lastMsg);
 		var seen = seenUntil();
 		var unread = received.filter(function(msg) { return (msg.author !== mId) && (msg.id > seen); }).length;
 		badge.hidden = !unread;

@@ -249,6 +249,9 @@ test('the staff read the lineup\'s chat in the chat logs, around a blocked messa
 	contexts.push(staff);
 	await staff.post(BASE_URL + '/api/testcode.php', { form: { pseudo: 'Wargor', code: LOUNGE_BOT_PASSWORD } });
 	const [log]: any = await sql(`SELECT id FROM mkbadmsglog WHERE player = ?`, [bob.id]);
+	// the page finds a player by their profile, which the lounge test players lack
+	await sql(`INSERT INTO mkprofiles (id, identifiant, identifiant2, identifiant3, identifiant4, avatar, nick_color, nbmessages, email, country, description)
+		VALUES (?, 1, 0, 0, 0, '', '', 0, '', 0, '')`, [ann.id]);
 	for (const query of ['all', 'pseudo=' + ann.name, 'blacklist=' + log.id]) {
 		const html = await (await staff.get(BASE_URL + '/chat-logs.php?' + query)).text();
 		expect(html, query).toContain('first of the queue');
@@ -335,7 +338,18 @@ test('the results page carries on the conversation until it closes', async ({ pa
 	const { match } = await launch(queue, [ann, bob], key);
 	await sql(`UPDATE mklounge_queues SET status = 'finished' WHERE id = ?`, [queue]);
 	await sql(`UPDATE mklounge_matches SET ended_at = NOW() WHERE id = ?`, [match]);
+	// read in the room of another mogi, then in this one's
+	const [{ id: last }]: any = await sql(`SELECT MAX(id) AS id FROM mkchat WHERE course = ?`, [-queue]);
+	const readRoomUntil = (roomKey: number) => page.evaluate(([k, id]) =>
+		localStorage.setItem('lounge.chat.roomSeen', JSON.stringify({ key: k, lastMsg: id })), [roomKey, last]);
 	await openAs(page, ann, '/lounge.php?key=' + key);
+	await readRoomUntil(key + 1);
+	await page.reload();
+	await expect(badge(page)).toHaveText('1');
+	await readRoomUntil(key);
+	await page.reload();
+	await expect(page.locator('.lounge-chat-toggle')).toBeVisible();
+	await expect(badge(page)).toBeHidden();
 	await expect(page.locator('#lounge-results')).toBeVisible();
 	await page.locator('.lounge-chat-toggle').click();
 	await expect(lines(page)).toHaveText(['gl']);

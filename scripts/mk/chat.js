@@ -608,7 +608,7 @@ function isRankedRoom() {
 // The results page goes on with this conversation, and counts as unread what was not read here.
 function rememberRankedChatRead(lastMsg) {
 	try {
-		localStorage.setItem("lounge.chat.roomSeen", lastMsg);
+		localStorage.setItem("lounge.chat.roomSeen", JSON.stringify({ key: +shareLink.key, lastMsg: +lastMsg }));
 	}
 	catch (e) {
 	}

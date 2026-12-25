@@ -129,6 +129,7 @@ async function deleteLoungeBots(where: string, params: any[]) {
     await sql('DELETE FROM mkbadmsglog WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mkmuted WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mkignores WHERE ignorer IN (?) OR ignored IN (?)', [ids, ids]);
+    await sql('DELETE FROM mkprofiles WHERE id IN (?)', [ids]);
     await sql('DELETE FROM mklounge_queue_members WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mklounge_players WHERE player IN (?)', [ids]);
     await sql('DELETE FROM mklounge_strikes WHERE player IN (?)', [ids]);
