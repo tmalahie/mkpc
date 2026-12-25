@@ -95,15 +95,15 @@ var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\
 		<p>The rest of the lounge lives on Discord: players gather there between mogis, results are posted, and the staff answers questions.</p>
 		<p><a class="lounge-discord" href="<?= LOUNGE_DISCORD_INVITE ?>" target="_blank" rel="noopener"><?= $discordLogo ?>Join the CT Lounge Discord server</a></p>
 		<?php } else { ?>
-		<p>Le CT Lounge est un matchmaking class&eacute;. Choisissez un tier, attendez que l'effectif se remplisse, votez pour le mode de jeu, puis jouez un mogi de 12 courses sur la multicoupe CT Project. Votre MMR &eacute;volue selon votre classement final.</p>
+		<p>Le CT Lounge est un matchmaking class&eacute;. Choisissez un tier, attendez que le lobby se remplisse, votez pour le mode de jeu, puis jouez un mogi de 12 courses sur la multicoupe CT Project. Votre MMR &eacute;volue selon votre classement final.</p>
 		<ul>
 			<li><strong>Pour entrer.</strong> Il faut <?= LOUNGE_MIN_VS_POINTS ?> points en mode en ligne VS et un compte d'au moins <?= LOUNGE_MIN_ACCOUNT_AGE_DAYS ?> jours.</li>
-			<li><strong>Les effectifs</strong> d&eacute;marrent &agrave; 4 joueurs et montent jusqu'&agrave; 8. Une fois 4 joueurs r&eacute;unis, quelques minutes laissent le temps aux autres d'arriver, puis tout le monde vote pour le mode.</li>
-			<li><strong>Plusieurs tiers &agrave; la fois.</strong> Vous pouvez attendre dans tous les tiers qui vous sont ouverts. Vous jouez avec le premier effectif &agrave; atteindre 4 joueurs, et vous quittez les autres files sans p&eacute;nalit&eacute;.</li>
+			<li><strong>Les lobbys</strong> d&eacute;marrent &agrave; 4 joueurs et montent jusqu'&agrave; 8. Une fois 4 joueurs r&eacute;unis, quelques minutes laissent le temps aux autres d'arriver, puis tout le monde vote pour le mode.</li>
+			<li><strong>Plusieurs tiers &agrave; la fois.</strong> Vous pouvez attendre dans tous les tiers qui vous sont ouverts. Vous jouez avec le premier lobby &agrave; atteindre 4 joueurs, et vous quittez les autres files sans p&eacute;nalit&eacute;.</li>
 			<li><strong>Impossible de quitter</strong> une file dans les 15 secondes qui suivent l'inscription, ni du tout une fois le vote commenc&eacute;.</li>
 			<li><strong>Un circuit</strong> ne peut &ecirc;tre jou&eacute; qu'une seule fois par mogi.</li>
 			<li><strong>Partir en cours de mogi</strong> vous fait remplacer par un bot qui garde votre nom et votre score, et co&ucirc;te du MMR&nbsp;: 25 si vous ratez plus de 4 courses, 10 sinon. Vous pouvez revenir reprendre votre kart.</li>
-			<li><strong>Des strikes</strong> sont donn&eacute;s en cas d'AFK une fois l'effectif r&eacute;uni, d'absence, ou si vous ratez plus de 4 courses d'un mogi (2 si votre absence fait annuler le mogi). Chacun expire au bout de <?= lounge_setting('strike_expiry_days') ?> jours, et au bout de plusieurs, le classé vous est ferm&eacute; temporairement.</li>
+			<li><strong>Des strikes</strong> sont donn&eacute;s en cas d'AFK une fois le lobby r&eacute;uni, d'absence, ou si vous ratez plus de 4 courses d'un mogi (2 si votre absence fait annuler le mogi). Chacun expire au bout de <?= lounge_setting('strike_expiry_days') ?> jours, et au bout de plusieurs, le classé vous est ferm&eacute; temporairement.</li>
 		</ul>
 		<p>Le r&egrave;glement complet est dans le <a href="https://docs.google.com/document/d/1nxnpWSubiO-PoeHgPMkaLuloM1Vw8zvLD27PRlIU1OM/edit" target="_blank" rel="noopener">document de r&egrave;gles du CT Lounge</a>.</p>
 		<p>Le reste du lounge se passe sur Discord&nbsp;: les joueurs s'y retrouvent entre deux mogis, les r&eacute;sultats y sont publi&eacute;s, et le staff y r&eacute;pond aux questions.</p>

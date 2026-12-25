@@ -148,9 +148,9 @@ function lounge_settings_schema() {
 			'default' => LOUNGE_QUEUE_READY_THRESHOLD, 'min' => 2, 'max' => 12,
 			'group' => 'queue', 'unit_en' => 'players', 'unit_fr' => 'joueurs',
 			'label_en' => 'Lineup size that starts the vote at once',
-			'label_fr' => 'Effectif qui lance le vote immédiatement',
+			'label_fr' => 'Nombre de joueurs qui lance le vote immédiatement',
 			'help_en' => 'A full lineup does not wait out the timer below.',
-			'help_fr' => 'Un effectif complet n\'attend pas le chrono ci-dessous.'
+			'help_fr' => 'Un lobby complet n\'attend pas le chrono ci-dessous.'
 		),
 		'lock_wait_seconds' => array(
 			'default' => LOUNGE_LOCK_WAIT_SECONDS, 'min' => 0, 'max' => 3600,
@@ -158,7 +158,7 @@ function lounge_settings_schema() {
 			'label_en' => 'Wait after a queue locks, for latecomers',
 			'label_fr' => 'Attente après verrouillage, pour les retardataires',
 			'help_en' => 'A lineup that just reached the minimum can still grow to 8 before the vote starts.',
-			'help_fr' => 'Un effectif qui vient d\'atteindre le minimum peut encore monter à 8 avant le vote.'
+			'help_fr' => 'Un lobby qui vient d\'atteindre le minimum peut encore monter à 8 avant le vote.'
 		),
 		'vote_wait_seconds' => array(
 			'default' => LOUNGE_VOTE_WAIT_SECONDS, 'min' => 10, 'max' => 3600,
@@ -238,7 +238,7 @@ function lounge_settings_schema() {
 			'label_en' => 'Give up on a mogi after',
 			'label_fr' => 'Abandonner un mogi au bout de',
 			'help_en' => 'Past this it is voided and the lineup released.',
-			'help_fr' => 'Au-delà il est annulé et l\'effectif libéré.'
+			'help_fr' => 'Au-delà il est annulé et les joueurs sont libérés.'
 		),
 		'max_bots' => array(
 			'default' => LOUNGE_MAX_BOTS, 'min' => 0, 'max' => 7,
