@@ -2197,11 +2197,13 @@ function lounge_notify_strike($playerId) {
 }
 
 // The strikes the player has not been told about yet, as they stand now: one lifted or expired
-// since is left out, and one the ban cleared only counts while that ban runs.
+// since is left out, and one the ban cleared only counts while that ban runs - not during a
+// later one, once the ban it started has been served.
 function lounge_strike_notice($playerId) {
 	$days = intval(lounge_setting('strike_expiry_days'));
 	$res = mysql_query(
 		'SELECT id, reason, cleared_reason, ('. lounge_sql_active_strike() .') AS active,
+			(cleared_at > NOW() - INTERVAL '. intval(lounge_setting('ban_minutes')) .' MINUTE) AS in_last_ban,
 			'. ($days ? 'DATE(created_at + INTERVAL '. $days .' DAY)' : 'NULL') .' AS expires_on
 		FROM `mklounge_strikes`
 		WHERE '. lounge_sql_player_strikes($playerId) .' AND notice=1
@@ -2214,7 +2216,7 @@ function lounge_strike_notice($playerId) {
 			if (!is_null($row['expires_on']))
 				$notice['expiries'][] = $row['expires_on'];
 		}
-		elseif (($row['cleared_reason'] === 'ban') && $ban['until'])
+		elseif (($row['cleared_reason'] === 'ban') && $row['in_last_ban'] && $ban['until'])
 			$notice['banned'] = true;
 		else
 			continue;

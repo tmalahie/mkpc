@@ -145,6 +145,10 @@ test('a strike that reaches the limit says the ban instead of the count', async 
 	await page.goto('/lounge.php');
 	await expect(page.locator('.lounge-strike-notice')).toContainText(
 		'You received 2 strikes (did not join). That reached the limit of 3 strikes: you are banned from ranked until ' + player.banned_until + '.');
+	// served, unseen, then banned again by a moderator: that ban is not these strikes' doing
+	await sql(`UPDATE mklounge_strikes SET cleared_at = cleared_at - INTERVAL 2 DAY WHERE player = ?`, [absentee]);
+	await sql(`UPDATE mklounge_players SET banned_until = NOW() + INTERVAL 1 DAY WHERE player = ?`, [absentee]);
+	expect((await tiers(page)).strike_notice).toBeNull();
 });
 
 test('a strike lifted before it is seen, or given before announcements existed, says nothing', async ({ page }) => {
