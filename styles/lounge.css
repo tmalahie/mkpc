@@ -225,6 +225,15 @@ a {
 	color: var(--lounge-warn);
 }
 
+.lounge-stat-link {
+	color: inherit;
+	text-decoration: none;
+}
+
+.lounge-stat-link:hover .lounge-stat-value {
+	text-decoration: underline;
+}
+
 .lounge-stat--ban {
 	color: var(--lounge-bad);
 	font-weight: bold;
@@ -1897,7 +1906,8 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	color: var(--lounge-warn);
 }
 
-.lounge-void-link {
+.lounge-void-link,
+.lounge-strike-link {
 	color: var(--lounge-hot);
 	white-space: nowrap;
 }
@@ -2160,4 +2170,86 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	.lounge-chat-input {
 		font-size: 16px;
 	}
+}
+
+/* lounge-strikes.php: where the strike notification and the lounge's strike line lead. */
+.lounge-strikes-page .lounge-tabpanel {
+	max-width: 860px;
+}
+
+.lounge-strikes-summary {
+	margin-bottom: 18px;
+	padding: 4px 14px;
+	border: outset 2px var(--lounge-warn);
+	border-radius: 5px;
+	background: var(--lounge-panel);
+	line-height: 1.45;
+}
+
+.lounge-strikes-summary p {
+	margin: 8px 0;
+}
+
+.lounge-strikes-summary .lounge-strike-head {
+	font-weight: bold;
+}
+
+.lounge-strikes-ban {
+	color: var(--lounge-bad);
+}
+
+.lounge-strikes-rules {
+	color: var(--lounge-dim);
+	font-size: 13px;
+}
+
+.lounge-strikes-history {
+	width: 100%;
+	border-collapse: collapse;
+	background: var(--lounge-panel);
+	border: outset 2px var(--lounge-frame);
+	border-radius: 5px;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+
+.lounge-strikes-history th {
+	font-family: var(--lounge-mono);
+	font-size: 11px;
+	font-weight: normal;
+	letter-spacing: 0.07em;
+	text-transform: uppercase;
+	text-align: left;
+	color: var(--lounge-legend);
+	background: rgba(34, 34, 85, 0.55);
+	padding: 5px 10px;
+	border-bottom: solid 1px var(--lounge-frame);
+}
+
+.lounge-strikes-row td {
+	padding: 6px 10px;
+	border-bottom: solid 1px var(--lounge-hair);
+	color: var(--lounge-dim);
+}
+
+.lounge-strikes-row.is-active td {
+	color: var(--lounge-ink);
+}
+
+.lounge-strikes-row.is-new td {
+	background: rgba(240, 180, 74, 0.10);
+}
+
+.lounge-strikes-new {
+	margin-left: 6px;
+	padding: 0 5px;
+	border-radius: 3px;
+	background: var(--lounge-warn);
+	color: #1A1300;
+	font-size: 11px;
+	font-weight: bold;
+}
+
+.lounge-strikes-empty {
+	color: var(--lounge-dim);
 }

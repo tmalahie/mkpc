@@ -435,7 +435,7 @@
 					case 'lounge_strike' :
 						require_once('lounge/common.php');
 						if ($strikeNotice = lounge_strike_notice($id)) {
-							$notifData['link'] = 'lounge.php';
+							$notifData['link'] = 'lounge-strikes.php';
 							$notifData['strike_notice'] = $strikeNotice;
 						}
 						else
@@ -719,7 +719,7 @@
 				$notifsData[$i]['content'] = $namesJoined .' '. $verb .' <strong>'. htmlspecialchars($notifData['title']) .'</strong>';
 				break;
 			case 'lounge_strike':
-				$notifsData[$i]['content'] = lounge_strike_notice_html($notifData['strike_notice']);
+				$notifsData[$i]['content'] = t('notifs.lounge_strike', count: $notifData['strike_notice']['strikes']);
 				break;
 			case 'new_record':
 				include_once('circuitNames.php');

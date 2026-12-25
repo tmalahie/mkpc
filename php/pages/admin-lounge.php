@@ -62,7 +62,7 @@ if ($target && isset($_POST['action'])) {
 		break;
 	case 'strikes':
 		$strikes = max(0, intval($_POST['strikes']));
-		lounge_set_strike_count($playerId, $strikes, $id);
+		lounge_set_strike_count($playerId, $strikes, $id, isset($_POST['reason']) ? $_POST['reason'] : 'staff');
 		loungeLog('LoungeStrikes '. $playerId .' '. $strikes);
 		$notice = ($language ? 'Strikes set to ' : 'Strikes fix&eacute;s &agrave; ') . $strikes;
 		// A count set here means what an earned one means, so it closes ranked at the same
@@ -452,6 +452,12 @@ include('../includes/menu.php');
 			<input type="hidden" name="action" value="strikes" />
 			<label for="strikes"><?php echo $language ? 'Set strikes to':'Fixer les strikes &agrave;'; ?></label>
 			<input type="number" name="strikes" id="strikes" min="0" value="<?php echo $state['strikes']; ?>" />
+			<label for="strike-reason"><?php echo t('admin_lounge.strike_reason_label'); ?></label>
+			<select name="reason" id="strike-reason">
+				<?php foreach (lounge_staff_strike_reasons() as $strikeReason) { ?>
+				<option value="<?php echo $strikeReason; ?>"><?php echo t('admin_lounge.strike_reason', reason: $strikeReason); ?></option>
+				<?php } ?>
+			</select>
 			<input type="submit" class="action_button" value="<?php echo $language ? 'Apply':'Appliquer'; ?>" />
 		</form>
 	</div>

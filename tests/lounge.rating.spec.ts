@@ -1602,7 +1602,7 @@ test('staff add and lift strikes by hand', async ({ page }) => {
 	await page.locator('form:has(#player) input[type="submit"]').click();
 	const listed = page.locator('.lounge-strikes-table tr[data-strike]');
 	await expect(listed).toHaveCount(2);
-	await expect(listed.first()).toContainText(/added by a moderator|ajouté par un modérateur/);
+	await expect(listed.first()).toContainText(/not specified|non précisée/);
 	await page.locator(`.lounge-strikes-table tr[data-strike="${added[0].id}"] input[type="submit"]`).click();
 	await expect(listed).toHaveCount(1);
 	expect((await strikes()).map((r: any) => r.cleared_reason)).toEqual(['staff', null]);

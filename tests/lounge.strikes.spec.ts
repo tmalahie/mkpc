@@ -2,8 +2,8 @@ import { test, expect, Page } from '@playwright/test';
 import { sql } from './helpers/db';
 import { LOUNGE_KEY_MIN, createLoungeBots, serializeLoungeSpec, loungeBotName, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 
-// A strike is told to the player who got it: a site notification as soon as it is given, then a
-// message in the lounge until they dismiss it. The strikes come from the real tick, on a mogi
+// A strike is told to the player who got it: a short site notification as soon as it is given
+// and a line in the lounge, both leading to lounge-strikes.php, until they have seen it. The strikes come from the real tick, on a mogi
 // staged past its join window with some of its lineup missing.
 test.describe.configure({ mode: 'serial' });
 serializeLoungeSpec();
@@ -22,8 +22,8 @@ async function setSetting(name: string, value: number) {
 	await sql(`INSERT INTO mklounge_settings (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = ?`, [name, value, value]);
 }
 
-async function loginAs(page: Page, pseudo: string, english = true) {
-	const res = await page.request.post('/api/testcode.php', { form: { pseudo, code: LOUNGE_BOT_PASSWORD } });
+async function loginAs(page: Page, pseudo: string, english = true, code = LOUNGE_BOT_PASSWORD) {
+	const res = await page.request.post('/api/testcode.php', { form: { pseudo, code } });
 	expect(Number(await res.text())).toBeGreaterThan(0);
 	for (const header of res.headersArray().filter(h => h.name.toLowerCase() === 'set-cookie')) {
 		const [name, value] = header.value.split(';')[0].split('=');
@@ -76,6 +76,11 @@ async function notifTexts(page: Page) {
 	return page.locator('#notifs-list .notif-value').allInnerTexts();
 }
 
+async function strikeRows(page: Page) {
+	return page.locator('.lounge-strikes-row').evaluateAll(rows => rows.map(row =>
+		Array.from(row.querySelectorAll('td')).map(td => (td.textContent || '').trim())));
+}
+
 // read off the database's clock, which is the one the expiry is computed on
 async function expiryOf(player: number) {
 	const [row]: any = await sql(
@@ -83,54 +88,73 @@ async function expiryOf(player: number) {
 	return row.day;
 }
 
-test('a strike makes one notification and one lounge message, gone once dismissed', async ({ page }) => {
+test('a strike makes one short notification and lounge line, which lead to its details', async ({ page }) => {
 	const players = await stageMissedMogi('strike-one', LOUNGE_KEY_MIN + 950, 4, 3);
 	const absentee = players[3];
 	await loginAs(page, loungeBotName('strike-one', 4));
-	const { strike_notice: notice } = await tiers(page);
-	expect(notice).toMatchObject({ strikes: 1, reasons: ['no_show'], total: 1, limit: 3, banned_until: null });
+	expect((await tiers(page)).strike_notice).toMatchObject({ strikes: 1 });
 	expect(await strikeNotifs(absentee)).toBe(1);
 
-	const expiry = await expiryOf(absentee);
-	expect(await notifTexts(page)).toContain(
-		`You received a ranked strike (did not join). You now have 1/3 strikes. It expires on ${expiry}.`);
+	expect(await notifTexts(page)).toContain('You received a strike in ranked mode');
+	await expect(page.locator('#notifs-list a.notif-container', { hasText: 'in ranked mode' })).toHaveAttribute('href', 'lounge-strikes.php');
 
 	await page.goto('/lounge.php');
 	const message = page.locator('.lounge-strike-notice');
 	await expect(message).toHaveCount(1);
-	await expect(message).toContainText(`You received a strike (did not join). You now have 1/3 strikes. It expires on ${expiry}.`);
-	await message.getByRole('button', { name: 'OK' }).click();
-	await expect(message).toHaveCount(0);
-	await expect.poll(async () => (await tiers(page)).strike_notice).toBeNull();
+	await expect(message.locator('p')).toHaveText('You received a strike. See details');
+	await message.getByRole('link', { name: 'See details' }).click();
 
-	// once seen in the lounge, the notification has nothing left to say either
-	await page.reload();
+	await expect(page).toHaveURL(/lounge-strikes\.php$/);
+	const summary = page.locator('.lounge-strikes-summary');
+	await expect(summary).toContainText('You received a strike.');
+	await expect(summary).toContainText('You have 1/3 active strikes.');
+	await expect(summary).toContainText('A strike expires 30 days after it is given. At 3 active strikes, ranked is closed to you for 1 hour, and those strikes are cleared.');
+	const expiry = await expiryOf(absentee);
+	expect((await strikeRows(page)).map(row => row.slice(1))).toEqual([['Left a lineup in progress', expect.stringMatching(/^#\d+$/), `Expires on ${expiry}`]]);
+	await expect(page.locator('.lounge-strikes-row.is-new .lounge-strikes-new')).toHaveText('New');
+
+	// opening the details is seeing them: nothing is announced any more
+	expect((await tiers(page)).strike_notice).toBeNull();
+	expect(await strikeNotifs(absentee)).toBe(0);
+	await page.goto('/lounge-strikes.php');
+	await expect(page.locator('.lounge-strikes-summary')).not.toContainText('You received');
+	await expect(page.locator('.lounge-strikes-new')).toHaveCount(0);
+	await page.goto('/lounge.php');
 	await expect(page.locator('.lounge-tier').first()).toBeVisible();
 	await expect(page.locator('.lounge-strike-notice')).toHaveCount(0);
-	expect(await notifTexts(page)).not.toContainEqual(expect.stringContaining('ranked strike'));
-	expect(await strikeNotifs(absentee)).toBe(0);
 });
 
-test('the two strikes of a voided mogi make one notification and one message, in French too', async ({ page }) => {
+test('the two strikes of a voided mogi make one notification and one line, dismissed with OK, in French too', async ({ page }) => {
 	const players = await stageMissedMogi('strike-void', LOUNGE_KEY_MIN + 951, 4, 1);
 	const absentee = players[3];
 	await loginAs(page, loungeBotName('strike-void', 4), false);
 	const { strike_notice: notice } = await tiers(page);
 	const [match]: any = await sql(`SELECT cancelled_reason FROM mklounge_matches WHERE privgame_key = ?`, [LOUNGE_KEY_MIN + 951]);
 	expect(match.cancelled_reason).toBe('no_show');
-	expect(notice).toMatchObject({ strikes: 2, reasons: ['no_show'], total: 2, limit: 3 });
+	expect(notice).toMatchObject({ strikes: 2 });
 	expect(await strikeNotifs(absentee)).toBe(1);
 
-	const [y, m, d] = (await expiryOf(absentee)).split('-');
-	const notifs = (await notifTexts(page)).filter(text => text.includes('strike'));
-	expect(notifs).toEqual([`Vous avez reçu 2 strikes en classé (pas venu). Vous en êtes à 2/3 strikes. Ils expirent le ${d}/${m}/${y}.`]);
+	expect((await notifTexts(page)).filter(text => text.includes('strike'))).toEqual(['Vous avez reçu 2 strikes en mode classé']);
 
 	await page.goto('/lounge.php');
-	await expect(page.locator('.lounge-strike-notice')).toHaveCount(1);
-	await expect(page.locator('.lounge-strike-notice')).toContainText('Vous avez reçu 2 strikes (pas venu). Vous en êtes à 2/3 strikes.');
+	const message = page.locator('.lounge-strike-notice');
+	await expect(message.locator('p')).toHaveText('Vous avez reçu 2 strikes. Voir le détail');
+	await message.getByRole('button', { name: 'OK' }).click();
+	await expect(message).toHaveCount(0);
+	await expect.poll(async () => (await tiers(page)).strike_notice).toBeNull();
+	expect(await notifTexts(page)).not.toContainEqual(expect.stringContaining('strike'));
+	expect(await strikeNotifs(absentee)).toBe(0);
+
+	const [y, m, d] = (await expiryOf(absentee)).split('-');
+	await page.goto('/lounge-strikes.php');
+	await expect(page.locator('.lounge-strikes-summary')).toContainText('Vous êtes actuellement à 2/3 strikes.');
+	expect((await strikeRows(page)).map(row => [row[1], row[3]])).toEqual([
+		['A quitté un lobby en cours', `Expire le ${d}/${m}/${y}`],
+		['A quitté un lobby en cours', `Expire le ${d}/${m}/${y}`]
+	]);
 });
 
-test('a strike that reaches the limit says the ban instead of the count', async ({ page }) => {
+test('strikes that reach the limit show the ban on the details page', async ({ page }) => {
 	const players = await stageMissedMogi('strike-ban', LOUNGE_KEY_MIN + 952, 4, 1);
 	const absentee = players[3];
 	// a strike given before announcements existed: it counts towards the ban, but is never told
@@ -138,17 +162,36 @@ test('a strike that reaches the limit says the ban instead of the count', async 
 	await loginAs(page, loungeBotName('strike-ban', 4));
 	const { strike_notice: notice, player } = await tiers(page);
 	expect(player.banned_until).not.toBeNull();
-	expect(notice).toMatchObject({ strikes: 2, reasons: ['no_show'], banned_until: player.banned_until });
+	expect(notice).toMatchObject({ strikes: 2 });
+	expect(await notifTexts(page)).toContain('You received 2 strikes in ranked mode');
 
-	expect(await notifTexts(page)).toContainEqual(expect.stringMatching(
-		/^You received 2 ranked strikes \(did not join\)\. That reached the limit of 3 strikes: you are banned from ranked until \d{4}-\d\d-\d\d \d\d:\d\d\.$/));
-	await page.goto('/lounge.php');
-	await expect(page.locator('.lounge-strike-notice')).toContainText(
-		'You received 2 strikes (did not join). That reached the limit of 3 strikes: you are banned from ranked until ' + player.banned_until + '.');
+	await page.goto('/lounge-strikes.php');
+	const summary = page.locator('.lounge-strikes-summary');
+	await expect(summary).toContainText('You received 2 strikes.');
+	await expect(summary.locator('.lounge-strikes-ban')).toHaveText(
+		/^You reached the limit of 3 strikes: you are banned from ranked until \d{4}-\d\d-\d\d \d\d:\d\d\.$/);
+	await expect(summary).not.toContainText('You have');
+	expect((await strikeRows(page)).map(row => [row[1], row[3]])).toEqual([
+		['Left a lineup in progress', 'Cleared by the ban'],
+		['Left a lineup in progress', 'Cleared by the ban'],
+		['Inactive in the lineup', 'Cleared by the ban']
+	]);
+	await expect(page.locator('.lounge-strikes-row.is-new')).toHaveCount(2);
+});
+
+test('strikes cleared by a ban already served are not told during a later ban', async ({ page }) => {
+	const players = await stageMissedMogi('strike-reban', LOUNGE_KEY_MIN + 955, 4, 1);
+	const absentee = players[3];
+	await sql(`INSERT INTO mklounge_strikes (player, season, reason) VALUES (?, 1, 'afk')`, [absentee]);
+	await loginAs(page, loungeBotName('strike-reban', 4));
+	expect((await tiers(page)).strike_notice).toMatchObject({ strikes: 2 });
 	// served, unseen, then banned again by a moderator: that ban is not these strikes' doing
 	await sql(`UPDATE mklounge_strikes SET cleared_at = cleared_at - INTERVAL 2 DAY WHERE player = ?`, [absentee]);
 	await sql(`UPDATE mklounge_players SET banned_until = NOW() + INTERVAL 1 DAY WHERE player = ?`, [absentee]);
 	expect((await tiers(page)).strike_notice).toBeNull();
+	await page.goto('/lounge-strikes.php');
+	await expect(page.locator('.lounge-strikes-ban')).toHaveText(/^You are banned from ranked until \d{4}-\d\d-\d\d \d\d:\d\d\.$/);
+	await expect(page.locator('.lounge-strikes-row.is-new')).toHaveCount(0);
 });
 
 test('a strike lifted before it is seen, or given before announcements existed, says nothing', async ({ page }) => {
@@ -162,21 +205,50 @@ test('a strike lifted before it is seen, or given before announcements existed, 
 	await sql(`UPDATE mklounge_strikes SET cleared_at = NOW(), cleared_reason = 'staff' WHERE player = ?`, [absentee]);
 	await sql(`INSERT INTO mklounge_strikes (player, season, reason) VALUES (?, 1, 'afk')`, [absentee]);
 	expect((await tiers(page)).strike_notice).toBeNull();
-	expect(await notifTexts(page)).not.toContainEqual(expect.stringContaining('ranked strike'));
+	expect(await notifTexts(page)).not.toContainEqual(expect.stringContaining('in ranked mode'));
 	expect(await strikeNotifs(absentee)).toBe(0);
 	await page.goto('/lounge.php');
 	await expect(page.locator('.lounge-tier').first()).toBeVisible();
 	await expect(page.locator('.lounge-strike-notice')).toHaveCount(0);
+	await page.goto('/lounge-strikes.php');
+	await expect(page.locator('.lounge-strikes-summary')).not.toContainText('You received');
+	expect((await strikeRows(page)).map(row => row[3])).toEqual(expect.arrayContaining(['Lifted by a moderator']));
 });
 
-test('with bans off and strikes that never expire, the message gives the bare count', async ({ page }) => {
+test('with bans off and strikes that never expire, the details give the bare count', async ({ page }) => {
 	await setSetting('strikes_before_ban', 0);
 	await setSetting('strike_expiry_days', 0);
 	await stageMissedMogi('strike-plain', LOUNGE_KEY_MIN + 954, 4, 1);
 	await loginAs(page, loungeBotName('strike-plain', 4));
-	expect((await tiers(page)).strike_notice).toMatchObject({ strikes: 2, total: 2, limit: 0, expires_on: null, banned_until: null });
+	expect((await tiers(page)).strike_notice).toMatchObject({ strikes: 2 });
 
-	expect(await notifTexts(page)).toContain('You received 2 ranked strikes (did not join). You now have 2 active strikes.');
-	await page.goto('/lounge.php');
-	await expect(page.locator('.lounge-strike-notice p')).toHaveText('You received 2 strikes (did not join). You now have 2 active strikes.');
+	await page.goto('/lounge-strikes.php');
+	const summary = page.locator('.lounge-strikes-summary');
+	await expect(summary).toContainText('You have 2 active strikes.');
+	await expect(summary.locator('.lounge-strikes-rules')).toHaveText('Strikes do not expire.');
+	expect((await strikeRows(page)).map(row => row[3])).toEqual(['Active', 'Active']);
+});
+
+test('a moderator picks the reason of the strikes they add, unspecified unless they say', async ({ page }) => {
+	const [player] = await createLoungeBots(1, 'strike-staff');
+	await sql(`DELETE FROM mknotifs WHERE user = ?`, [player]);
+	await sql(`INSERT IGNORE INTO mklounge_players (player, season) VALUES (?, 1)`, [player]);
+	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [player]);
+
+	await loginAs(page, 'wargor', true, 'aaaa');
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '1', reason: 'cheating' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '2', reason: 'whatever' } });
+	await page.goto('/admin-lounge.php');
+	await page.fill('#player', nom);
+	await page.locator('form:has(#player) input[type="submit"]').click();
+	await expect(page.locator('#strike-reason option')).toHaveCount(8);
+	await expect(page.locator('#strike-reason')).toHaveValue('staff');
+	const reasons: any[] = await sql(`SELECT reason FROM mklounge_strikes WHERE player = ? ORDER BY id`, [player]);
+	expect(reasons.map(r => r.reason)).toEqual(['cheating', 'staff']);
+
+	await page.context().clearCookies();
+	await loginAs(page, nom);
+	expect(await notifTexts(page)).toContain('You received 2 strikes in ranked mode');
+	await page.goto('/lounge-strikes.php');
+	expect((await strikeRows(page)).map(row => row[1])).toEqual(['Not specified', 'Cheating']);
 });
