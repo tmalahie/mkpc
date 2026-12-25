@@ -118,6 +118,8 @@
 	"home.loading": "Loading",
 	"home.worldwide": "Worldwide",
 	"home.ranked": "Ranked",
+	"home.ranked_waiting_count": "{count, plural, one {# player waiting} other {# players waiting}}",
+	"home.ranked_live_count": "{count, plural, one {# live mogi} other {# live mogis}}",
 	"news.mario_kart_pc_news": "Mario Kart PC - News",
 	"news.warning_message_youre_writing_wont": "Warning, the message you're writing won't be saved",
 	"news.draft_saved": "Draft saved",

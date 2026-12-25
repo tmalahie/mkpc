@@ -1556,6 +1556,10 @@ footer a {
 	color: white;
 }
 
+#vs_sub .ranking_badge_live {
+	background-color: #06F;
+}
+
 #final_call_to_action {
 	display: none;
 }

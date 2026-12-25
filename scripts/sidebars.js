@@ -13,7 +13,7 @@ function dispRankTab(mode) {
     if ((onlineModeId === "vs") || (onlineModeId === "ranked"))
         currenttabvs = mode;
     document.getElementById("rankings_section").className = "subsection rank_" + onlineModeId;
-    document.querySelectorAll(".ranking_tab.tab_"+onlineModeId+" .ranking_badge, .vs_sub_"+onlineModeId+" .ranking_badge").forEach(function(badge) {
+    document.querySelectorAll(".ranking_tab.tab_"+onlineModeId+" .ranking_badge, .vs_sub_"+onlineModeId+" .ranking_badge:not(.ranking_badge_live)").forEach(function(badge) {
         badge.style.display = "none";
     });
 }
