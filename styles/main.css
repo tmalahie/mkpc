@@ -1560,10 +1560,9 @@ footer a {
 	background-color: #06F;
 }
 
-/* on the first badge, so that the second one is back in its place once this one is hidden */
-#vs_sub .ranking_badge:has(+ .ranking_badge_live) {
-	margin-right: -7px;
-	z-index: 2;
+#vs_sub .ranking_badge + .ranking_badge_live {
+	margin-left: -3px;
+	z-index: 0;
 }
 
 #final_call_to_action {
