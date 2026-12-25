@@ -1083,7 +1083,7 @@ test('the full standings carry every column but the two the staff struck out', a
 	expect(headers).toEqual([
 		'Ranking', 'Name', 'Rating', 'Tier', 'Matches Played', 'Wins', 'Losses', 'Win Ratio',
 		'Best Ranking', 'Worst Ranking', 'Max Rating', 'Min Rating', 'Max Rating Gain',
-		'Max Rating Loss', 'Max Points Gain', 'Avg Points Gain', 'Last Played', '‹›',
+		'Max Rating Loss', 'Top Score', 'Avg Score', 'Last Played', '‹›',
 	]);
 	// the two they asked us to drop
 	expect(headers).not.toContain('Avg Rating Gain');
@@ -1098,7 +1098,7 @@ test('the full standings carry every column but the two the staff struck out', a
 	await more.click();
 	expect(await shown()).toEqual([...fixed, 'Best Ranking', 'Worst Ranking', 'Max Rating', 'Min Rating']);
 	await more.click();
-	expect(await shown()).toEqual([...fixed, 'Max Rating Gain', 'Max Rating Loss', 'Max Points Gain', 'Avg Points Gain', 'Last Played']);
+	expect(await shown()).toEqual([...fixed, 'Max Rating Gain', 'Max Rating Loss', 'Top Score', 'Avg Score', 'Last Played']);
 	await expect(more).toBeDisabled();
 	await page.getByTitle('Previous stats').click();
 	expect(await shown()).toContain('Best Ranking');

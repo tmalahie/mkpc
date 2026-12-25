@@ -665,9 +665,9 @@
 				value: function(p) { return p.stats ? signed(p.stats.max_gain) : null; } },
 			{ page: 3, en: 'Max Rating Loss', fr: 'Pire perte', className: 'lounge-lb-num is-down',
 				value: function(p) { return p.stats ? signed(p.stats.max_loss) : null; } },
-			{ page: 3, en: 'Max Points Gain', fr: 'Meilleur score', className: 'lounge-lb-num',
+			{ page: 3, en: 'Top Score', fr: 'Meilleur score', className: 'lounge-lb-num',
 				value: function(p) { return p.stats ? p.stats.max_score : null; } },
-			{ page: 3, en: 'Avg Points Gain', fr: 'Score moyen', className: 'lounge-lb-num',
+			{ page: 3, en: 'Avg Score', fr: 'Score moyen', className: 'lounge-lb-num',
 				value: function(p) { return p.avg_score; } },
 			{ page: 3, en: 'Last Played', fr: 'Dernier mogi', className: 'lounge-lb-num',
 				value: function(p) { return p.stats ? timeAgo(p.stats.last_played_ago) : null; } }
@@ -867,8 +867,8 @@
 			grid.appendChild(statLine('Max gain / loss', 'Gain / perte max',
 				stats ? (signed(stats.max_gain) + ' / ' + signed(stats.max_loss)) : null));
 			grid.appendChild(statLine('Points', 'Points', player.total_score));
-			grid.appendChild(statLine('Max points gain', 'Meilleur score', stats ? stats.max_score : null));
-			grid.appendChild(statLine('Avg points gain', 'Score moyen', player.avg_score));
+			grid.appendChild(statLine('Top score', 'Meilleur score', stats ? stats.max_score : null));
+			grid.appendChild(statLine('Avg score', 'Score moyen', player.avg_score));
 			grid.appendChild(statLine('Last played', 'Dernier mogi', stats ? timeAgo(stats.last_played_ago) : null));
 			grid.appendChild(statLine('First played', 'Premier mogi', stats ? timeAgo(stats.first_played_ago) : null));
 			container.appendChild(grid);
