@@ -265,17 +265,17 @@ var loungeChat = (function() {
 		post('lounge/chat.php', asked + '&players=1&lastmsg=' + lastMsg, function(data) {
 			if (asked !== target()) return;
 			ignoreList.innerHTML = '';
-			el('strong', 'lounge-chat-ignoretitle', ignoreList).textContent = text('Ignore member', 'Ignorer un membre');
+			el('p', 'lounge-chat-ignorehint', ignoreList).textContent = text('Hide the messages of:', 'Masquer les messages de :');
 			(data.players || []).forEach(function(player) {
 				var option = el('label', 'lounge-chat-ignoreplayer', ignoreList);
-				var box = el('input', '', option);
+				el('span', 'lounge-chat-ignorename', option).textContent = player.name;
+				var box = el('input', 'lounge-chat-ignoreswitch', option);
 				box.type = 'checkbox';
 				box.checked = player.ignored;
-				option.appendChild(document.createTextNode(' ' + player.name));
 				box.addEventListener('change', function() { setIgnored(box, player.id); });
 			});
 			if (!data.players || !data.players.length)
-				el('span', '', ignoreList).textContent = text('Nobody else is here yet.', 'Il n\'y a personne d\'autre pour le moment.');
+				ignoreList.firstChild.textContent = text('Nobody else is here yet.', 'Il n\'y a personne d\'autre pour le moment.');
 			setIgnoreListShown(true);
 		});
 	}
@@ -320,6 +320,10 @@ var loungeChat = (function() {
 		render();
 	}
 
+	document.addEventListener('click', function(e) {
+		if (root && !ignoreList.hidden && !ignoreList.contains(e.target) && (e.target !== ignoreButton))
+			setIgnoreListShown(false);
+	});
 	document.addEventListener('visibilitychange', function() {
 		if (!document.hidden) render();
 	});

@@ -696,8 +696,10 @@ a {
 	font-weight: bold;
 }
 
-.lounge-alerts-switch {
+.lounge-alerts-switch,
+.lounge-chat-ignoreswitch {
 	flex: none;
+	box-sizing: border-box;
 	width: 26px;
 	height: 14px;
 	border-radius: 7px;
@@ -707,7 +709,8 @@ a {
 	transition: background 0.15s, border-color 0.15s;
 }
 
-.lounge-alerts-switch::after {
+.lounge-alerts-switch::after,
+.lounge-chat-ignoreswitch::after {
 	content: "";
 	position: absolute;
 	top: 2px;
@@ -719,12 +722,14 @@ a {
 	transition: transform 0.15s, background 0.15s;
 }
 
-.lounge-alerts-toggle.is-on .lounge-alerts-switch {
+.lounge-alerts-toggle.is-on .lounge-alerts-switch,
+.lounge-chat-ignoreswitch:checked {
 	background: rgba(60, 62, 26, 0.72);
 	border-color: var(--lounge-hot);
 }
 
-.lounge-alerts-toggle.is-on .lounge-alerts-switch::after {
+.lounge-alerts-toggle.is-on .lounge-alerts-switch::after,
+.lounge-chat-ignoreswitch:checked::after {
 	background: var(--lounge-hot);
 	transform: translateX(12px);
 }
@@ -1159,7 +1164,9 @@ a {
 
 @media (prefers-reduced-motion: reduce) {
 	.lounge-alerts-switch,
-	.lounge-alerts-switch::after {
+	.lounge-alerts-switch::after,
+	.lounge-chat-ignoreswitch,
+	.lounge-chat-ignoreswitch::after {
 		transition: none;
 	}
 }
@@ -2071,28 +2078,58 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 
 .lounge-chat-ignorelist {
 	position: absolute;
-	right: 6px;
-	top: 26px;
-	max-width: calc(100% - 12px);
-	max-height: calc(100% - 32px);
+	right: 8px;
+	top: 28px;
+	min-width: 210px;
+	max-width: calc(100% - 16px);
+	max-height: calc(100% - 36px);
 	box-sizing: border-box;
 	overflow-y: auto;
-	padding: 8px 12px;
+	padding: 4px 0;
 	font-size: 13px;
-	background: var(--lounge-btn);
-	border: outset 2px var(--lounge-frame);
-	border-radius: 5px;
+	background: #1A1F35;
+	border: solid 1px var(--lounge-frame);
+	border-radius: 6px;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.6);
 }
 
-.lounge-chat-ignoretitle,
+.lounge-chat-ignorehint {
+	margin: 0;
+	padding: 5px 12px;
+	font-size: 12px;
+	color: var(--lounge-dim);
+}
+
 .lounge-chat-ignoreplayer {
-	display: block;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 7px 12px;
+	cursor: pointer;
+}
+
+.lounge-chat-ignoreplayer:hover {
+	background: var(--lounge-hair);
+}
+
+.lounge-chat-ignorename {
+	min-width: 0;
+	font-weight: bold;
 	overflow-wrap: anywhere;
 }
 
-.lounge-chat-ignoreplayer {
-	padding: 3px 0;
+/* a checkbox drawn as the alerts switch */
+.lounge-chat-ignoreswitch {
+	-webkit-appearance: none;
+	appearance: none;
+	margin: 0;
 	cursor: pointer;
+}
+
+.lounge-chat-ignoreswitch:focus-visible {
+	outline: solid 2px var(--lounge-hot);
+	outline-offset: 2px;
 }
 
 @media (max-width: 480px) {

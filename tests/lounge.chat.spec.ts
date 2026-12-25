@@ -303,6 +303,8 @@ test('the chat is folded under the queue, counts what is unread and remembers be
 	await expect(lines(page)).toHaveText(['yes']);
 	await page.getByLabel(bob.name).uncheck();
 	await expect(lines(page)).toHaveCount(4);
+	await lines(page).first().click();
+	await expect(page.getByLabel(bob.name)).toBeHidden();
 
 	await toggle.click();
 	await page.reload();
