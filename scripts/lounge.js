@@ -509,7 +509,7 @@
 					: toLanguage('you got a strike (' + strikeReasonLabel(charge.strike) + ')', 'vous avez reçu un strike (' + strikeReasonLabel(charge.strike) + ')')));
 		}
 		if (!parts.length)
-			return toLanguage('You didn\'t gain or lose any MMR.', 'Vous n\'avez ni gagné ni perdu de MMR.');
+			return toLanguage('No impact on your MMR or strike count.', 'Aucun impact sur votre MMR ou votre compteur de strikes.');
 		var text = parts.join(toLanguage(' and ', ' et '));
 		return text.charAt(0).toUpperCase() + text.slice(1) + '.';
 	}
