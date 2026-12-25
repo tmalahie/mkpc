@@ -64,8 +64,7 @@ exit(cron_job('advent-publish', function() use ($adventYear, $adventNow, $advent
 	publishAdventTrack($challenge['type'], $challenge['circuit'], isset($adventTracks[$adventDay]) ? $adventTracks[$adventDay] : null);
 	if ('active' === $challenge['status'])
 		return;
-	activateChallenge($challenge);
-	if ($id)
+	if (activateChallenge($challenge) && $id)
 		recordPublisher('mkchallenges', $challengeId, $id);
 	$published = mysql_fetch_array(mysql_query('SELECT status FROM mkchallenges WHERE id="'. $challengeId .'"'));
 	if ('active' !== $published['status'])
