@@ -27,8 +27,14 @@ foreach ($strikes as $strike) {
 }
 if ($strikes)
 	lounge_dismiss_strike_notice($id, max(array_map(function($strike) { return intval($strike['id']); }, $strikes)));
-mysql_query('DELETE FROM `mknotifs` WHERE user="'. $id .'" AND type="lounge_strike"');
 mysql_close();
+
+// The character picked before the lounge was opened, kept for the way back.
+function lounge_strikes_lounge_url($query = '') {
+	$perso = isset($_GET['perso']) ? preg_replace('#[^\w\-]#', '', $_GET['perso']) : '';
+	$params = array_filter(array($query, $perso === '' ? '' : 'perso='. $perso));
+	return htmlspecialchars('lounge.php'. ($params ? '?'. implode('&', $params) : ''));
+}
 
 function lounge_strikes_date($date, $withTime) {
 	global $language;
@@ -92,8 +98,8 @@ function lounge_strikes_status($strike) {
 	<header class="lounge-header">
 		<h1><?= t('lounge_strikes.title') ?></h1>
 		<nav class="lounge-tabs">
-			<a class="lounge-tab lounge-modlink" href="lounge.php"><?= t('lounge_strikes.back') ?></a>
-			<a class="lounge-tab lounge-modlink" href="lounge.php?tab=howitworks"><?= t('lounge_strikes.rules') ?></a>
+			<a class="lounge-tab lounge-modlink" href="<?= lounge_strikes_lounge_url() ?>"><?= t('lounge_strikes.back') ?></a>
+			<a class="lounge-tab lounge-modlink" href="<?= lounge_strikes_lounge_url('tab=howitworks') ?>"><?= t('lounge_strikes.rules') ?></a>
 		</nav>
 	</header>
 	<section class="lounge-tabpanel is-active">
@@ -148,7 +154,7 @@ foreach ($strikes as $i => $strike) {
 	echo '<tr class="'. implode(' ', $classes) .'">';
 	echo '<td class="lounge-strikes-date">'. lounge_strikes_date($strike['created_at'], true) . ($strike['news'] ? ' <span class="lounge-strikes-new">'. t('lounge_strikes.new') .'</span>' : '') .'</td>';
 	echo '<td class="lounge-strikes-reason">'. lounge_strikes_reason($strike['reason']) .'</td>';
-	echo '<td class="lounge-strikes-mogi">'. ($strike['match'] ? '<a href="lounge.php?tab=leaderboard&amp;match='. intval($strike['match']) .'">#'. intval($strike['match']) .'</a>' : '&ndash;') .'</td>';
+	echo '<td class="lounge-strikes-mogi">'. ($strike['match'] ? '<a href="'. lounge_strikes_lounge_url('tab=leaderboard&match='. intval($strike['match'])) .'">#'. intval($strike['match']) .'</a>' : '&ndash;') .'</td>';
 	$sameMogi = function($j) use ($strikes, $strike) {
 		return isset($strikes[$j]) && $strike['match'] && ($strikes[$j]['match'] === $strike['match']);
 	};
@@ -167,5 +173,6 @@ foreach ($strikes as $i => $strike) {
 <?php } ?>
 	</section>
 </div>
+<?php include('../includes/lounge/widget.php'); ?>
 </body>
 </html>

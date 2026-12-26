@@ -145,7 +145,7 @@
 		if (player.strikes > 0) {
 			var strikesLabel = document.createElement('a');
 			strikesLabel.className = 'lounge-stat lounge-stat--warn lounge-stat-link';
-			strikesLabel.href = 'lounge-strikes.php';
+			strikesLabel.href = strikesPageUrl();
 			strikesLabel.innerHTML = '<span class="lounge-stat-label">Strikes</span> <span class="lounge-stat-value">'+ player.strikes +'</span>';
 			strip.appendChild(strikesLabel);
 		}
@@ -267,6 +267,10 @@
 				kept.push(key + '=' + encodeURIComponent(params[key]));
 		}
 		return 'lounge.php?' + kept.join('&');
+	}
+
+	function strikesPageUrl() {
+		return 'lounge-strikes.php' + (mPerso ? '?perso=' + encodeURIComponent(mPerso) : '');
 	}
 
 	function lbLink(className, label, href) {
@@ -1514,7 +1518,7 @@
 		text.appendChild(document.createTextNode(' '));
 		var link = document.createElement('a');
 		link.className = 'lounge-strike-link';
-		link.href = 'lounge-strikes.php';
+		link.href = strikesPageUrl();
 		link.textContent = toLanguage('See details', 'Voir le détail');
 		text.appendChild(link);
 		box.appendChild(text);

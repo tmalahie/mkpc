@@ -101,13 +101,16 @@ test('a strike makes one short notification and lounge line, which lead to its d
 	expect(await notifTexts(page)).toContain('⚠️ You received a strike in ranked mode');
 	await expect(page.locator('#notifs-list a.notif-container', { hasText: 'in ranked mode' })).toHaveAttribute('href', 'lounge-strikes.php');
 
-	await page.goto('/lounge.php');
+	await page.goto('/lounge.php?perso=mario');
 	const message = page.locator('.lounge-strike-notice');
 	await expect(message).toHaveCount(1);
 	await expect(message.locator('p')).toHaveText('⚠️ You received a strike. Strikes give you MMR penalties and can ban you from ranked mode. See details');
 	await message.getByRole('link', { name: 'See details' }).click();
 
-	await expect(page).toHaveURL(/lounge-strikes\.php$/);
+	// the character picked for the lounge survives the trip, and a queued player keeps the lounge's mini-player
+	await expect(page).toHaveURL(/lounge-strikes\.php\?perso=mario$/);
+	await expect(page.locator('.lounge-header a').first()).toHaveAttribute('href', 'lounge.php?perso=mario');
+	expect(await page.evaluate(() => typeof (window as any).mkLoungeWidget)).toBe('object');
 	const summary = page.locator('.lounge-strikes-summary');
 	await expect(summary).toContainText('You received a strike.');
 	await expect(summary).toContainText('You have 1/3 active strikes.');
@@ -118,6 +121,7 @@ test('a strike makes one short notification and lounge line, which lead to its d
 
 	// opening the details is seeing them: nothing is announced any more
 	expect((await tiers(page)).strike_notice).toBeNull();
+	expect(await notifTexts(page)).not.toContainEqual(expect.stringContaining('in ranked mode'));
 	expect(await strikeNotifs(absentee)).toBe(0);
 	await page.goto('/lounge-strikes.php');
 	await expect(page.locator('.lounge-strikes-summary')).not.toContainText('You received');
