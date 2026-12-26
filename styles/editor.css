@@ -399,6 +399,10 @@ body.theme-dark {
 .mode-option-selected:not(.mode-option-override) .mode-option-onoverride {
 	display: none;
 }
+#traject {
+	max-width: 135px;
+}
+
 #offroad-type {
 	max-width: 120px;
 }
@@ -1146,47 +1150,6 @@ embed,#ytplayer {
 	background-color: #669FD9;
 	color: white;
 }
-.traject-manage {
-	margin-top: 15px;
-	margin-bottom: 10px;
-}
-.traject-manage a {
-	display: block;
-	text-align: center;
-	color: #210;
-	border-radius: 4px;
-	font-size: 1.2em;
-	width: 160px;
-	margin: 4px auto;
-	text-decoration: none;
-}
-.traject-manage a:nth-child(1) {
-	background-color: #7E8;
-	color: #084;
-	border: solid 1px #8A4;
-}
-.traject-manage a:nth-child(1):hover {
-	background-color: #7F8;
-	color: #0A5;
-}
-.traject-manage a:nth-child(2) {
-	background-color: #BCF;
-	color: #05A;
-	border: solid 1px #48A;
-}
-.traject-manage a:nth-child(2):hover {
-	background-color: #C9D9FF;
-	color: #17C;
-}
-.traject-manage a:nth-child(3) {
-	background-color: #F96;
-	color: #C24;
-	border: solid 1px #A84;
-}
-.traject-manage a:nth-child(3):hover {
-	background-color: #FB7;
-	color: #D35;
-}
 #traject-options h1 {
 	margin-top: 5px;
 }
@@ -1203,7 +1166,10 @@ embed,#ytplayer {
 #traject-advanced-options {
 	margin-top: 0.25em;
 	color: #666;
+	text-align: left;
+	display: inline-block;
 }
+
 .traject-info .popup-buttons {
 	margin-top: 15px;
 	margin-bottom: 5px;
@@ -1218,10 +1184,12 @@ embed,#ytplayer {
 .lapoverride-info {
 	padding: 5px;
 }
+.traject-manage,
 .lapoverride-manage {
 	margin-top: 15px;
 	margin-bottom: 10px;
 }
+.traject-manage a,
 .lapoverride-manage a {
 	display: block;
 	text-align: center;
@@ -1233,29 +1201,35 @@ embed,#ytplayer {
 	padding: 5px;
 	text-decoration: none;
 }
+#traject-btn-add,
 #lapoverride-btn-add {
 	background-color: #7E8;
 	color: #084;
 	border: solid 1px #8A4;
 }
+#traject-btn-add:hover,
 #lapoverride-btn-add:hover {
 	background-color: #7F8;
 	color: #0A5;
 }
+#traject-edit-type,
 #lapoverride-btn-edit {
 	background-color: #BCF;
 	color: #05A;
 	border: solid 1px #48A;
 }
+#traject-edit-type:hover,
 #lapoverride-btn-edit:hover {
 	background-color: #C9D9FF;
 	color: #17C;
 }
+#traject-btn-copy,
 #lapoverride-btn-copy {
 	background-color: #48c;
 	color: #BCF;
 	border: solid 1px #05A;
 }
+#traject-btn-copy:hover,
 #lapoverride-btn-copy:hover {
 	background-color: #17C;
 	color: #C9D9FF;
@@ -1269,11 +1243,13 @@ embed,#ytplayer {
 	background-color: #bdf;
 	color: #36a;
 }
+#traject-btn-remove,
 #lapoverride-btn-remove {
 	background-color: #F96;
 	color: #C24;
 	border: solid 1px #A84;
 }
+#traject-btn-remove:hover,
 #lapoverride-btn-remove:hover {
 	background-color: #FB7;
 	color: #D35;

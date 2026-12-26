@@ -1873,7 +1873,7 @@ function initRouteSelector($traject,nbRoutes) {
 	for (var i=0;i<nbRoutes;i++) {
 		var $trajectOption = document.createElement("option");
 		$trajectOption.value = i;
-		$trajectOption.innerHTML = getRouteLabel(i);
+		$trajectOption.innerHTML = getRouteName() + " " + (i+1);
 		$traject.appendChild($trajectOption);
 	}
 	var $trajectOption = document.createElement("option");
@@ -1883,6 +1883,9 @@ function initRouteSelector($traject,nbRoutes) {
 	$traject.appendChild($trajectOption);
 	$traject.selectedIndex = 0;
 }
+function routeFlags(route) {
+	return {bill: !!route.bill, redShell: !!route.redShell, blueShell: !!route.blueShell};
+}
 function initRouteBuilder(self,data,traject) {
 	self.state.point = createCircle({x:-1,y:-1,r:0.5});
 	self.state.point.classList.add("noclick");
@@ -1891,10 +1894,8 @@ function initRouteBuilder(self,data,traject) {
 	data[traject] = {points:[],closed:false};
 	self.state.data = data[traject];
 	if (oldData) {
-		if (oldData.bill)
-			data[traject].bill = true;
-		if (oldData.shell)
-			data[traject].shell = oldData.shell;
+		if (self === editorTools.aipoints)
+			Object.assign(data[traject], routeFlags(oldData));
 		for (var i=0;i<oldData.points.length;i++)
 			self.click(self,oldData.points[i],{});
 		if (oldData.closed)
@@ -2735,8 +2736,8 @@ function getTrajectSelector(key) {
 	}
 }
 function isLastCpuRoute(routes, index) {
-	return !routes[index].bill && !routes[index].shell && !routes.some(function(route, i) {
-		return i !== index && !route.bill && !route.shell;
+	return routeGroup(routes[index]) === 0 && !routes.some(function(route, i) {
+		return i !== index && routeGroup(route) === 0;
 	});
 }
 function showTrajectOptions(key) {
@@ -2766,9 +2767,8 @@ function showTrajectOptions(key) {
 	initTrajectOptions();
 	var minTrajects = 1;
 	if (key === 'items') minTrajects = 0;
-	var $links = $trajectOptions.querySelectorAll("#traject-menu a");
-	$links[1].style.display = (maxCp>1) ? "block":"none";
-	$links[2].style.display = (maxCp>minTrajects) ? "block":"none";
+	document.getElementById("traject-btn-copy").style.display = (maxCp>1) ? "block":"none";
+	document.getElementById("traject-btn-remove").style.display = (maxCp>minTrajects) ? "block":"none";
 	var $editType = document.getElementById("traject-edit-type");
 	if ($editType)
 		$editType.style.display = key === "aipoints" && !isLastCpuRoute(trajectData, editorTool.state.traject) ? "block" : "none";
@@ -2812,20 +2812,17 @@ function showTrajectAdd(editType) {
 		document.getElementById("traject-edit-title").hidden = !editType;
 		document.getElementById("traject-advanced-options").style.display = isAi ? "" : "none";
 		document.getElementById("traject-bill").checked = !!current.bill;
-		document.getElementById("traject-red-shell").checked = current.shell === "red" || current.shell === "both";
-		document.getElementById("traject-blue-shell").checked = current.shell === "blue" || current.shell === "both";
+		document.getElementById("traject-red-shell").checked = current.redShell;
+		document.getElementById("traject-blue-shell").checked = current.blueShell;
 		if (isAi)
 			$trajectList.selectedIndex = editorTool.state.traject+1;
 	}
 }
-function changeRouteType(input) {
-	if (!input.checked) return;
-	if (input.id === "traject-bill") {
-		document.getElementById("traject-red-shell").checked = false;
-		document.getElementById("traject-blue-shell").checked = false;
-	}
-	else
-		document.getElementById("traject-bill").checked = false;
+// Keep the Bullet Bill and shell groups contiguous, with shared routes in their overlap.
+function routeGroup(route) {
+	var hasShell = route.redShell || route.blueShell;
+	if (route.bill) return hasShell ? 2 : 1;
+	return hasShell ? 3 : 0;
 }
 function addTraject() {
 	var key = document.getElementById("traject-options").dataset.key;
@@ -2834,14 +2831,15 @@ function addTraject() {
 	var isAi = key === "aipoints" && !isBattle;
 	var editType = isAi && document.getElementById("traject-source").hidden;
 	var source = +document.getElementById("traject-more-list").value;
-	var bill = isAi && document.getElementById("traject-bill").checked;
-	var red = isAi && document.getElementById("traject-red-shell").checked;
-	var blue = isAi && document.getElementById("traject-blue-shell").checked;
-	var shell = red && blue ? "both" : red ? "red" : blue ? "blue" : undefined;
+	var flags = isAi && {
+		bill: document.getElementById("traject-bill").checked,
+		redShell: document.getElementById("traject-red-shell").checked,
+		blueShell: document.getElementById("traject-blue-shell").checked
+	};
 	var newTraject;
 	if (editType) {
 		var current = trajectData[editorTool.state.traject];
-		if (!!current.bill === bill && current.shell === shell) {
+		if (current.bill === flags.bill && current.redShell === flags.redShell && current.blueShell === flags.blueShell) {
 			closeTrajectOptions();
 			return;
 		}
@@ -2854,19 +2852,12 @@ function addTraject() {
 
 	var newTrajectIndex = trajectData.length;
 	if (isAi) {
-		delete newTraject.bill;
-		delete newTraject.shell;
-		if (shell)
-			newTraject.shell = shell;
-		else {
-			if (bill)
-				newTraject.bill = true;
-			newTrajectIndex = trajectData.findIndex(function(route) {
-				return route.shell || (route.bill && !newTraject.bill);
-			});
-			if (newTrajectIndex === -1)
-				newTrajectIndex = trajectData.length;
-		}
+		Object.assign(newTraject, flags);
+		newTrajectIndex = trajectData.findIndex(function(route) {
+			return routeGroup(route) > routeGroup(newTraject);
+		});
+		if (newTrajectIndex === -1)
+			newTrajectIndex = trajectData.length;
 	}
 	trajectData.splice(newTrajectIndex,0,newTraject);
 	var $trajectSelector = getTrajectSelector(key);
@@ -2920,11 +2911,10 @@ function copyTraject() {
 		var key = document.getElementById("traject-options").dataset.key;
 		var editorTool = editorTools[currentMode];
 		var trajectData = getTrajectData(editorTool,key);
-		var isBb = trajectData[m2].bill;
-		var shell = trajectData[m2].shell;
+		var destination = trajectData[m2];
 		trajectData[m2] = deepCopy(trajectData[m1]);
-		trajectData[m2].bill = isBb;
-		trajectData[m2].shell = shell;
+		if (key === "aipoints")
+			Object.assign(trajectData[m2], routeFlags(destination));
 		selectMode(currentMode);
 		changes = true;
 	}
@@ -3003,23 +2993,23 @@ function removeTraject() {
 	closeTrajectOptions();
 	changes = true;
 }
-function getRouteLabel(i, route) {
-	var label = language ? 'Route' : 'Trajet';
-	if (route && route.bill)
-		label = 'Bill';
-	else if (route && route.shell === "red")
-		label = language ? 'Red shell' : 'Carapace rouge';
-	else if (route && route.shell === "blue")
-		label = language ? 'Blue shell' : 'Carapace bleue';
-	else if (route && route.shell)
-		label = language ? 'Shell' : 'Carapace';
-	return label +' '+ (i+1);
+function getRouteName(route) {
+	if (!route) route = {};
+	if (route.bill && (route.redShell || route.blueShell))
+		return language ? 'Bill + Shell' : 'Bill + Carapace';
+	if (route.bill) return 'Bill';
+	if (route.redShell && route.blueShell)
+		return language ? 'Shell' : 'Carapace';
+	if (route.redShell) return language ? 'Red shell' : 'Carapace rouge';
+	if (route.blueShell) return language ? 'Blue shell' : 'Carapace bleue';
+	return language ? 'Route' : 'Trajet';
 }
 function getRouteLabels(aTrajects) {
-	var counts = {cpu:0, bill:0, red:0, blue:0, both:0};
+	var counts = {};
 	return aTrajects.map(function(route) {
-		var type = route.shell || (route.bill ? 'bill' : 'cpu');
-		return getRouteLabel(counts[type]++, route);
+		var name = getRouteName(route);
+		counts[name] = (counts[name] || 0) + 1;
+		return name + ' ' + counts[name];
 	});
 }
 function getLapOverrideLabel(lapId) {
@@ -5253,12 +5243,10 @@ function selectHelpTab(mode) {
 function closeHelp() {
 	document.getElementById("mask-help").close();
 }
-function showShellPathHelp() {
-	alert(language ? "Choose which shells can follow this route. Check both boxes to share it. Each color uses CPU routes if it has no path of its own. CPUs and Bullet Bills ignore shell routes. Close the loop and place it near the track."
-		: "Choisissez les carapaces qui peuvent suivre ce trajet. Cochez les deux cases pour le partager. Sans trajet spécifique, les carapaces de cette couleur suivent les trajets des ordis. Les ordis et les Bill Balls ignorent les trajets des carapaces. Fermez la boucle près de la piste.");
-}
-function showBillBallHelp() {
-	alert(language ? "If checked, this route is specific to bullet bills. When a player uses a bullet bill item, it will follow this routes instead of the default ones" : "Si coché, ce trajet s'applique uniquement aux Bill Balls : Lorsqu'un joueur utilise un Bill Ball, il suivra ce trajet au lieu des trajets par défaut");
+function showItemRouteHelp(item, itemFr) {
+	alert(language
+		? "By default, " + item + " follow CPU routes. If you check this box on one or more routes, " + item + " follow only those routes."
+		: "Par défaut, " + itemFr + " suivent les trajets des ordis. Si vous cochez cette case pour un ou plusieurs trajets, " + itemFr + " suivent uniquement ces trajets.");
 }
 function showOffroadBillBoostHelp() {
 	alert(language ? "If checked, a Bullet Bill about to expire over this off-road has its duration extended, preventing the player from being affected by the off-road when the transformation ends." : "Si activé, un Bill Ball sur le point de terminer sur l'hors-piste prolonge sa durée, évitant ainsi au joueur de subir l'effet du hors-piste à la fin de la transformation.");

@@ -739,13 +739,17 @@ function isConditionalAiOverride(lMap) {
 	var lapOverride = getCurrentLMap(lMap.parentOverrideId);
 	return (lapOverride.aipoints !== lMap.aipoints);
 }
-// Routes are stored in consecutive CPU, Bullet Bill and shell groups.
+// The Bullet Bill group follows the CPU routes and can overlap the shell group.
 // Older tracks have no shell count and use the CPU routes for both shells.
 function getShellRouteStart(lMap) {
 	return lMap.aipoints.length - (lMap.airoutesmeta?.shell || 0);
 }
+function getBillRouteEnd(lMap) {
+	var meta = lMap.airoutesmeta;
+	return meta?.bill == null ? getShellRouteStart(lMap) : meta.cpu + meta.bill;
+}
 function getBillRoutes(lMap) {
-	var end = getShellRouteStart(lMap);
+	var end = getBillRouteEnd(lMap);
 	var start = lMap.airoutesmeta.cpu < end ? lMap.airoutesmeta.cpu : 0;
 	return lMap.aipoints.slice(start, end);
 }

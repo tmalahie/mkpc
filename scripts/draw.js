@@ -121,7 +121,7 @@ var editorTools = {
 	},
 	"aipoints": {
 		"init" : function(self) {
-			self.data = [{points:[],shortcuts:[],closed:false}];
+			self.data = [{points:[],shortcuts:[],closed:false,bill:false,redShell:false,blueShell:false}];
 		},
 		"resume" : function(self) {
 			var traject = +document.getElementById("traject").value;
@@ -323,11 +323,16 @@ var editorTools = {
 			var shellTypes = [];
 			for (var i=0;i<self.data.length;i++) {
 				var iData = self.data[i];
-				if (iData.shell)
-					shellTypes.push(iData.shell);
-				else if (iData.bill)
+				// Only the saved format combines the two shell flags.
+				if (iData.redShell && iData.blueShell)
+					shellTypes.push("both");
+				else if (iData.redShell)
+					shellTypes.push("red");
+				else if (iData.blueShell)
+					shellTypes.push("blue");
+				if (iData.bill)
 					bbCount++;
-				else
+				else if (!iData.redShell && !iData.blueShell)
 					cpuCount++;
 				payload.main.aiclosed.push(iData.closed ? 1:0);
 				payload.aipoints.push(polyToData(iData.points));
@@ -375,6 +380,7 @@ var editorTools = {
 			if (routes[0] && routes[0].length && !Array.isArray(routes[0][0]))
 				routes = [routes];
 			var shellStart = routes.length - (meta.shell || 0);
+			var billEnd = meta.bill == null ? shellStart : meta.cpu + meta.bill;
 			self.data.length = routes.length;
 			for (var i=0;i<routes.length;i++) {
 				var shortcuts = [];
@@ -401,11 +407,13 @@ var editorTools = {
 						}
 					}
 				}
-				self.data[i] = {closed:closed[i]==1,shortcuts:shortcuts,points:points};
-				if (i >= shellStart)
-					self.data[i].shell = meta.shellTypes?.[i - shellStart] || "both";
-				else if (i >= meta.cpu)
-					self.data[i].bill = true;
+				var shellType = i >= shellStart ? meta.shellTypes?.[i - shellStart] || "both" : null;
+				self.data[i] = {
+					closed: closed[i] == 1, shortcuts: shortcuts, points: points,
+					bill: i >= meta.cpu && i < billEnd,
+					redShell: shellType === "red" || shellType === "both",
+					blueShell: shellType === "blue" || shellType === "both"
+				};
 			}
 		},
 		"prerestore": function() {

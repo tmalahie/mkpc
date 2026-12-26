@@ -246,7 +246,7 @@ function getCpRespawn(lastCp, lMap) {
 		if (checkpointCoords) {
 			var x0 = (checkpointCoords.A[0] + checkpointCoords.C[0])/2, y0 = (checkpointCoords.A[1] + checkpointCoords.C[1])/2;
 			var x1 = (checkpointCoords.B[0] + checkpointCoords.D[0])/2, y1 = (checkpointCoords.B[1] + checkpointCoords.D[1])/2;
-			var routeEnd = getShellRouteStart(lMap);
+			var routeEnd = getBillRouteEnd(lMap);
 			for (var i=0;i<routeEnd;i++) {
 				var aipoints = lMap.aipoints[i];
 				for (var j=0;j<aipoints.length;j++) {

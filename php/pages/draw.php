@@ -65,7 +65,7 @@ if (isset($_GET['i'])) {
 		<title><?php echo $language ? 'Create circuit':'Créer circuit'; ?> - Mario Kart PC</title> 
 		<meta charset="utf-8" />
 		<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=4" />
+		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=7" />
 		<link rel="stylesheet" type="text/css" href="styles/draw.css" />
 		<script type="text/javascript">
 		var language = <?php echo $language ? 1:0; ?>;
@@ -91,8 +91,8 @@ if (isset($_GET['i'])) {
 		<?php
 		include('../includes/o_xhr.php');
 		?>
-		<script type="text/javascript" src="scripts/editor.js?reload=5"></script>
-		<script type="text/javascript" src="scripts/draw.js?reload=1"></script>
+		<script type="text/javascript" src="scripts/editor.js?reload=10"></script>
+		<script type="text/javascript" src="scripts/draw.js?reload=3"></script>
 		<?php include('../includes/lounge/widget.php'); ?>
 	</head>
 	<body onkeydown="handleKeySortcuts(event)" onbeforeunload="return handlePageExit()" class="editor-body">
@@ -382,15 +382,10 @@ if (isset($_GET['i'])) {
 				<div id="traject-menu">
 					<div class="traject-specific traject-specific-aipoints">
 					<?php
-					echo $language ? 'This menu allows you to create several routes,
-									  thus adding diversity in CPUs behaviour.<br />
-									  For example, if you specify 2 routes,
-									  half of the CPUs will take the 1<sup>st</sup> one,
-									  and the other half will take the 2<sup>nd</sup> one.'
-								   : 'Ce menu vous permet de créer plusieurs trajets différents,
-								   	  et ainsi ajouter de la diversité dans le comportement des ordis.<br />
-									  Si vous avez spécifié 2 trajets par exemple,
-									  la moitié des ordis prendront le 1<sup>er</sup> trajet, et l\'autre motié le 2<sup>e</sup>.';
+					echo $language ? 'CPUs follow routes with all three boxes unchecked. Bullet Bills, red shells and blue shells use these routes by default.<br />
+									  If you mark routes for an item, it uses only those routes. For example, marking a route for red shells leaves blue shells on CPU routes unless you mark a route for them too.'
+								   : 'Les ordis suivent les trajets dont les trois cases sont décochées. Par défaut, les Bill Ball et les carapaces rouges et bleues suivent aussi ces trajets.<br />
+									  Si vous réservez des trajets à un objet, il suit uniquement ces trajets. Par exemple, si vous cochez uniquement la case des carapaces rouges, les carapaces bleues continuent de suivre les trajets des ordis.';
 					?>
 					</div>
 					<div class="traject-specific traject-specific-bus">
@@ -417,10 +412,10 @@ if (isset($_GET['i'])) {
 					</div>
 					<?php
 					echo '<div class="traject-manage">';
-					echo '<a href="javascript:showTrajectAdd()">'. ($language ? 'Add a route':'Ajouter un trajet') .'</a>';
-					echo '<a href="javascript:showTrajectCopy()">'. ($language ? 'Copy a route':'Copier un trajet') .'</a>';
-					echo '<a href="javascript:showTrajectRemove()">'. ($language ? 'Delete a route':'Supprimer un trajet') .'</a>';
+					echo '<a id="traject-btn-add" href="javascript:showTrajectAdd()">'. ($language ? 'Add a route':'Ajouter un trajet') .'</a>';
 					echo '<a id="traject-edit-type" href="javascript:showTrajectAdd(true)">'. ($language ? 'Edit route type':'Modifier le type de trajet') .'</a>';
+					echo '<a id="traject-btn-copy" href="javascript:showTrajectCopy()">'. ($language ? 'Copy a route':'Copier un trajet') .'</a>';
+					echo '<a id="traject-btn-remove" href="javascript:showTrajectRemove()">'. ($language ? 'Delete a route':'Supprimer un trajet') .'</a>';
 					echo '</div>';
 					?>
 				</div>
@@ -433,9 +428,9 @@ if (isset($_GET['i'])) {
 							<select id="traject-more-list"></select>
 						</div>
 						<div id="traject-advanced-options">
-							<label><input type="checkbox" id="traject-bill" onchange="changeRouteType(this)" /> <?php echo $language ? 'Route for Bullet Bill only':'Trajet pour les Bill Ball'; ?> <a href="javascript:showBillBallHelp()">[?]</a></label><br />
-							<label><input type="checkbox" id="traject-red-shell" onchange="changeRouteType(this)" /> <?php echo $language ? 'Route for red shells only':'Trajet réservé aux carapaces rouges'; ?> <a href="javascript:showShellPathHelp()">[?]</a></label><br />
-							<label><input type="checkbox" id="traject-blue-shell" onchange="changeRouteType(this)" /> <?php echo $language ? 'Route for blue shells only':'Trajet réservé aux carapaces bleues'; ?> <a href="javascript:showShellPathHelp()">[?]</a></label>
+							<label><img src="images/items/billball.png" alt="Bullet Bill" /> <input type="checkbox" id="traject-bill" /> <?php echo $language ? 'Route for Bullet Bill only':'Trajet réservé aux Bill Ball'; ?> <a href="javascript:showItemRouteHelp('Bullet Bills', 'les Bill Ball')">[?]</a></label><br />
+							<label><img src="images/items/carapacerouge.png" alt="Red shell" /> <input type="checkbox" id="traject-red-shell" /> <?php echo $language ? 'Route for red shells only':'Trajet réservé aux carapaces rouges'; ?> <a href="javascript:showItemRouteHelp('red shells', 'les carapaces rouges')">[?]</a></label><br />
+							<label><img src="images/items/carapacebleue.png" alt="Blue shell" /> <input type="checkbox" id="traject-blue-shell" /> <?php echo $language ? 'Route for blue shells only':'Trajet réservé aux carapaces bleues'; ?> <a href="javascript:showItemRouteHelp('blue shells', 'les carapaces bleues')">[?]</a></label>
 						</div>
 						<div class="popup-buttons">
 							<button class="options" onclick="initTrajectOptions()"><?php echo $language ? 'Back':'Retour'; ?></button>
@@ -1014,7 +1009,7 @@ if (isset($_GET['i'])) {
 								<li>Add a point by clicking on a line linking 2 points</li>
 								<li>Define &quot;shortcut&quot; routes from a point, which will be taken by CPUs if they have a &quot;mushroom&quot; item</li>
 							</ul>
-							Choose More… in the route list to add a route. Choose a route for red shells, blue shells or Bullet Bills. Check both shell options to share a route between the two colors."
+							Choose More… in the route list to add a route. Leave all three boxes unchecked for a CPU route. Items use CPU routes by default. If you mark one or more routes for an item, it uses only those routes."
 							:
 							"Définissez ici la trajectoire que vont suivre les karts ordis.
 							Placez d'abord le point que les ordis vont suivre en 1<sup>er</sup>, puis le point qu'ils vont suivre en 2<sup>e</sup>, et ainsi de suite.
@@ -1024,7 +1019,7 @@ if (isset($_GET['i'])) {
 								<li>Ajouter un point en cliquant sur une ligne reliant 2 points</li>
 								<li>Définir des trajets &quot;raccourci&quot; &agrave; partir d'un point, qui seront pris par les ordis s'ils ont un objet &quot;champi&quot;</li>
 							</ul>
-							Choisissez Plus… dans la liste des trajets pour ajouter un trajet. Choisissez un trajet réservé aux carapaces rouges, aux carapaces bleues ou aux Bill Balls. Cochez les deux options de carapaces pour partager un trajet entre les deux couleurs."
+							Choisissez Plus… dans la liste des trajets pour ajouter un trajet. Laissez les trois cases décochées pour un trajet d’ordi. Par défaut, les objets suivent les trajets des ordis. Si vous réservez un ou plusieurs trajets à un objet, il suit uniquement ces trajets."
 						)
 					),
 					'walls' => array(
