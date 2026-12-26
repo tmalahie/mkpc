@@ -25,44 +25,58 @@ test('the route editor saves, reloads and edits shell paths independently of Bul
     };
     const submit = () => page.locator('#traject-more button').last().click();
     await add();
-    const shell = page.locator('#traject-shell');
-    await expect(shell).not.toBeChecked();
+    const red = page.locator('#traject-red-shell');
+    const blue = page.locator('#traject-blue-shell');
+    await expect(red).not.toBeChecked();
+    await expect(blue).not.toBeChecked();
     await expect(page.locator('#traject-more-list')).toHaveValue('0');
-    await shell.check();
+    await red.check();
     await page.locator('#traject-options').screenshot({ path: testInfo.outputPath('shell-path.png') });
     await submit();
-    await expect(selector).toHaveValue('1');
     await add();
-    await expect(shell).toBeChecked();
+    await expect(red).toBeChecked();
+    await red.uncheck();
+    await blue.check();
+    await submit();
+    await add();
+    await expect(blue).toBeChecked();
     await page.locator('#traject-bill').check();
-    await expect(shell).not.toBeChecked();
+    await expect(blue).not.toBeChecked();
     await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Shell 1', 'More...']);
-    await selector.selectOption('2');
-    await selector.selectOption('-1');
-    await page.locator('#traject-edit-type').click();
-    await expect(shell).toBeChecked();
-    await submit();
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red shell 1', 'Blue shell 1', 'More...']);
     await page.locator('#save-buttons button').click();
     await expect(page.locator('.save-success')).toBeVisible();
     await page.reload();
     await page.selectOption('#mode', 'aipoints');
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Shell 1', 'More...']);
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red shell 1', 'Blue shell 1', 'More...']);
     const saved = await page.evaluate(() => (window as any).circuitData);
-    expect(saved.airoutesmeta).toEqual({ cpu: 1, bill: 1, shell: 1 });
-    expect(saved.aipoints).toEqual([points, points, points]);
+    expect(saved.airoutesmeta).toEqual({ cpu: 1, bill: 1, shell: 2, shellTypes: ['red', 'blue'] });
+    expect(saved.aipoints).toEqual([points, points, points, points]);
     await selector.selectOption('2');
     await selector.selectOption('-1');
     await page.locator('#traject-edit-type').click();
-    await shell.uncheck();
+    await expect(red).toBeChecked();
+    await expect(blue).not.toBeChecked();
+    await blue.check();
     await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Route 2', 'Bill 1', 'More...']);
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Blue shell 1', 'Shell 1', 'More...']);
+    await selector.selectOption('-1');
+    await page.locator('#traject-edit-type').click();
+    await expect(red).toBeChecked();
+    await expect(blue).toBeChecked();
+    await red.uncheck();
+    await blue.uncheck();
+    await submit();
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Route 2', 'Bill 1', 'Blue shell 1', 'More...']);
     await selector.selectOption('-1');
     await page.locator('a[href="javascript:showTrajectRemove()"]').click();
     await page.locator('#traject-less button').last().click();
     await selector.selectOption('-1');
     await page.locator('a[href="javascript:showTrajectRemove()"]').click();
     await expect(page.locator('#traject-less-list option').first()).toBeDisabled();
+    await page.locator('#traject-less button').last().click();
+    await selector.selectOption('-1');
+    await page.locator('a[href="javascript:showTrajectRemove()"]').click();
     await page.locator('#traject-less button').last().click();
     await expect(selector.locator('option')).toHaveText(['Route 1', 'More...']);
     const legacy = await page.evaluate((points) => {
@@ -73,6 +87,14 @@ test('the route editor saves, reloads and edits shell paths independently of Bul
       return payload;
     }, points);
     expect(legacy).toEqual({ main: { aiclosed: [1] }, aipoints: [points] });
+    const shared = await page.evaluate((points) => {
+      const tool = (window as any).editorTools.aipoints;
+      tool.restore(tool, { main: { aiclosed: [1, 1] }, aipoints: [points, points], airoutesmeta: { cpu: 1, bill: 0, shell: 1 } });
+      const payload = { main: {} };
+      tool.save(tool, payload);
+      return [tool.data[1].shell, payload.airoutesmeta];
+    }, points);
+    expect(shared).toEqual(['both', { cpu: 1, bill: 0, shell: 1 }]);
   } finally {
     await page.goto('/draw.php');
     const token = await page.evaluate(() => (window as any).csrf);
@@ -119,8 +141,12 @@ test('both shells follow dedicated paths, with legacy CPU fallback and no CPU ac
       choose({cpu:1, bill:0, shell:1}, [cpu, shell]),
       choose({cpu:1, bill:1, shell:1}, [cpu, bill, []]),
       choose({cpu:1, bill:1, shell:2}, [cpu, bill, [[x,y]], shell]),
+      choose({cpu:1, bill:1, shell:2, shellTypes:['blue','red']}, [cpu, bill, route(4), shell]),
+      choose({cpu:1, shell:1, shellTypes:['red']}, [cpu, shell]),
+      choose({cpu:1, shell:1, shellTypes:['blue']}, [cpu, shell]),
+      choose({cpu:1, shell:2, shellTypes:['red','blue']}, [cpu, [], shell]),
     ];
-    const next = {aipoints:[cpu,bill,shell], airoutesmeta:{cpu:1,bill:1,shell:1}};
+    const next = {aipoints:[cpu,bill,shell,route(20)], airoutesmeta:{cpu:1,bill:1,shell:2,shellTypes:['red','blue']}};
     const previous = {aipoints:[cpu,bill], airoutesmeta:{cpu:1,bill:1}};
     const lap = {type:'carapace-bleue', aimap:0, aipoint:1, ailap:0};
     getCurrentLMap = id => id ? next : previous;
@@ -132,7 +158,8 @@ test('both shells follow dedicated paths, with legacy CPU fallback and no CPU ac
   expect(results.selections).toEqual([
     [true, 0, 0, true], [true, 0, 0, true], [true, 2, 2, true],
     [true, 1, 1, true], [true, 0, 0, true], [true, 3, 3, true],
+    [true, 3, 2, true], [true, 1, 0, true], [true, 0, 1, true], [true, 0, 2, true],
   ]);
-  expect(results.intoShell).toBe(2);
+  expect(results.intoShell).toBe(3);
   expect(results.backToCpu).toBe(0);
 });

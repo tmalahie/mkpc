@@ -319,11 +319,12 @@ var editorTools = {
 		"save" : function(self,payload) {
 			payload.main.aiclosed = [];
 			payload.aipoints = [];
-			var cpuCount = 0, bbCount = 0, shellCount = 0;
+			var cpuCount = 0, bbCount = 0;
+			var shellTypes = [];
 			for (var i=0;i<self.data.length;i++) {
 				var iData = self.data[i];
 				if (iData.shell)
-					shellCount++;
+					shellTypes.push(iData.shell);
 				else if (iData.bill)
 					bbCount++;
 				else
@@ -355,12 +356,16 @@ var editorTools = {
 					payload.aishortcuts[i] = nShortcuts;
 				}
 			}
-			if (bbCount || shellCount) {
+			if (bbCount || shellTypes.length) {
 				payload.airoutesmeta = {
 					cpu: cpuCount,
 					bill: bbCount
 				};
-				if (shellCount) payload.airoutesmeta.shell = shellCount;
+				if (shellTypes.length) {
+					payload.airoutesmeta.shell = shellTypes.length;
+					if (shellTypes.some(function(type) { return type !== "both"; }))
+						payload.airoutesmeta.shellTypes = shellTypes;
+				}
 			}
 		},
 		"restore" : function(self,payload) {
@@ -398,7 +403,7 @@ var editorTools = {
 				}
 				self.data[i] = {closed:closed[i]==1,shortcuts:shortcuts,points:points};
 				if (i >= shellStart)
-					self.data[i].shell = true;
+					self.data[i].shell = meta.shellTypes?.[i - shellStart] || "both";
 				else if (i >= meta.cpu)
 					self.data[i].bill = true;
 			}

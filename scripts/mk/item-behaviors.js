@@ -998,8 +998,7 @@ var itemBehaviors = {
 								if ((course != "BB") && !fSprite.rail) {
 									var minDist = 2000;
 									var lMap = getCurrentLMap(fSprite.ailap);
-									var routes = getShellRouteRange(lMap);
-									for (var j=routes.start;j<routes.end;j++) {
+									for (var j of getShellRouteIndices(lMap, "red")) {
 										var iLocal = lMap.aipoints[j];
 										for (var k=0;k<iLocal.length;k++) {
 											var oBox = iLocal[k];

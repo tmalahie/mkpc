@@ -754,14 +754,24 @@ function isUsableShellPath(points) {
 		return pt[0] !== points[0][0] || pt[1] !== points[0][1];
 	});
 }
-function getShellRouteRange(lMap) {
+// A legacy shell count without shellTypes applies to both colors.
+// Keep absolute indices for item sync, even when the colors are interleaved.
+function getShellRouteIndices(lMap, color) {
 	var start = getShellRouteStart(lMap);
-	var end = lMap.aipoints.length;
-	for (var i=start;i<end;i++) {
-		if (isUsableShellPath(lMap.aipoints[i]))
-			return {start: start, end: end};
+	var types = lMap.airoutesmeta.shellTypes;
+	var indices = [];
+	for (var i=start;i<lMap.aipoints.length;i++) {
+		var type = types?.[i - start];
+		if ((!type || type === "both" || type === color) && isUsableShellPath(lMap.aipoints[i]))
+			indices.push(i);
 	}
-	return {start: 0, end: lMap.airoutesmeta.cpu};
+	if (!indices.length) {
+		for (var i=0;i<lMap.airoutesmeta.cpu;i++) {
+			if (!lMap.airoutesmeta.shell || isUsableShellPath(lMap.aipoints[i]))
+				indices.push(i);
+		}
+	}
+	return indices;
 }
 function initAiPoints(lMap, oKart, inc) {
 	var iPt = inc%lMap.airoutesmeta.cpu;

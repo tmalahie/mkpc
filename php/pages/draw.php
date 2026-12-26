@@ -91,8 +91,8 @@ if (isset($_GET['i'])) {
 		<?php
 		include('../includes/o_xhr.php');
 		?>
-		<script type="text/javascript" src="scripts/editor.js?reload=4"></script>
-		<script type="text/javascript" src="scripts/draw.js"></script>
+		<script type="text/javascript" src="scripts/editor.js?reload=5"></script>
+		<script type="text/javascript" src="scripts/draw.js?reload=1"></script>
 		<?php include('../includes/lounge/widget.php'); ?>
 	</head>
 	<body onkeydown="handleKeySortcuts(event)" onbeforeunload="return handlePageExit()" class="editor-body">
@@ -433,8 +433,9 @@ if (isset($_GET['i'])) {
 							<select id="traject-more-list"></select>
 						</div>
 						<div id="traject-advanced-options">
-							<label><input type="checkbox" id="traject-bill" onchange="if (this.checked) document.getElementById('traject-shell').checked = false" /> <?php echo $language ? 'Route for Bullet Bill only':'Trajet pour les Bill Ball'; ?> <a href="javascript:showBillBallHelp()">[?]</a></label><br />
-							<label><input type="checkbox" id="traject-shell" onchange="if (this.checked) document.getElementById('traject-bill').checked = false" /> <?php echo $language ? 'Shell Path':'Trajet pour les carapaces'; ?> <a href="javascript:showShellPathHelp()">[?]</a></label>
+							<label><input type="checkbox" id="traject-bill" onchange="changeRouteType(this)" /> <?php echo $language ? 'Route for Bullet Bill only':'Trajet pour les Bill Ball'; ?> <a href="javascript:showBillBallHelp()">[?]</a></label><br />
+							<label><input type="checkbox" id="traject-red-shell" onchange="changeRouteType(this)" /> <?php echo $language ? 'Route for red shells only':'Trajet réservé aux carapaces rouges'; ?> <a href="javascript:showShellPathHelp()">[?]</a></label><br />
+							<label><input type="checkbox" id="traject-blue-shell" onchange="changeRouteType(this)" /> <?php echo $language ? 'Route for blue shells only':'Trajet réservé aux carapaces bleues'; ?> <a href="javascript:showShellPathHelp()">[?]</a></label>
 						</div>
 						<div class="popup-buttons">
 							<button class="options" onclick="initTrajectOptions()"><?php echo $language ? 'Back':'Retour'; ?></button>
@@ -1013,7 +1014,7 @@ if (isset($_GET['i'])) {
 								<li>Add a point by clicking on a line linking 2 points</li>
 								<li>Define &quot;shortcut&quot; routes from a point, which will be taken by CPUs if they have a &quot;mushroom&quot; item</li>
 							</ul>
-							Choose More… in the route list to add a route. Select Shell Path for red and spiny shells only, or a Bullet Bill route for Bullet Bills only."
+							Choose More… in the route list to add a route. Choose a route for red shells, blue shells or Bullet Bills. Check both shell options to share a route between the two colors."
 							:
 							"Définissez ici la trajectoire que vont suivre les karts ordis.
 							Placez d'abord le point que les ordis vont suivre en 1<sup>er</sup>, puis le point qu'ils vont suivre en 2<sup>e</sup>, et ainsi de suite.
@@ -1023,7 +1024,7 @@ if (isset($_GET['i'])) {
 								<li>Ajouter un point en cliquant sur une ligne reliant 2 points</li>
 								<li>Définir des trajets &quot;raccourci&quot; &agrave; partir d'un point, qui seront pris par les ordis s'ils ont un objet &quot;champi&quot;</li>
 							</ul>
-							Choisissez Plus… dans la liste des trajets pour ajouter un trajet. Cochez Trajet pour les carapaces pour les carapaces rouges et bleues uniquement, ou choisissez un trajet réservé aux Bill Balls."
+							Choisissez Plus… dans la liste des trajets pour ajouter un trajet. Choisissez un trajet réservé aux carapaces rouges, aux carapaces bleues ou aux Bill Balls. Cochez les deux options de carapaces pour partager un trajet entre les deux couleurs."
 						)
 					),
 					'walls' => array(
