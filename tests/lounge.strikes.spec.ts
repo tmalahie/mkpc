@@ -116,7 +116,7 @@ test('a strike makes one short notification and lounge line, which lead to its d
 	await expect(summary).toContainText('You have 1/3 active strikes.');
 	await expect(summary).toContainText('A strike expires 30 days after it is given. At 3 active strikes, ranked is closed to you for 1 hour, and those strikes are cleared.');
 	const expiry = await expiryOf(absentee);
-	expect((await strikeRows(page))).toEqual([{ reason: 'Left a lineup in progress', mogi: expect.stringMatching(/^#\d+$/), mmr: '–', status: `Expires on ${expiry}` }]);
+	expect((await strikeRows(page))).toEqual([{ reason: 'Didn\'t join the mogi in time', mogi: expect.stringMatching(/^#\d+$/), mmr: '–', status: `Expires on ${expiry}` }]);
 	await expect(page.locator('.lounge-strikes-row.is-new .lounge-strikes-new')).toHaveText('New');
 
 	// opening the details is seeing them: nothing is announced any more
@@ -156,8 +156,8 @@ test('the two strikes of a voided mogi make one notification and one line, dismi
 	await page.goto('/lounge-strikes.php');
 	await expect(page.locator('.lounge-strikes-summary')).toContainText('Vous êtes actuellement à 2/3 strikes.');
 	expect((await strikeRows(page)).map(row => [row.reason, row.mmr, row.status])).toEqual([
-		['A quitté un lobby en cours', '-50', `Expire le ${d}/${m}/${y}`],
-		['A quitté un lobby en cours', undefined, `Expire le ${d}/${m}/${y}`]
+		['N\'a pas rejoint le mogi à temps', '-50', `Expire le ${d}/${m}/${y}`],
+		['N\'a pas rejoint le mogi à temps', undefined, `Expire le ${d}/${m}/${y}`]
 	]);
 
 	// the void's penalty is shown once for its two strikes, and given back when staff refund it
@@ -184,8 +184,8 @@ test('strikes that reach the limit show the ban on the details page', async ({ p
 		/^You reached the limit of 3 strikes: you are banned from ranked until \d{4}-\d\d-\d\d \d\d:\d\d\.$/);
 	await expect(summary).not.toContainText('You have');
 	expect((await strikeRows(page)).map(row => [row.reason, row.status])).toEqual([
-		['Left a lineup in progress', 'Cleared by the ban'],
-		['Left a lineup in progress', 'Cleared by the ban'],
+		['Didn\'t join the mogi in time', 'Cleared by the ban'],
+		['Didn\'t join the mogi in time', 'Cleared by the ban'],
 		['Inactive in the lineup', 'Cleared by the ban']
 	]);
 	await expect(page.locator('.lounge-strikes-row.is-new')).toHaveCount(2);

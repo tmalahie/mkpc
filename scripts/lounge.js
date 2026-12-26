@@ -465,7 +465,7 @@
 	}
 
 	function strikeReasonLabel(reason) {
-		if (reason === 'no_show') return toLanguage('did not join', 'pas venu');
+		if (reason === 'no_show') return toLanguage('did not join the mogi', 'n\'a pas rejoint le mogi');
 		if (reason === 'disconnect') return toLanguage('left the mogi', 'a quitté le mogi');
 		return reason;
 	}
