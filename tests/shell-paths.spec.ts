@@ -1,0 +1,138 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+test('the route editor saves, reloads and edits shell paths independently of Bullet Bills', async ({ page }, testInfo) => {
+  await page.goto('/draw.php');
+  const upload = await page.request.post('/uploadCircuit.php', {
+    multipart: { image: { name: 'map.png', mimeType: 'image/png', buffer: readFileSync('images/maps/map1.png') } },
+    maxRedirects: 0,
+  });
+  const id = new URL(upload.headers().location, page.url()).searchParams.get('i');
+  expect(id).toBeTruthy();
+  try {
+    const url = '/draw.php?i=' + id;
+    await page.goto(url);
+    await page.selectOption('#mode', 'aipoints');
+    const selector = page.locator('#traject');
+    const points = [[50, 50], [160, 50], [160, 160]];
+    await page.evaluate((points) => {
+      const tool = (window as any).editorTools.aipoints;
+      for (const [x, y] of points) tool.click(tool, { x, y }, {});
+    }, points);
+    const add = async () => {
+      await selector.selectOption('-1');
+      await page.locator('a[href="javascript:showTrajectAdd()"]').click();
+    };
+    const submit = () => page.locator('#traject-more button').last().click();
+    await add();
+    const shell = page.locator('#traject-shell');
+    await expect(shell).not.toBeChecked();
+    await expect(page.locator('#traject-more-list')).toHaveValue('0');
+    await shell.check();
+    await page.locator('#traject-options').screenshot({ path: testInfo.outputPath('shell-path.png') });
+    await submit();
+    await expect(selector).toHaveValue('1');
+    await add();
+    await expect(shell).toBeChecked();
+    await page.locator('#traject-bill').check();
+    await expect(shell).not.toBeChecked();
+    await submit();
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Shell 1', 'More...']);
+    await selector.selectOption('2');
+    await selector.selectOption('-1');
+    await page.locator('#traject-edit-type').click();
+    await expect(shell).toBeChecked();
+    await submit();
+    await page.locator('#save-buttons button').click();
+    await expect(page.locator('.save-success')).toBeVisible();
+    await page.reload();
+    await page.selectOption('#mode', 'aipoints');
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Shell 1', 'More...']);
+    const saved = await page.evaluate(() => (window as any).circuitData);
+    expect(saved.airoutesmeta).toEqual({ cpu: 1, bill: 1, shell: 1 });
+    expect(saved.aipoints).toEqual([points, points, points]);
+    await selector.selectOption('2');
+    await selector.selectOption('-1');
+    await page.locator('#traject-edit-type').click();
+    await shell.uncheck();
+    await submit();
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Route 2', 'Bill 1', 'More...']);
+    await selector.selectOption('-1');
+    await page.locator('a[href="javascript:showTrajectRemove()"]').click();
+    await page.locator('#traject-less button').last().click();
+    await selector.selectOption('-1');
+    await page.locator('a[href="javascript:showTrajectRemove()"]').click();
+    await expect(page.locator('#traject-less-list option').first()).toBeDisabled();
+    await page.locator('#traject-less button').last().click();
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'More...']);
+    const legacy = await page.evaluate((points) => {
+      const tool = (window as any).editorTools.aipoints;
+      tool.restore(tool, { main: { aiclosed: [1] }, aipoints: points });
+      const payload = { main: {} };
+      tool.save(tool, payload);
+      return payload;
+    }, points);
+    expect(legacy).toEqual({ main: { aiclosed: [1] }, aipoints: [points] });
+  } finally {
+    await page.goto('/draw.php');
+    const token = await page.evaluate(() => (window as any).csrf);
+    await page.request.get('/suppr.php?i=' + id + '&token=' + token);
+  }
+});
+
+test('both shells follow dedicated paths, with legacy CPU fallback and no CPU access to special paths', async ({ page }) => {
+  await page.goto('/mariokart.php');
+  await page.waitForFunction(() => (window as any).mkDevEvents?.some((event: any) => event.name === 'main'));
+  await page.evaluate(() => (window as any).mkDev.startRace({ map: 1 }));
+  await page.waitForFunction(() => (window as any).mkDevEvents.some((event: any) => event.type === 'raceStart'));
+  const results = await page.evaluate(() => (window as any).mkDevEval(`(() => {
+    const kart = aKarts[0];
+    const x = kart.x, y = kart.y;
+    const route = offset => [[x-30, y+offset], [x+30, y+offset], [x+30, y+100], [x-30, y+100]];
+    const cpu = route(1), bill = route(2), shell = route(12);
+    const map = getCurrentLMap(0);
+    map.aishortcuts = [];
+    function choose(airoutesmeta, aipoints) {
+      Object.assign(map, { airoutesmeta, aipoints });
+      const driver = {};
+      initAiPoints(map, driver, 2);
+      kart.using = [];
+      kart.arme = 'carapacerouge';
+      kart.roulette = 25;
+      arme(0);
+      const red = kart.using[0];
+      arme(0, false, true);
+      itemBehaviors[red.type].move(red);
+      detruit(red);
+      kart.arme = 'carapacebleue';
+      kart.roulette = 25;
+      arme(0);
+      const blue = items['carapace-bleue'].at(-1);
+      const billRoutes = getBillRoutes(map);
+      const expectedBill = airoutesmeta.bill ? bill : cpu;
+      return [driver.aipoints === cpu, red.aimap, blue.aimap, billRoutes.length === 1 && billRoutes[0] === expectedBill];
+    }
+    const selections = [
+      choose({cpu:1}, [cpu]),
+      choose({cpu:1, bill:1}, [cpu, bill]),
+      choose({cpu:1, bill:1, shell:1}, [cpu, bill, shell]),
+      choose({cpu:1, bill:0, shell:1}, [cpu, shell]),
+      choose({cpu:1, bill:1, shell:1}, [cpu, bill, []]),
+      choose({cpu:1, bill:1, shell:2}, [cpu, bill, [[x,y]], shell]),
+    ];
+    const next = {aipoints:[cpu,bill,shell], airoutesmeta:{cpu:1,bill:1,shell:1}};
+    const previous = {aipoints:[cpu,bill], airoutesmeta:{cpu:1,bill:1}};
+    const lap = {type:'carapace-bleue', aimap:0, aipoint:1, ailap:0};
+    getCurrentLMap = id => id ? next : previous;
+    setItemLap(previous, lap, 1);
+    const intoShell = lap.aimap;
+    setItemLap(next, lap, 0);
+    return { selections, intoShell, backToCpu: lap.aimap };
+  })()`));
+  expect(results.selections).toEqual([
+    [true, 0, 0, true], [true, 0, 0, true], [true, 2, 2, true],
+    [true, 1, 1, true], [true, 0, 0, true], [true, 3, 3, true],
+  ]);
+  expect(results.intoShell).toBe(2);
+  expect(results.backToCpu).toBe(0);
+});

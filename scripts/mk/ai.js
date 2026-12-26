@@ -739,6 +739,30 @@ function isConditionalAiOverride(lMap) {
 	var lapOverride = getCurrentLMap(lMap.parentOverrideId);
 	return (lapOverride.aipoints !== lMap.aipoints);
 }
+// Routes are stored in consecutive CPU, Bullet Bill and shell groups.
+// Older tracks have no shell count and use the CPU routes for both shells.
+function getShellRouteStart(lMap) {
+	return lMap.aipoints.length - (lMap.airoutesmeta?.shell || 0);
+}
+function getBillRoutes(lMap) {
+	var end = getShellRouteStart(lMap);
+	var start = lMap.airoutesmeta.cpu < end ? lMap.airoutesmeta.cpu : 0;
+	return lMap.aipoints.slice(start, end);
+}
+function isUsableShellPath(points) {
+	return points.some(function(pt) {
+		return pt[0] !== points[0][0] || pt[1] !== points[0][1];
+	});
+}
+function getShellRouteRange(lMap) {
+	var start = getShellRouteStart(lMap);
+	var end = lMap.aipoints.length;
+	for (var i=start;i<end;i++) {
+		if (isUsableShellPath(lMap.aipoints[i]))
+			return {start: start, end: end};
+	}
+	return {start: 0, end: lMap.airoutesmeta.cpu};
+}
 function initAiPoints(lMap, oKart, inc) {
 	var iPt = inc%lMap.airoutesmeta.cpu;
 	oKart.aipoints = lMap.aipoints[iPt]||[];

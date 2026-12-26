@@ -319,10 +319,12 @@ var editorTools = {
 		"save" : function(self,payload) {
 			payload.main.aiclosed = [];
 			payload.aipoints = [];
-			var cpuCount = 0, bbCount = 0;
+			var cpuCount = 0, bbCount = 0, shellCount = 0;
 			for (var i=0;i<self.data.length;i++) {
 				var iData = self.data[i];
-				if (iData.bill)
+				if (iData.shell)
+					shellCount++;
+				else if (iData.bill)
 					bbCount++;
 				else
 					cpuCount++;
@@ -353,18 +355,25 @@ var editorTools = {
 					payload.aishortcuts[i] = nShortcuts;
 				}
 			}
-			if (bbCount) {
+			if (bbCount || shellCount) {
 				payload.airoutesmeta = {
 					cpu: cpuCount,
 					bill: bbCount
 				};
+				if (shellCount) payload.airoutesmeta.shell = shellCount;
 			}
 		},
 		"restore" : function(self,payload) {
 			var meta = payload.airoutesmeta || {};
-			for (var i=0;i<payload.aipoints.length;i++) {
+			var routes = payload.aipoints;
+			var closed = payload.main.aiclosed || [];
+			if (routes[0] && routes[0].length && !Array.isArray(routes[0][0]))
+				routes = [routes];
+			var shellStart = routes.length - (meta.shell || 0);
+			self.data.length = routes.length;
+			for (var i=0;i<routes.length;i++) {
 				var shortcuts = [];
-				var points = dataToPoly(payload.aipoints[i]);
+				var points = dataToPoly(routes[i]);
 				if (payload.aishortcuts && payload.aishortcuts[i]) {
 					var aishortcuts = payload.aishortcuts[i];
 					var autoInc = 0;
@@ -387,8 +396,10 @@ var editorTools = {
 						}
 					}
 				}
-				self.data[i] = {closed:payload.main.aiclosed[i]==1,shortcuts:shortcuts,points:points};
-				if (i >= meta.cpu)
+				self.data[i] = {closed:closed[i]==1,shortcuts:shortcuts,points:points};
+				if (i >= shellStart)
+					self.data[i].shell = true;
+				else if (i >= meta.cpu)
 					self.data[i].bill = true;
 			}
 		},
@@ -396,19 +407,12 @@ var editorTools = {
 			initRouteSelector(document.getElementById("traject"),1);
 		},
 		"postrestore": function(self) {
-			var selfData = self.data;
-			var routeId = 0, wasBb = false;
+			var labels = getRouteLabels(self.data);
 			var $trajectSelector = document.getElementById("traject");
-			for (var i=1;i<selfData.length;i++) {
+			for (var i=1;i<labels.length;i++) {
 				var $trajectOption = document.createElement("option");
 				$trajectOption.value = i;
-				var isBb = selfData[i].bill;
-				routeId++;
-				if (isBb && !wasBb) {
-					routeId = 0;
-					wasBb = true;
-				}
-				$trajectOption.innerHTML = getRouteLabel(routeId, { isBb });
+				$trajectOption.textContent = labels[i];
 				$trajectSelector.insertBefore($trajectOption, $trajectSelector.lastChild);
 			}
 		},

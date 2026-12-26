@@ -275,7 +275,23 @@ function updateItemLap(lMap, fSprite, callback) {
 	if (nMap.aipoints === lMap.aipoints) return;
 	fSprite.ailapc = 0;
 	if (fSprite.aipoint >= 0 && fSprite.aimap >= 0) {
-		fSprite.aimap %= nMap.aipoints.length;
+		if ((fSprite.type === "carapace-rouge" || fSprite.type === "carapace-bleue") &&
+			(lMap.airoutesmeta?.shell || nMap.airoutesmeta?.shell)) {
+			var oldRoutes = getShellRouteRange(lMap);
+			var newRoutes = getShellRouteRange(nMap);
+			var index = Math.max(0, fSprite.aimap - oldRoutes.start);
+			var count = newRoutes.end - newRoutes.start;
+			fSprite.aimap = count ? newRoutes.start + index % count : 0;
+			// A partial path on the next lap must not trap a spiny shell on one point.
+			for (var i=0;i<count && !isUsableShellPath(nMap.aipoints[fSprite.aimap]);i++)
+				fSprite.aimap = newRoutes.start + (index + i + 1) % count;
+			if (i === count) {
+				fSprite.aipoint = -1;
+				return;
+			}
+		}
+		else
+			fSprite.aimap %= nMap.aipoints.length;
 		if (isConditionalAiOverride(lMap) || isConditionalAiOverride(nMap))
 			fSprite.aipoint = -1;
 		else

@@ -36,6 +36,10 @@ while ($circuit = mysql_fetch_array($getCircuitsData)) {
 	$mapData['startdirection'] = empty($circuitMainData->startdirection)?1:0;
 	$aipoints = $mapData['aipoints'];
 	$mapData['aipoints'] = $circuitPayload->aipoints;
+	if (isset($circuitPayload->airoutesmeta))
+		$mapData['airoutesmeta'] = $circuitPayload->airoutesmeta;
+	else
+		unset($mapData['airoutesmeta']);
 	if (isset($circuitPayload->aishortcuts))
 		$mapData['aishortcuts'] = $circuitPayload->aishortcuts;
 	if (count($mapData['aipoints']) == 1)
