@@ -418,6 +418,8 @@
 	"lounge_strikes.col_date": "Date",
 	"lounge_strikes.col_reason": "Reason",
 	"lounge_strikes.col_mogi": "Mogi",
+	"lounge_strikes.col_mmr": "MMR",
+	"lounge_strikes.refunded": "(refunded)",
 	"lounge_strikes.col_status": "Status",
 	"lounge_strikes.new": "New",
 	"lounge_strikes.reason_no_show": "Left a lineup in progress",

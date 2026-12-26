@@ -76,9 +76,12 @@ async function notifTexts(page: Page) {
 	return page.locator('#notifs-list .notif-value').allInnerTexts();
 }
 
+// one object per strike; mmr is undefined on a strike whose mogi's penalty is shown on the row above
 async function strikeRows(page: Page) {
-	return page.locator('.lounge-strikes-row').evaluateAll(rows => rows.map(row =>
-		Array.from(row.querySelectorAll('td')).map(td => (td.textContent || '').trim())));
+	return page.locator('.lounge-strikes-row').evaluateAll(rows => rows.map(row => {
+		const cell = (name: string) => row.querySelector('.lounge-strikes-' + name)?.textContent?.trim();
+		return { reason: cell('reason'), mogi: cell('mogi'), mmr: cell('mmr'), status: cell('status') };
+	}));
 }
 
 // read off the database's clock, which is the one the expiry is computed on
@@ -110,7 +113,7 @@ test('a strike makes one short notification and lounge line, which lead to its d
 	await expect(summary).toContainText('You have 1/3 active strikes.');
 	await expect(summary).toContainText('A strike expires 30 days after it is given. At 3 active strikes, ranked is closed to you for 1 hour, and those strikes are cleared.');
 	const expiry = await expiryOf(absentee);
-	expect((await strikeRows(page)).map(row => row.slice(1))).toEqual([['Left a lineup in progress', expect.stringMatching(/^#\d+$/), `Expires on ${expiry}`]]);
+	expect((await strikeRows(page))).toEqual([{ reason: 'Left a lineup in progress', mogi: expect.stringMatching(/^#\d+$/), mmr: '–', status: `Expires on ${expiry}` }]);
 	await expect(page.locator('.lounge-strikes-row.is-new .lounge-strikes-new')).toHaveText('New');
 
 	// opening the details is seeing them: nothing is announced any more
@@ -148,10 +151,15 @@ test('the two strikes of a voided mogi make one notification and one line, dismi
 	const [y, m, d] = (await expiryOf(absentee)).split('-');
 	await page.goto('/lounge-strikes.php');
 	await expect(page.locator('.lounge-strikes-summary')).toContainText('Vous êtes actuellement à 2/3 strikes.');
-	expect((await strikeRows(page)).map(row => [row[1], row[3]])).toEqual([
-		['A quitté un lobby en cours', `Expire le ${d}/${m}/${y}`],
-		['A quitté un lobby en cours', `Expire le ${d}/${m}/${y}`]
+	expect((await strikeRows(page)).map(row => [row.reason, row.mmr, row.status])).toEqual([
+		['A quitté un lobby en cours', '-50', `Expire le ${d}/${m}/${y}`],
+		['A quitté un lobby en cours', undefined, `Expire le ${d}/${m}/${y}`]
 	]);
+
+	// the void's penalty is shown once for its two strikes, and given back when staff refund it
+	await sql(`UPDATE mklounge_match_players SET mmr_adjust = -mmr_penalty WHERE player = ? AND mmr_penalty < 0`, [absentee]);
+	await page.reload();
+	expect((await strikeRows(page))[0].mmr).toBe('-50 (remboursé)');
 });
 
 test('strikes that reach the limit show the ban on the details page', async ({ page }) => {
@@ -171,7 +179,7 @@ test('strikes that reach the limit show the ban on the details page', async ({ p
 	await expect(summary.locator('.lounge-strikes-ban')).toHaveText(
 		/^You reached the limit of 3 strikes: you are banned from ranked until \d{4}-\d\d-\d\d \d\d:\d\d\.$/);
 	await expect(summary).not.toContainText('You have');
-	expect((await strikeRows(page)).map(row => [row[1], row[3]])).toEqual([
+	expect((await strikeRows(page)).map(row => [row.reason, row.status])).toEqual([
 		['Left a lineup in progress', 'Cleared by the ban'],
 		['Left a lineup in progress', 'Cleared by the ban'],
 		['Inactive in the lineup', 'Cleared by the ban']
@@ -212,7 +220,7 @@ test('a strike lifted before it is seen, or given before announcements existed, 
 	await expect(page.locator('.lounge-strike-notice')).toHaveCount(0);
 	await page.goto('/lounge-strikes.php');
 	await expect(page.locator('.lounge-strikes-summary')).not.toContainText('You received');
-	expect((await strikeRows(page)).map(row => row[3])).toEqual(expect.arrayContaining(['Lifted by a moderator']));
+	expect((await strikeRows(page)).map(row => row.status)).toEqual(expect.arrayContaining(['Lifted by a moderator']));
 });
 
 test('with bans off and strikes that never expire, the details give the bare count', async ({ page }) => {
@@ -226,7 +234,7 @@ test('with bans off and strikes that never expire, the details give the bare cou
 	const summary = page.locator('.lounge-strikes-summary');
 	await expect(summary).toContainText('You have 2 active strikes.');
 	await expect(summary.locator('.lounge-strikes-rules')).toHaveText('Strikes do not expire.');
-	expect((await strikeRows(page)).map(row => row[3])).toEqual(['Active', 'Active']);
+	expect((await strikeRows(page)).map(row => row.status)).toEqual(['Active', 'Active']);
 });
 
 test('a moderator picks the reason of the strikes they add, unspecified unless they say', async ({ page }) => {
@@ -250,5 +258,5 @@ test('a moderator picks the reason of the strikes they add, unspecified unless t
 	await loginAs(page, nom);
 	expect(await notifTexts(page)).toContain('⚠️ You received 2 strikes in ranked mode');
 	await page.goto('/lounge-strikes.php');
-	expect((await strikeRows(page)).map(row => row[1])).toEqual(['Not specified', 'Cheating']);
+	expect((await strikeRows(page)).map(row => row.reason)).toEqual(['Not specified', 'Cheating']);
 });

@@ -44,6 +44,14 @@ function lounge_strikes_duration($minutes) {
 	return t('lounge_strikes.minutes', n: $minutes);
 }
 
+function lounge_strikes_penalty($penalty) {
+	if (!$penalty)
+		return '&ndash;';
+	if ($penalty['refunded'])
+		return '<s>'. $penalty['amount'] .'</s> '. t('lounge_strikes.refunded');
+	return '<span class="lounge-strikes-loss">'. $penalty['amount'] .'</span>';
+}
+
 function lounge_strikes_reason($reason) {
 	switch ($reason) {
 	case 'no_show': return t('lounge_strikes.reason_no_show');
@@ -125,22 +133,32 @@ echo '<p class="lounge-strikes-rules">'. implode(' ', $rules) .'</p>';
 					<th><?= t('lounge_strikes.col_date') ?></th>
 					<th><?= t('lounge_strikes.col_reason') ?></th>
 					<th><?= t('lounge_strikes.col_mogi') ?></th>
+					<th><?= t('lounge_strikes.col_mmr') ?></th>
 					<th><?= t('lounge_strikes.col_status') ?></th>
 				</tr>
 			</thead>
 			<tbody>
 <?php
-foreach ($strikes as $strike) {
+foreach ($strikes as $i => $strike) {
 	$classes = array('lounge-strikes-row');
 	if ($strike['active'])
 		$classes[] = 'is-active';
 	if ($strike['news'])
 		$classes[] = 'is-new';
 	echo '<tr class="'. implode(' ', $classes) .'">';
-	echo '<td>'. lounge_strikes_date($strike['created_at'], true) . ($strike['news'] ? ' <span class="lounge-strikes-new">'. t('lounge_strikes.new') .'</span>' : '') .'</td>';
-	echo '<td>'. lounge_strikes_reason($strike['reason']) .'</td>';
-	echo '<td>'. ($strike['match'] ? '<a href="lounge.php?tab=leaderboard&amp;match='. intval($strike['match']) .'">#'. intval($strike['match']) .'</a>' : '&ndash;') .'</td>';
-	echo '<td>'. lounge_strikes_status($strike) .'</td>';
+	echo '<td class="lounge-strikes-date">'. lounge_strikes_date($strike['created_at'], true) . ($strike['news'] ? ' <span class="lounge-strikes-new">'. t('lounge_strikes.new') .'</span>' : '') .'</td>';
+	echo '<td class="lounge-strikes-reason">'. lounge_strikes_reason($strike['reason']) .'</td>';
+	echo '<td class="lounge-strikes-mogi">'. ($strike['match'] ? '<a href="lounge.php?tab=leaderboard&amp;match='. intval($strike['match']) .'">#'. intval($strike['match']) .'</a>' : '&ndash;') .'</td>';
+	$sameMogi = function($j) use ($strikes, $strike) {
+		return isset($strikes[$j]) && $strike['match'] && ($strikes[$j]['match'] === $strike['match']);
+	};
+	if (!$sameMogi($i - 1)) {
+		$span = 1;
+		while ($sameMogi($i + $span))
+			$span++;
+		echo '<td class="lounge-strikes-mmr"'. ($span > 1 ? ' rowspan="'. $span .'"' : '') .'>'. lounge_strikes_penalty($strike['mmr_penalty']) .'</td>';
+	}
+	echo '<td class="lounge-strikes-status">'. lounge_strikes_status($strike) .'</td>';
 	echo '</tr>';
 }
 ?>

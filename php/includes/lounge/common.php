@@ -2253,7 +2253,32 @@ function lounge_strike_history($playerId) {
 		$row['news'] = lounge_strike_is_news($row, $ban);
 		$strikes[] = $row;
 	}
+	$penalties = lounge_strike_mmr_penalties($playerId, array_column($strikes, 'match'));
+	foreach ($strikes as &$strike)
+		$strike['mmr_penalty'] = isset($penalties[$strike['match']]) ? $penalties[$strike['match']] : null;
+	unset($strike);
 	return $strikes;
+}
+
+// What the player lost on the mogis their strikes came from: the void or absence penalty on
+// their row, and whether staff gave it back. One per mogi, however many strikes it gave.
+function lounge_strike_mmr_penalties($playerId, $matchIds) {
+	$matchIds = array_filter(array_map('intval', $matchIds));
+	if (!$matchIds)
+		return array();
+	$res = mysql_query(
+		'SELECT `match`, mmr_penalty, mmr_adjust FROM `mklounge_match_players`
+		WHERE player="'. intval($playerId) .'" AND `match` IN ('. implode(',', array_unique($matchIds)) .')
+			AND mmr_penalty < 0'
+	);
+	$penalties = array();
+	while ($row = mysql_fetch_array($res)) {
+		$penalties[$row['match']] = array(
+			'amount' => (int) round($row['mmr_penalty']),
+			'refunded' => lounge_mmr_sql(floatval($row['mmr_adjust'])) === lounge_mmr_sql(-floatval($row['mmr_penalty']))
+		);
+	}
+	return $penalties;
 }
 
 // Up to the last strike the player was shown, so that one given in the meantime still is.

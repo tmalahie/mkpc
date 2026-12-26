@@ -409,6 +409,8 @@
 	"lounge_strikes.col_date": "Date",
 	"lounge_strikes.col_reason": "Raison",
 	"lounge_strikes.col_mogi": "Mogi",
+	"lounge_strikes.col_mmr": "MMR",
+	"lounge_strikes.refunded": "(remboursé)",
 	"lounge_strikes.col_status": "Statut",
 	"lounge_strikes.new": "Nouveau",
 	"lounge_strikes.reason_no_show": "A quitté un lobby en cours",

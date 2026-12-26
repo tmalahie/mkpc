@@ -2232,6 +2232,16 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	color: var(--lounge-dim);
 }
 
+.lounge-strikes-row .lounge-strikes-mmr {
+	vertical-align: middle;
+	white-space: nowrap;
+}
+
+.lounge-strikes-loss {
+	color: var(--lounge-bad);
+	font-weight: bold;
+}
+
 .lounge-strikes-row.is-active td {
 	color: var(--lounge-ink);
 }
