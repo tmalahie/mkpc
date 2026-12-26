@@ -1052,7 +1052,7 @@ test('a mogi being raced is listed on the home page Ranked view, with a link to 
 
 		await login(page, loungeBotName('livehome', 1), LOUNGE_BOT_PASSWORD);
 		await openHome();
-		await expect(online.locator('.action_button')).toHaveText('Back to it');
+		await expect(online.locator('.action_button')).toHaveText('Resume');
 		await expect(online.locator('.action_button')).toHaveAttribute('href', href);
 
 		await login(page);
