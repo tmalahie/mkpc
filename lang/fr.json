@@ -381,5 +381,16 @@
 	"admin_characters.delete_selected": "Supprimer {htmlCharacterNb}",
 	"admin_characters.name": "Nom :",
 	"admin_characters.baby_mario": "Bébé Mario",
-	"admin_characters.author": "Auteur :"
+	"admin_characters.author": "Auteur :",
+	"draw.route_defaults": "Les ordis suivent les trajets dont les trois cases sont décochées. Par défaut, les Bill Ball et les carapaces rouges et bleues suivent aussi ces trajets.",
+	"draw.route_item_example": "Si vous réservez des trajets à un objet, il suit uniquement ces trajets. Par exemple, si vous cochez uniquement la case des carapaces rouges, les carapaces bleues continuent de suivre les trajets des ordis.",
+	"draw.route_add": "Ajouter un trajet",
+	"draw.route_edit_type": "Modifier le type de trajet",
+	"draw.route_copy": "Copier un trajet",
+	"draw.route_delete": "Supprimer un trajet",
+	"draw.route_source": "Créer le trajet à partir de :",
+	"draw.route_bill": "Trajet réservé aux Bill Ball",
+	"draw.route_red_shell": "Trajet réservé aux carapaces rouges",
+	"draw.route_blue_shell": "Trajet réservé aux carapaces bleues",
+	"draw.route_help": "Choisissez Plus… dans la liste des trajets pour ajouter un trajet. Laissez les trois cases décochées pour un trajet d’ordi. Par défaut, les objets suivent les trajets des ordis. Si vous réservez un ou plusieurs trajets à un objet, il suit uniquement ces trajets."
 }

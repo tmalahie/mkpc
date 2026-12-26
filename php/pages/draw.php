@@ -382,10 +382,8 @@ if (isset($_GET['i'])) {
 				<div id="traject-menu">
 					<div class="traject-specific traject-specific-aipoints">
 					<?php
-					echo $language ? 'CPUs follow routes with all three boxes unchecked. Bullet Bills, red shells and blue shells use these routes by default.<br />
-									  If you mark routes for an item, it uses only those routes. For example, marking a route for red shells leaves blue shells on CPU routes unless you mark a route for them too.'
-								   : 'Les ordis suivent les trajets dont les trois cases sont décochées. Par défaut, les Bill Ball et les carapaces rouges et bleues suivent aussi ces trajets.<br />
-									  Si vous réservez des trajets à un objet, il suit uniquement ces trajets. Par exemple, si vous cochez uniquement la case des carapaces rouges, les carapaces bleues continuent de suivre les trajets des ordis.';
+					echo htmlspecialchars(t('draw.route_defaults')) .'<br />'
+						. htmlspecialchars(t('draw.route_item_example'));
 					?>
 					</div>
 					<div class="traject-specific traject-specific-bus">
@@ -412,25 +410,25 @@ if (isset($_GET['i'])) {
 					</div>
 					<?php
 					echo '<div class="traject-manage">';
-					echo '<a id="traject-btn-add" href="javascript:showTrajectAdd()">'. ($language ? 'Add a route':'Ajouter un trajet') .'</a>';
-					echo '<a id="traject-edit-type" href="javascript:showTrajectAdd(true)">'. ($language ? 'Edit route type':'Modifier le type de trajet') .'</a>';
-					echo '<a id="traject-btn-copy" href="javascript:showTrajectCopy()">'. ($language ? 'Copy a route':'Copier un trajet') .'</a>';
-					echo '<a id="traject-btn-remove" href="javascript:showTrajectRemove()">'. ($language ? 'Delete a route':'Supprimer un trajet') .'</a>';
+					echo '<a id="traject-btn-add" href="javascript:showTrajectAdd()">'. htmlspecialchars(t('draw.route_add')) .'</a>';
+					echo '<a id="traject-edit-type" href="javascript:showTrajectAdd(true)">'. htmlspecialchars(t('draw.route_edit_type')) .'</a>';
+					echo '<a id="traject-btn-copy" href="javascript:showTrajectCopy()">'. htmlspecialchars(t('draw.route_copy')) .'</a>';
+					echo '<a id="traject-btn-remove" href="javascript:showTrajectRemove()">'. htmlspecialchars(t('draw.route_delete')) .'</a>';
 					echo '</div>';
 					?>
 				</div>
 				<div id="traject-more">
-					<h1 id="traject-add-title"><?php echo $language ? 'Add a route':'Ajouter un trajet'; ?></h1>
-					<h1 id="traject-edit-title" hidden><?php echo $language ? 'Edit route type':'Modifier le type de trajet'; ?></h1>
+					<h1 id="traject-add-title"><?php echo htmlspecialchars(t('draw.route_add')); ?></h1>
+					<h1 id="traject-edit-title" hidden><?php echo htmlspecialchars(t('draw.route_edit_type')); ?></h1>
 					<div>
 						<div id="traject-source">
-							<?php echo $language ? 'Create route from:':'Créer le trajet à partir de :'; ?>
+							<?php echo htmlspecialchars(t('draw.route_source')); ?>
 							<select id="traject-more-list"></select>
 						</div>
 						<div id="traject-advanced-options">
-							<label><img src="images/items/billball.png" alt="Bullet Bill" /> <input type="checkbox" id="traject-bill" /> <?php echo $language ? 'Route for Bullet Bill only':'Trajet réservé aux Bill Ball'; ?> <a href="javascript:showItemRouteHelp('Bullet Bills', 'les Bill Ball')">[?]</a></label><br />
-							<label><img src="images/items/carapacerouge.png" alt="Red shell" /> <input type="checkbox" id="traject-red-shell" /> <?php echo $language ? 'Route for red shells only':'Trajet réservé aux carapaces rouges'; ?> <a href="javascript:showItemRouteHelp('red shells', 'les carapaces rouges')">[?]</a></label><br />
-							<label><img src="images/items/carapacebleue.png" alt="Blue shell" /> <input type="checkbox" id="traject-blue-shell" /> <?php echo $language ? 'Route for blue shells only':'Trajet réservé aux carapaces bleues'; ?> <a href="javascript:showItemRouteHelp('blue shells', 'les carapaces bleues')">[?]</a></label>
+							<label><img src="images/items/billball.png" alt="Bullet Bill" /> <input type="checkbox" id="traject-bill" /> <?php echo htmlspecialchars(t('draw.route_bill')); ?> <a href="javascript:showItemRouteHelp('Bullet Bills', 'les Bill Ball')">[?]</a></label><br />
+							<label><img src="images/items/carapacerouge.png" alt="Red shell" /> <input type="checkbox" id="traject-red-shell" /> <?php echo htmlspecialchars(t('draw.route_red_shell')); ?> <a href="javascript:showItemRouteHelp('red shells', 'les carapaces rouges')">[?]</a></label><br />
+							<label><img src="images/items/carapacebleue.png" alt="Blue shell" /> <input type="checkbox" id="traject-blue-shell" /> <?php echo htmlspecialchars(t('draw.route_blue_shell')); ?> <a href="javascript:showItemRouteHelp('blue shells', 'les carapaces bleues')">[?]</a></label>
 						</div>
 						<div class="popup-buttons">
 							<button class="options" onclick="initTrajectOptions()"><?php echo $language ? 'Back':'Retour'; ?></button>
@@ -439,7 +437,7 @@ if (isset($_GET['i'])) {
 					</div>
 				</div>
 				<div id="traject-copy">
-					<h1><?php echo $language ? 'Copy a route':'Copier un trajet'; ?></h1>
+					<h1><?php echo htmlspecialchars(t('draw.route_copy')); ?></h1>
 					<div>
 						<?php
 						echo $language ? 'This option allows you to replace one of the routes you created by another one.
@@ -462,7 +460,7 @@ if (isset($_GET['i'])) {
 					</div>
 				</div>
 				<div id="traject-less">
-					<h1><?php echo $language ? 'Delete a route':'Supprimer un trajet'; ?></h1>
+					<h1><?php echo htmlspecialchars(t('draw.route_delete')); ?></h1>
 					<div>
 						<?php echo $language ? 'Delete given route:' : 'Supprimer le trajet suivant :'; ?>
 						<select id="traject-less-list"></select>
@@ -1009,7 +1007,7 @@ if (isset($_GET['i'])) {
 								<li>Add a point by clicking on a line linking 2 points</li>
 								<li>Define &quot;shortcut&quot; routes from a point, which will be taken by CPUs if they have a &quot;mushroom&quot; item</li>
 							</ul>
-							Choose More… in the route list to add a route. Leave all three boxes unchecked for a CPU route. Items use CPU routes by default. If you mark one or more routes for an item, it uses only those routes."
+							"
 							:
 							"Définissez ici la trajectoire que vont suivre les karts ordis.
 							Placez d'abord le point que les ordis vont suivre en 1<sup>er</sup>, puis le point qu'ils vont suivre en 2<sup>e</sup>, et ainsi de suite.
@@ -1019,8 +1017,8 @@ if (isset($_GET['i'])) {
 								<li>Ajouter un point en cliquant sur une ligne reliant 2 points</li>
 								<li>Définir des trajets &quot;raccourci&quot; &agrave; partir d'un point, qui seront pris par les ordis s'ils ont un objet &quot;champi&quot;</li>
 							</ul>
-							Choisissez Plus… dans la liste des trajets pour ajouter un trajet. Laissez les trois cases décochées pour un trajet d’ordi. Par défaut, les objets suivent les trajets des ordis. Si vous réservez un ou plusieurs trajets à un objet, il suit uniquement ces trajets."
-						)
+							"
+						) . htmlspecialchars(t('draw.route_help'))
 					),
 					'walls' => array(
 						'title' => $language ? 'Walls':'Murs',
