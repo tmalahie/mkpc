@@ -582,6 +582,18 @@ include('../includes/menu.php');
 	<?php if (!$cancellations) { ?>
 	<p><?php echo t('admin_lounge.voided_none'); ?></p>
 	<?php } else { ?>
+	<?php
+	$voidActions = function($charge) {
+		return array(
+			'refund' => ($charge['penalty'] < 0) && !$charge['refunded'],
+			'lift' => $charge['strike'] && !$charge['strike_waived'],
+			'recharge' => $charge['refunded']
+		);
+	};
+	$hasVoidActions = false;
+	foreach ($cancellations as $cancellation)
+		$hasVoidActions = $hasVoidActions || in_array(true, $voidActions($cancellation['charge']));
+	?>
 	<p class="lounge-voided-help"><?php echo t('admin_lounge.voided_help'); ?></p>
 	<table class="lounge-voided-table">
 		<tr id="titres">
@@ -589,15 +601,18 @@ include('../includes/menu.php');
 			<td><?php echo t('admin_lounge.voided_reason'); ?></td>
 			<td>MMR</td>
 			<td>Strike</td>
+			<?php if ($hasVoidActions) { ?>
 			<td></td>
+			<?php } ?>
 		</tr>
 	<?php
 		$dark = false;
 		foreach ($cancellations as $cancellation) {
 			$dark = !$dark;
 			$charge = $cancellation['charge'];
-			$canRefund = ($charge['penalty'] < 0) && !$charge['refunded'];
-			$canLiftStrike = $charge['strike'] && !$charge['strike_waived'];
+			$actions = $voidActions($charge);
+			$canRefund = $actions['refund'];
+			$canLiftStrike = $actions['lift'];
 	?>
 		<tr class="<?php echo $dark ? 'fonce':'clair'; ?>" data-match="<?php echo $cancellation['id']; ?>">
 			<td><a href="lounge.php?tab=leaderboard&amp;match=<?php echo $cancellation['id']; ?>"><?php
@@ -617,6 +632,7 @@ include('../includes/menu.php');
 					echo '<s>'. t('admin_lounge.strike_charge', count: $charge['strikes'], reason: $charge['strike']) .'</s> '. t('admin_lounge.strike_lifted');
 				else
 					echo t('admin_lounge.strike_charge', count: $charge['strikes'], reason: $charge['strike']); ?></td>
+			<?php if ($hasVoidActions) { ?>
 			<td>
 				<?php if ($canRefund || $canLiftStrike) { ?>
 				<form method="post" action="admin-lounge.php">
@@ -639,6 +655,7 @@ include('../includes/menu.php');
 				</form>
 				<?php } ?>
 			</td>
+			<?php } ?>
 		</tr>
 	<?php } ?>
 	</table>

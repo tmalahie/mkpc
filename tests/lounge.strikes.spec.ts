@@ -262,3 +262,23 @@ test('a moderator picks the reason of the strikes they add, unspecified unless t
 	await page.goto('/lounge-strikes.php');
 	expect((await strikeRows(page)).map(row => row.reason)).toEqual(['Not specified', 'Cheating']);
 });
+
+test('voided mogis that leave staff nothing to do have no empty action column', async ({ page }) => {
+	const [player] = await createLoungeBots(1, 'void-noaction');
+	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [player]);
+	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code='all'`);
+	const key = LOUNGE_KEY_MIN + 955;
+	await sql(`DELETE FROM mklounge_match_players WHERE \`match\` IN (SELECT id FROM mklounge_matches WHERE privgame_key = ?)`, [key]);
+	await sql(`DELETE FROM mklounge_matches WHERE privgame_key = ?`, [key]);
+	const m: any = await sql(
+		`INSERT INTO mklounge_matches (queue, season, tier, privgame_key, mode, ended_at, cancelled_reason)
+		 VALUES (?, 1, ?, ?, 'FFA', NOW(), 'abandoned')`, [key, tier.id, key]);
+	await sql(`INSERT INTO mklounge_match_players (\`match\`, player) VALUES (?, ?)`, [m.insertId, player]);
+
+	await loginAs(page, 'wargor', true, 'aaaa');
+	await page.goto('/admin-lounge.php');
+	await page.fill('#player', nom);
+	await page.locator('form:has(#player) input[type="submit"]').click();
+	await expect(page.locator(`.lounge-voided-table tr[data-match="${m.insertId}"] td`)).toHaveCount(4);
+	await expect(page.locator('.lounge-voided-table tr#titres td')).toHaveCount(4);
+});
