@@ -91,7 +91,7 @@ function lounge_strikes_status($strike) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title><?= t('lounge_strikes.title') ?> - CT Lounge - Mario Kart PC</title>
-<link rel="stylesheet" type="text/css" href="styles/lounge.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/lounge.css?reload=2" />
 </head>
 <body>
 <div id="lounge" class="lounge-strikes-page">
