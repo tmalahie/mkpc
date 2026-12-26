@@ -17,7 +17,7 @@ lounge_tick();
 $state = lounge_get_player_state($id);
 $strikeNotice = lounge_strike_notice($id);
 if ($strikeNotice)
-	$strikeNotice['warning'] = lounge_strike_warning($id, $strikeNotice);
+	$strikeNotice['warning'] = lounge_strike_warning();
 
 // The rules gate and the entry criteria are part of the tier screen: a player who cannot
 // queue should be told why there rather than after clicking Join.
