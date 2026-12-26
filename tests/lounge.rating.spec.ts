@@ -1551,7 +1551,7 @@ test('a strike expires after a month and no longer counts towards a ban', async 
 
 	// a fourth strike would ban at three if the expired ones still counted
 	await login(page);
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '2' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'add_strikes', count: '1' } });
 	const [notBanned]: any = await sql(`SELECT banned_until, strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
 	expect(notBanned.banned_until).toBeNull();
 	expect(notBanned.strikes).toBe(2);
@@ -1563,7 +1563,7 @@ test('a strike expires after a month and no longer counts towards a ban', async 
 	await expect(page.locator('.lounge-strikes-table tr[data-strike]')).toHaveCount(2);
 
 	// the third one that counts bans, and clears only the ones that counted
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '3' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'add_strikes', count: '1' } });
 	const [banned]: any = await sql(`SELECT banned_until, strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
 	expect(banned.banned_until).not.toBeNull();
 	expect(banned.strikes).toBe(0);
@@ -1593,7 +1593,7 @@ test('staff add and lift strikes by hand', async ({ page }) => {
 	const strikes = () => sql(
 		`SELECT id, reason, added_by, cleared_reason FROM mklounge_strikes WHERE player = ? ORDER BY id`, [player]);
 
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '2' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'add_strikes', count: '2' } });
 	const added: any[] = await strikes();
 	expect(added.map(r => [r.reason, r.added_by, r.cleared_reason])).toEqual([['staff', me.id, null], ['staff', me.id, null]]);
 
@@ -1609,7 +1609,7 @@ test('staff add and lift strikes by hand', async ({ page }) => {
 	const [state]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
 	expect(state.strikes).toBe(1);
 
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '0' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'lift_all_strikes' } });
 	expect((await strikes()).map((r: any) => r.cleared_reason)).toEqual(['staff', 'staff']);
 	const logs: any[] = await sql(`SELECT log FROM mklogs WHERE log LIKE ? ORDER BY id`, [`LoungeStrikes ${player} %`]);
 	expect(logs.map(r => r.log)).toEqual([`LoungeStrikes ${player} 2`, `LoungeStrikes ${player} 1`, `LoungeStrikes ${player} 0`]);

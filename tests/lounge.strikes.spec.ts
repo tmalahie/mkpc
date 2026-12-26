@@ -244,13 +244,15 @@ test('a moderator picks the reason of the strikes they add, unspecified unless t
 	const [{ nom }]: any = await sql(`SELECT nom FROM mkjoueurs WHERE id = ?`, [player]);
 
 	await loginAs(page, 'wargor', true, 'aaaa');
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '1', reason: 'cheating' } });
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '2', reason: 'whatever' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'add_strikes', count: '1', reason: 'cheating' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'add_strikes', count: '1', reason: 'whatever' } });
 	await page.goto('/admin-lounge.php');
 	await page.fill('#player', nom);
 	await page.locator('form:has(#player) input[type="submit"]').click();
 	await expect(page.locator('#strike-reason option')).toHaveCount(8);
 	await expect(page.locator('#strike-reason')).toHaveValue('staff');
+	await expect(page.locator('#strike-count')).toHaveValue('1');
+	await expect(page.locator('.lounge-lift-all-strikes input[type="submit"]')).toHaveValue('Lift the 2 strikes');
 	const reasons: any[] = await sql(`SELECT reason FROM mklounge_strikes WHERE player = ? ORDER BY id`, [player]);
 	expect(reasons.map(r => r.reason)).toEqual(['cheating', 'staff']);
 

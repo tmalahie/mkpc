@@ -60,12 +60,13 @@ if ($target && isset($_POST['action'])) {
 		$notice = ($language ? 'Placement set to ' : 'Placement fix&eacute; &agrave; ') . round($placement)
 			. ($language ? ', current MMR ' : ', MMR actuel ') . round($after);
 		break;
-	case 'strikes':
-		$strikes = max(0, intval($_POST['strikes']));
-		lounge_set_strike_count($playerId, $strikes, $id, isset($_POST['reason']) ? $_POST['reason'] : 'staff');
+	case 'add_strikes':
+		$strikes = min(max(intval($_POST['count']), 1), LOUNGE_MAX_STAFF_STRIKES);
+		lounge_add_staff_strikes($playerId, $strikes, $id, isset($_POST['reason']) ? $_POST['reason'] : 'staff');
+		$strikes = lounge_active_strike_count($playerId);
 		loungeLog('LoungeStrikes '. $playerId .' '. $strikes);
 		$notice = ($language ? 'Strikes set to ' : 'Strikes fix&eacute;s &agrave; ') . $strikes;
-		// A count set here means what an earned one means, so it closes ranked at the same
+		// Strikes given here mean what earned ones mean, so they close ranked at the same
 		// threshold. Without this a player sat on any number of strikes and kept queueing.
 		if (lounge_apply_ban_threshold($playerId)) {
 			loungeLog('LoungeBan '. $playerId .' '. intval(lounge_setting('ban_minutes')));
@@ -73,6 +74,11 @@ if ($target && isset($_POST['action'])) {
 				? ', which reached the limit: banned from ranked and the count cleared.'
 				: ', ce qui atteint la limite&nbsp;: banni du class&eacute; et compteur remis &agrave; z&eacute;ro.';
 		}
+		break;
+	case 'lift_all_strikes':
+		lounge_lift_all_strikes($playerId);
+		loungeLog('LoungeStrikes '. $playerId .' 0');
+		$notice = ($language ? 'Strikes set to ' : 'Strikes fix&eacute;s &agrave; ') . 0;
 		break;
 	case 'lift_strike':
 		if (!lounge_lift_strike($playerId, intval($_POST['strike']))) {
@@ -343,6 +349,15 @@ main table form {
 .lounge-strikes-table td {
 	width: auto;
 }
+.lounge-lift-all-strikes, .lounge-add-strikes {
+	margin: 0 0 12px;
+}
+.lounge-add-strikes label {
+	font-weight: bold;
+}
+.lounge-add-strikes input[type="number"] {
+	width: 50px;
+}
 .lounge-waive-strike {
 	font-size: 0.85em;
 	margin-right: 4px;
@@ -447,19 +462,6 @@ include('../includes/menu.php');
 			<input type="number" name="placement" id="placement" step="1" min="0" value="<?php echo round(is_null($placement) ? $state['mmr'] : $placement); ?>" />
 			<input type="submit" class="action_button" value="<?php echo $language ? 'Apply':'Appliquer'; ?>" />
 		</form>
-		<form method="post" action="admin-lounge.php">
-			<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
-			<input type="hidden" name="action" value="strikes" />
-			<label for="strikes"><?php echo $language ? 'Set strikes to':'Fixer les strikes &agrave;'; ?></label>
-			<input type="number" name="strikes" id="strikes" min="0" value="<?php echo $state['strikes']; ?>" />
-			<label for="strike-reason"><?php echo t('admin_lounge.strike_reason_label'); ?></label>
-			<select name="reason" id="strike-reason">
-				<?php foreach (lounge_staff_strike_reasons() as $strikeReason) { ?>
-				<option value="<?php echo $strikeReason; ?>"><?php echo t('admin_lounge.strike_reason', reason: $strikeReason); ?></option>
-				<?php } ?>
-			</select>
-			<input type="submit" class="action_button" value="<?php echo $language ? 'Apply':'Appliquer'; ?>" />
-		</form>
 	</div>
 	<h3 id="ranked-ban"><?php echo t('admin_lounge.ban_title'); ?></h3>
 	<?php
@@ -552,7 +554,27 @@ include('../includes/menu.php');
 		</tr>
 	<?php } ?>
 	</table>
+	<?php if (count($activeStrikes) > 1) { ?>
+	<form method="post" action="admin-lounge.php" class="lounge-lift-all-strikes">
+		<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
+		<input type="hidden" name="action" value="lift_all_strikes" />
+		<input type="submit" class="action_button action_delete" value="<?php echo t('admin_lounge.lift_strike', count: count($activeStrikes)); ?>" />
+	</form>
 	<?php } ?>
+	<?php } ?>
+	<form method="post" action="admin-lounge.php" class="lounge-add-strikes">
+		<input type="hidden" name="player" value="<?php echo htmlspecialchars($target['nom']); ?>" />
+		<input type="hidden" name="action" value="add_strikes" />
+		<label for="strike-count"><?php echo t('admin_lounge.add_strikes_label'); ?></label>
+		<input type="number" name="count" id="strike-count" min="1" max="<?php echo LOUNGE_MAX_STAFF_STRIKES; ?>" value="1" />
+		<label for="strike-reason"><?php echo t('admin_lounge.strike_reason_label'); ?></label>
+		<select name="reason" id="strike-reason">
+			<?php foreach (lounge_staff_strike_reasons() as $strikeReason) { ?>
+			<option value="<?php echo $strikeReason; ?>"><?php echo t('admin_lounge.strike_reason', reason: $strikeReason); ?></option>
+			<?php } ?>
+		</select>
+		<input type="submit" class="action_button" value="<?php echo t('admin_lounge.add_strikes'); ?>" />
+	</form>
 	<?php
 	$cancellations = lounge_player_cancellations(intval($target['id']));
 	?>

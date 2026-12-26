@@ -67,6 +67,7 @@ define('LOUNGE_MAX_BOTS', 2);
 // how the ladder groups a mogi's races in its tables
 define('LOUNGE_RACES_PER_GP', 4);
 define('LOUNGE_CANCEL_PENALTY', 50);
+define('LOUNGE_MAX_STAFF_STRIKES', 10);
 // "si tu as raté plus de 4 courses tu prends -25, si tu as joué au moins 8 courses mais raté
 // au moins une tu prends -10": the bot races in the member's place, so their result still
 // stands and the absence is charged as a flat adjustment on top of it.
@@ -2357,14 +2358,14 @@ function lounge_staff_strike_reasons() {
 	return array('staff', 'no_show', 'disconnect', 'afk', 'targeting', 'team_play', 'lap_trolling', 'cheating');
 }
 
-function lounge_set_strike_count($playerId, $count, $staffId, $reason = 'staff') {
+function lounge_add_staff_strikes($playerId, $count, $staffId, $reason = 'staff') {
 	if (!in_array($reason, lounge_staff_strike_reasons()))
 		$reason = 'staff';
-	$active = lounge_active_strike_count($playerId);
-	if ($count > $active)
-		lounge_insert_strikes($playerId, $reason, $count - $active, null, null, $staffId);
-	elseif ($count < $active)
-		lounge_clear_strikes($playerId, 'staff', null, $active - $count);
+	lounge_insert_strikes($playerId, $reason, $count, null, null, $staffId);
+}
+
+function lounge_lift_all_strikes($playerId) {
+	return lounge_clear_strikes($playerId, 'staff');
 }
 
 function lounge_lift_strike($playerId, $strikeId) {
