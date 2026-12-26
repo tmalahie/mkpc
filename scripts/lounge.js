@@ -143,8 +143,9 @@
 		strip.appendChild(gamesLabel);
 
 		if (player.strikes > 0) {
-			var strikesLabel = document.createElement('span');
-			strikesLabel.className = 'lounge-stat lounge-stat--warn';
+			var strikesLabel = document.createElement('a');
+			strikesLabel.className = 'lounge-stat lounge-stat--warn lounge-stat-link';
+			strikesLabel.href = strikesPageUrl();
 			strikesLabel.innerHTML = '<span class="lounge-stat-label">Strikes</span> <span class="lounge-stat-value">'+ player.strikes +'</span>';
 			strip.appendChild(strikesLabel);
 		}
@@ -266,6 +267,10 @@
 				kept.push(key + '=' + encodeURIComponent(params[key]));
 		}
 		return 'lounge.php?' + kept.join('&');
+	}
+
+	function strikesPageUrl() {
+		return 'lounge-strikes.php' + (mPerso ? '?perso=' + encodeURIComponent(mPerso) : '');
 	}
 
 	function lbLink(className, label, href) {
@@ -460,7 +465,7 @@
 	}
 
 	function strikeReasonLabel(reason) {
-		if (reason === 'no_show') return toLanguage('did not join', 'pas venu');
+		if (reason === 'no_show') return toLanguage('did not join the mogi', 'n\'a pas rejoint le mogi');
 		if (reason === 'disconnect') return toLanguage('left the mogi', 'a quitté le mogi');
 		return reason;
 	}
@@ -1490,6 +1495,44 @@
 		if (data.live && data.live.length)
 			container.appendChild(liveMatchCard(data.live, mId, data.multicup_id));
 		renderVoidNotice(container, data.voided);
+		renderStrikeNotice(container, data.strike_notice);
+	}
+
+	// Players used to get strikes without noticing. Said once, until dismissed or until the
+	// details page has been opened: the server forgets the strikes up to the last one shown, and
+	// a strike lifted or expired in the meantime is never offered.
+	var strikeNoticeDismissed = 0;
+	function renderStrikeNotice(container, notice) {
+		if (!notice || (notice.id <= strikeNoticeDismissed)) return;
+		var box = document.createElement('div');
+		box.className = 'lounge-strike-notice';
+		var text = document.createElement('p');
+		var head = document.createElement('strong');
+		head.className = 'lounge-strike-head';
+		head.textContent = '⚠️ ' + ((notice.strikes > 1)
+			? toLanguage('You received ' + notice.strikes + ' strikes.', 'Vous avez reçu ' + notice.strikes + ' strikes.')
+			: toLanguage('You received a strike.', 'Vous avez reçu un strike.'));
+		text.appendChild(head);
+		if (notice.warning)
+			text.appendChild(document.createTextNode(' ' + notice.warning));
+		text.appendChild(document.createTextNode(' '));
+		var link = document.createElement('a');
+		link.className = 'lounge-strike-link';
+		link.href = strikesPageUrl();
+		link.textContent = toLanguage('See details', 'Voir le détail');
+		text.appendChild(link);
+		box.appendChild(text);
+		var close = document.createElement('button');
+		close.type = 'button';
+		close.className = 'lounge-strike-close';
+		close.textContent = 'OK';
+		close.addEventListener('click', function() {
+			strikeNoticeDismissed = Math.max(strikeNoticeDismissed, notice.id);
+			postJSON('lounge/dismiss-strike.php', 'strike=' + notice.id, function() {});
+			if (box.parentNode) box.parentNode.removeChild(box);
+		});
+		box.appendChild(close);
+		container.insertBefore(box, container.firstChild);
 	}
 
 	// A player who was not in the room when their mogi was voided would otherwise only see

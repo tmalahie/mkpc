@@ -2453,7 +2453,7 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 			ABS(TIMESTAMPDIFF(SECOND, banned_until, NOW() + INTERVAL ? MONTH + INTERVAL ? DAY)) AS drift
 		FROM mklounge_players WHERE player = ? AND season = 1`, [months, days, bot]) as any)[0];
 
-	await post({ player: nom, action: 'strikes', strikes: '1' });
+	await post({ player: nom, action: 'add_strikes', count: '1' });
 
 	expect(await ban({ ban_amount: '3', ban_unit: 'days', reason: '  ' })).toContain('Give a reason for the ban.');
 	expect(await ban({ ban_amount: '3', ban_unit: 'weeks', reason: 'griefing' })).toContain('whole number of days, months or years');
@@ -2492,7 +2492,7 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 	expect(seen.player.banned_permanently).toBe(true);
 
 	// reaching the strike threshold bans for an hour, which must not cut a permanent ban short
-	await post({ player: nom, action: 'strikes', strikes: '3' });
+	await post({ player: nom, action: 'add_strikes', count: '2' });
 	expect(Number((await banState()).permanent)).toBe(1);
 
 	// a manual ban replaces whatever ban is running, shorter included
@@ -2562,19 +2562,19 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 		`SELECT banned_until FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(banned.banned_until).not.toBeNull();
 
-	await post({ player: nom, action: 'strikes', strikes: '2' });
+	await post({ player: nom, action: 'add_strikes', count: '2' });
 	await post({ player: nom, action: 'unban' });
 	const [lifted]: any = await sql(
 		`SELECT banned_until, strikes FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(lifted.banned_until).toBeNull();
 	// strikes have their own control: lifting a ban leaves them as they are
 	expect(lifted.strikes).toBe(2);
-	await post({ player: nom, action: 'strikes', strikes: '0' });
+	await post({ player: nom, action: 'lift_all_strikes' });
 
-	// a count set by hand means what an earned one means: at the threshold it closes ranked
-	// and clears itself, rather than leaving the member on 82 strikes and still queueing
+	// strikes given by hand mean what earned ones mean: at the threshold they close ranked
+	// and clear themselves, rather than leaving the member on 82 strikes and still queueing
 	const threshold = 3;
-	await post({ player: nom, action: 'strikes', strikes: String(threshold) });
+	await post({ player: nom, action: 'add_strikes', count: String(threshold) });
 	const [struck]: any = await sql(
 		`SELECT banned_until, strikes FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(struck.banned_until).not.toBeNull();

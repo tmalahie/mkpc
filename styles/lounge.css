@@ -225,6 +225,15 @@ a {
 	color: var(--lounge-warn);
 }
 
+.lounge-stat-link {
+	color: inherit;
+	text-decoration: none;
+}
+
+.lounge-stat-link:hover .lounge-stat-value {
+	text-decoration: underline;
+}
+
 .lounge-stat--ban {
 	color: var(--lounge-bad);
 	font-weight: bold;
@@ -422,6 +431,7 @@ a {
 .lounge-draft-pick,
 .lounge-ratings-edit,
 .lounge-void-close,
+.lounge-strike-close,
 .lounge-ratings-actions button {
 	appearance: none;
 	background: var(--lounge-btn);
@@ -442,6 +452,7 @@ a {
 .lounge-draft-pick:not(:disabled):active,
 .lounge-ratings-edit:active,
 .lounge-void-close:active,
+.lounge-strike-close:active,
 .lounge-ratings-actions button:not(:disabled):active {
 	border: inset 2px var(--lounge-frame);
 }
@@ -452,6 +463,7 @@ a {
 .lounge-results-back:hover,
 .lounge-ratings-edit:hover,
 .lounge-void-close:hover,
+.lounge-strike-close:hover,
 .lounge-ratings-actions button:hover:not(:disabled) {
 	background: var(--lounge-btn-hover);
 }
@@ -1864,7 +1876,8 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 }
 
 /* A mogi voided on the player, said once on the tier screen and dismissed for good. */
-.lounge-void-notice {
+.lounge-void-notice,
+.lounge-strike-notice {
 	grid-column: 1 / -1;
 	display: flex;
 	align-items: center;
@@ -1878,17 +1891,29 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	line-height: 1.45;
 }
 
-.lounge-void-notice p {
+.lounge-void-notice p,
+.lounge-strike-notice p {
 	flex: 1;
 	margin: 0;
 }
 
-.lounge-void-link {
+/* A strike, said the same way, in the colour the strip gives the strike count. */
+.lounge-strike-notice {
+	border-color: var(--lounge-warn);
+}
+
+.lounge-strike-head {
+	color: var(--lounge-warn);
+}
+
+.lounge-void-link,
+.lounge-strike-link {
 	color: var(--lounge-hot);
 	white-space: nowrap;
 }
 
-.lounge-void-close {
+.lounge-void-close,
+.lounge-strike-close {
 	flex: none;
 }
 
@@ -2145,4 +2170,96 @@ td.lounge-results-place.is-bronze { color: #e0904a; }
 	.lounge-chat-input {
 		font-size: 16px;
 	}
+}
+
+/* lounge-strikes.php: where the strike notification and the lounge's strike line lead. */
+.lounge-strikes-page .lounge-tabpanel {
+	max-width: 860px;
+}
+
+.lounge-strikes-summary {
+	margin-bottom: 18px;
+	padding: 4px 14px;
+	border: outset 2px var(--lounge-warn);
+	border-radius: 5px;
+	background: var(--lounge-panel);
+	line-height: 1.45;
+}
+
+.lounge-strikes-summary p {
+	margin: 8px 0;
+}
+
+.lounge-strikes-summary .lounge-strike-head {
+	font-weight: bold;
+}
+
+.lounge-strikes-ban {
+	color: var(--lounge-bad);
+}
+
+.lounge-strikes-rules {
+	color: var(--lounge-dim);
+	font-size: 13px;
+}
+
+.lounge-strikes-history {
+	width: 100%;
+	border-collapse: collapse;
+	background: var(--lounge-panel);
+	border: outset 2px var(--lounge-frame);
+	border-radius: 5px;
+	font-size: 13px;
+	font-variant-numeric: tabular-nums;
+}
+
+.lounge-strikes-history th {
+	font-family: var(--lounge-mono);
+	font-size: 11px;
+	font-weight: normal;
+	letter-spacing: 0.07em;
+	text-transform: uppercase;
+	text-align: left;
+	color: var(--lounge-legend);
+	background: rgba(34, 34, 85, 0.55);
+	padding: 5px 10px;
+	border-bottom: solid 1px var(--lounge-frame);
+}
+
+.lounge-strikes-row td {
+	padding: 6px 10px;
+	border-bottom: solid 1px var(--lounge-hair);
+	color: var(--lounge-dim);
+}
+
+.lounge-strikes-row .lounge-strikes-mmr {
+	vertical-align: middle;
+	white-space: nowrap;
+}
+
+.lounge-strikes-loss {
+	color: var(--lounge-bad);
+	font-weight: bold;
+}
+
+.lounge-strikes-row.is-active td {
+	color: var(--lounge-ink);
+}
+
+.lounge-strikes-row.is-new td {
+	background: rgba(240, 180, 74, 0.10);
+}
+
+.lounge-strikes-new {
+	margin-left: 6px;
+	padding: 0 5px;
+	border-radius: 3px;
+	background: var(--lounge-warn);
+	color: #1A1300;
+	font-size: 11px;
+	font-weight: bold;
+}
+
+.lounge-strikes-empty {
+	color: var(--lounge-dim);
 }

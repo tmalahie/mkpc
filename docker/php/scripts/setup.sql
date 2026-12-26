@@ -1205,6 +1205,7 @@ CREATE TABLE `mklounge_strikes` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `cleared_at` timestamp NULL DEFAULT NULL,
   `cleared_reason` varchar(16) DEFAULT NULL,
+  `notice` tinyint(1) DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `player` (`player`,`season`,`cleared_at`,`created_at`),
   KEY `match` (`match`,`player`)
@@ -1432,7 +1433,7 @@ CREATE TABLE `mknotifmute` (
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mknotifs` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `type` enum('answer_comment','answer_forum','circuit_comment','news_moderated','news_comment','answer_newscom','forum_mention','forum_quote','follower_topic','follower_circuit','follower_news','follower_perso','new_followtopic','new_followuser','currently_online','challenge_moderated','follower_challenge','new_record','new_reaction','admin_report','award','ranked_match_ready','lounge_queue') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,
+  `type` enum('answer_comment','answer_forum','circuit_comment','news_moderated','news_comment','answer_newscom','forum_mention','forum_quote','follower_topic','follower_circuit','follower_news','follower_perso','new_followtopic','new_followuser','currently_online','challenge_moderated','follower_challenge','new_record','new_reaction','admin_report','award','ranked_match_ready','lounge_queue','lounge_strike') CHARACTER SET latin1 COLLATE latin1_swedish_ci NOT NULL,
   `user` int(10) unsigned DEFAULT NULL,
   `identifiant` int(10) unsigned DEFAULT NULL,
   `identifiant2` int(10) unsigned DEFAULT NULL,
@@ -2481,3 +2482,4 @@ INSERT INTO mkmigrations SET name="20261220-1800-analytics.sql";
 INSERT INTO mkmigrations SET name="20261221-1800-knockout-game-mode.php";
 INSERT INTO mkmigrations SET name="20261223-1900-online-sync-order.sql";
 INSERT INTO mkmigrations SET name="20261224-1200-translatable-awards.php";
+INSERT INTO mkmigrations SET name="20261225-1800-lounge-strike-notices.sql";
