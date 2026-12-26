@@ -576,7 +576,7 @@
 				if (match.players[j].id === me) mine = true;
 			}
 			var watch = lbLink('lounge-live-watch',
-				mine ? toLanguage('Back to it', 'Y retourner') : toLanguage('Watch', 'Regarder'),
+				mine ? toLanguage('Resume', 'Reprendre') : toLanguage('Watch', 'Regarder'),
 				'online.php?mid=' + multicupId + '&ranked&key=' + match.key);
 			watch.target = '_top';
 			var race = Math.min(match.race + 1, match.races);

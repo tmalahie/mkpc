@@ -823,7 +823,7 @@ $placeholderPath = 'images/pages/pixel.png';
 					$loungeUrl = 'online.php?mid='. $loungeMulticup .'&ranked';
 					echo '<div class="ranking_current" id="ranking_current_ranked">';
 					echo t('home.currently_online');
-					echo '<ul class="ranking_list_game ranking_list_lounge">';
+					echo '<ul class="ranking_list_game">';
 					foreach ($loungeQueues as $loungeQueue)
 						print_lounge_line($loungeQueue['label'], $loungeQueue['players'], $loungeQueue['members'], $loungeUrl, t('home.join'));
 					foreach ($loungeLive as $loungeMatch) {
