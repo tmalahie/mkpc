@@ -719,7 +719,7 @@
 				$notifsData[$i]['content'] = $namesJoined .' '. $verb .' <strong>'. htmlspecialchars($notifData['title']) .'</strong>';
 				break;
 			case 'lounge_strike':
-				$notifsData[$i]['content'] = t('notifs.lounge_strike', count: $notifData['strike_notice']['strikes']);
+				$notifsData[$i]['content'] = '⚠️ '. t('notifs.lounge_strike', count: $notifData['strike_notice']['strikes']);
 				break;
 			case 'new_record':
 				include_once('circuitNames.php');

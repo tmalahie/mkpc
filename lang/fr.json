@@ -402,6 +402,8 @@
 	"lounge_strikes.minutes": "{n, plural, one {# minute} other {# minutes}}",
 	"lounge_strikes.hours": "{n, plural, one {# heure} other {# heures}}",
 	"lounge_strikes.days": "{n, plural, one {# jour} other {# jours}}",
+	"lounge_strikes.warning": "Vous êtes maintenant à {total}/{limit} strikes : à {limit}, vous serez banni du mode classé pendant {duration}.",
+	"lounge_strikes.warning_banned": "Vous avez atteint {limit} strikes : vous êtes banni du mode classé pendant {duration}.",
 	"lounge_strikes.history": "Strikes de la saison",
 	"lounge_strikes.empty": "Vous n'avez reçu aucun strike cette saison.",
 	"lounge_strikes.col_date": "Date",

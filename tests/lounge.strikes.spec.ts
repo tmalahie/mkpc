@@ -95,13 +95,13 @@ test('a strike makes one short notification and lounge line, which lead to its d
 	expect((await tiers(page)).strike_notice).toMatchObject({ strikes: 1 });
 	expect(await strikeNotifs(absentee)).toBe(1);
 
-	expect(await notifTexts(page)).toContain('You received a strike in ranked mode');
+	expect(await notifTexts(page)).toContain('⚠️ You received a strike in ranked mode');
 	await expect(page.locator('#notifs-list a.notif-container', { hasText: 'in ranked mode' })).toHaveAttribute('href', 'lounge-strikes.php');
 
 	await page.goto('/lounge.php');
 	const message = page.locator('.lounge-strike-notice');
 	await expect(message).toHaveCount(1);
-	await expect(message.locator('p')).toHaveText('You received a strike. See details');
+	await expect(message.locator('p')).toHaveText('⚠️ You received a strike. You now have 1/3 strikes: at 3, you are banned from ranked mode for 1 hour. See details');
 	await message.getByRole('link', { name: 'See details' }).click();
 
 	await expect(page).toHaveURL(/lounge-strikes\.php$/);
@@ -134,11 +134,11 @@ test('the two strikes of a voided mogi make one notification and one line, dismi
 	expect(notice).toMatchObject({ strikes: 2 });
 	expect(await strikeNotifs(absentee)).toBe(1);
 
-	expect((await notifTexts(page)).filter(text => text.includes('strike'))).toEqual(['Vous avez reçu 2 strikes en mode classé']);
+	expect((await notifTexts(page)).filter(text => text.includes('strike'))).toEqual(['⚠️ Vous avez reçu 2 strikes en mode classé']);
 
 	await page.goto('/lounge.php');
 	const message = page.locator('.lounge-strike-notice');
-	await expect(message.locator('p')).toHaveText('Vous avez reçu 2 strikes. Voir le détail');
+	await expect(message.locator('p')).toHaveText('⚠️ Vous avez reçu 2 strikes. Vous êtes maintenant à 2/3 strikes : à 3, vous serez banni du mode classé pendant 1 heure. Voir le détail');
 	await message.getByRole('button', { name: 'OK' }).click();
 	await expect(message).toHaveCount(0);
 	await expect.poll(async () => (await tiers(page)).strike_notice).toBeNull();
@@ -162,8 +162,8 @@ test('strikes that reach the limit show the ban on the details page', async ({ p
 	await loginAs(page, loungeBotName('strike-ban', 4));
 	const { strike_notice: notice, player } = await tiers(page);
 	expect(player.banned_until).not.toBeNull();
-	expect(notice).toMatchObject({ strikes: 2 });
-	expect(await notifTexts(page)).toContain('You received 2 strikes in ranked mode');
+	expect(notice).toMatchObject({ strikes: 2, warning: 'You reached 3 strikes: you are banned from ranked mode for 1 hour.' });
+	expect(await notifTexts(page)).toContain('⚠️ You received 2 strikes in ranked mode');
 
 	await page.goto('/lounge-strikes.php');
 	const summary = page.locator('.lounge-strikes-summary');
@@ -220,7 +220,7 @@ test('with bans off and strikes that never expire, the details give the bare cou
 	await setSetting('strike_expiry_days', 0);
 	await stageMissedMogi('strike-plain', LOUNGE_KEY_MIN + 954, 4, 1);
 	await loginAs(page, loungeBotName('strike-plain', 4));
-	expect((await tiers(page)).strike_notice).toMatchObject({ strikes: 2 });
+	expect((await tiers(page)).strike_notice).toMatchObject({ strikes: 2, warning: null });
 
 	await page.goto('/lounge-strikes.php');
 	const summary = page.locator('.lounge-strikes-summary');
@@ -248,7 +248,7 @@ test('a moderator picks the reason of the strikes they add, unspecified unless t
 
 	await page.context().clearCookies();
 	await loginAs(page, nom);
-	expect(await notifTexts(page)).toContain('You received 2 strikes in ranked mode');
+	expect(await notifTexts(page)).toContain('⚠️ You received 2 strikes in ranked mode');
 	await page.goto('/lounge-strikes.php');
 	expect((await strikeRows(page)).map(row => row[1])).toEqual(['Not specified', 'Cheating']);
 });

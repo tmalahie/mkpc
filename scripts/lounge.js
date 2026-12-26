@@ -1505,10 +1505,12 @@
 		var text = document.createElement('p');
 		var head = document.createElement('strong');
 		head.className = 'lounge-strike-head';
-		head.textContent = (notice.strikes > 1)
+		head.textContent = '⚠️ ' + ((notice.strikes > 1)
 			? toLanguage('You received ' + notice.strikes + ' strikes.', 'Vous avez reçu ' + notice.strikes + ' strikes.')
-			: toLanguage('You received a strike.', 'Vous avez reçu un strike.');
+			: toLanguage('You received a strike.', 'Vous avez reçu un strike.'));
 		text.appendChild(head);
+		if (notice.warning)
+			text.appendChild(document.createTextNode(' ' + notice.warning));
 		text.appendChild(document.createTextNode(' '));
 		var link = document.createElement('a');
 		link.className = 'lounge-strike-link';

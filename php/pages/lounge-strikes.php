@@ -36,14 +36,6 @@ function lounge_strikes_date($date, $withTime) {
 	return $local->format(($language ? 'Y-m-d' : 'd/m/Y') . ($withTime ? ' H:i' : ''));
 }
 
-function lounge_strikes_duration($minutes) {
-	if (!($minutes % 1440))
-		return t('lounge_strikes.days', n: $minutes / 1440);
-	if (!($minutes % 60))
-		return t('lounge_strikes.hours', n: $minutes / 60);
-	return t('lounge_strikes.minutes', n: $minutes);
-}
-
 function lounge_strikes_reason($reason) {
 	switch ($reason) {
 	case 'no_show': return t('lounge_strikes.reason_no_show');

@@ -2222,14 +2222,36 @@ function lounge_strike_notice($playerId) {
 		ORDER BY id'
 	);
 	$ban = lounge_player_ban($playerId);
-	$notice = array('id' => 0, 'strikes' => 0);
+	$notice = array('id' => 0, 'strikes' => 0, 'banned' => false);
 	while ($row = mysql_fetch_array($res)) {
 		if (lounge_strike_is_news($row, $ban)) {
 			$notice['id'] = intval($row['id']);
 			$notice['strikes']++;
+			if ($row['cleared_reason'] === 'ban')
+				$notice['banned'] = true;
 		}
 	}
 	return $notice['strikes'] ? $notice : null;
+}
+
+function lounge_strikes_duration($minutes) {
+	if (!($minutes % 1440))
+		return t('lounge_strikes.days', n: $minutes / 1440);
+	if (!($minutes % 60))
+		return t('lounge_strikes.hours', n: $minutes / 60);
+	return t('lounge_strikes.minutes', n: $minutes);
+}
+
+// What the lounge says under a strike notice, so a player who does not know strikes learns
+// what they lead to.
+function lounge_strike_warning($playerId, $notice) {
+	$limit = intval(lounge_setting('strikes_before_ban'));
+	if (!$limit)
+		return null;
+	$duration = lounge_strikes_duration(intval(lounge_setting('ban_minutes')));
+	if ($notice['banned'])
+		return t('lounge_strikes.warning_banned', limit: $limit, duration: $duration);
+	return t('lounge_strikes.warning', total: lounge_active_strike_count($playerId), limit: $limit, duration: $duration);
 }
 
 // The player's strikes this season, the newest first, each with whether it is news to them.

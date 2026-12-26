@@ -411,6 +411,8 @@
 	"lounge_strikes.minutes": "{n, plural, one {# minute} other {# minutes}}",
 	"lounge_strikes.hours": "{n, plural, one {# hour} other {# hours}}",
 	"lounge_strikes.days": "{n, plural, one {# day} other {# days}}",
+	"lounge_strikes.warning": "You now have {total}/{limit} strikes: at {limit}, you are banned from ranked mode for {duration}.",
+	"lounge_strikes.warning_banned": "You reached {limit} strikes: you are banned from ranked mode for {duration}.",
 	"lounge_strikes.history": "This season's strikes",
 	"lounge_strikes.empty": "You have received no strike this season.",
 	"lounge_strikes.col_date": "Date",

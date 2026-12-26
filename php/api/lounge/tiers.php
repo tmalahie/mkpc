@@ -8,12 +8,16 @@ if (!$id) {
 	echo json_encode(array('error' => 'auth'));
 	exit;
 }
+include('../../includes/language.php');
 include('../../includes/initdb.php');
 include('../../includes/lounge/common.php');
 
 lounge_tick();
 
 $state = lounge_get_player_state($id);
+$strikeNotice = lounge_strike_notice($id);
+if ($strikeNotice)
+	$strikeNotice['warning'] = lounge_strike_warning($id, $strikeNotice);
 
 // The rules gate and the entry criteria are part of the tier screen: a player who cannot
 // queue should be told why there rather than after clicking Join.
@@ -33,7 +37,7 @@ echo json_encode(array(
 	'account_age_days' => ($access && !is_null($access['account_age'])) ? intval($access['account_age']) : null,
 	'access_error' => lounge_access_error($id),
 	'voided' => lounge_recent_void_for($id),
-	'strike_notice' => lounge_strike_notice($id),
+	'strike_notice' => $strikeNotice,
 	'live' => lounge_live_matches(),
 	'multicup_id' => lounge_get_season_multicup(),
 	'season_starts_at' => lounge_season_start()['upcoming'] ? lounge_season_start()['at'] : null
