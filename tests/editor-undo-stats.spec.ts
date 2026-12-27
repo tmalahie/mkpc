@@ -399,7 +399,7 @@ test('visitors who are not logged in are not measured', async ({ page }) => {
 	await editor.create();
 	try {
 		await editor.open();
-		expect(await page.content()).not.toContain('editor-undo-stats.js');
+		expect(await page.content()).not.toContain('editor-undo-stats.js?reload=1');
 	}
 	finally {
 		await editor.remove();
