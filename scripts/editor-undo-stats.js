@@ -95,6 +95,9 @@
 		var isSet = override[currentMode].isSet;
 		var isSameTool = opening && (opening.tool === currentMode) && (opening.override === override) && (opening.isSet === isSet);
 		if (!isSameTool) {
+			// An opening left behind is only counted from then on
+			if (opening)
+				opening.ownStates = opening.override = null;
 			opening = {
 				tool: currentMode, override: override, isSet: isSet,
 				ownStates: [], undone: 0,

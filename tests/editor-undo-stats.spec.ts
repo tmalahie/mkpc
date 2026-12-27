@@ -139,6 +139,12 @@ class Editor {
 	}
 }
 
+async function collectGarbage(page: Page) {
+	const session = await page.context().newCDPSession(page);
+	await session.send('HeapProfiler.collectGarbage');
+	await session.detach();
+}
+
 async function login(page: Page, baseURL: string) {
 	await page.context().addCookies([{ name: 'language', value: '1', url: baseURL }]);
 	await loginAs(page.request, MEMBER.name, MEMBER.password);
@@ -295,6 +301,44 @@ for (const mode of ['race', 'battle'] as Mode[]) {
 			expect((await editor.leave()).tools.walls).toEqual({
 				...NOTHING, exposed: 2, inherited_undo: 1, inherited_first: 1, inherited_steps: 1,
 			});
+		});
+
+		test('lets go of the states of the tools left, and still counts a later save', async ({ page }) => {
+			await editor.undo();
+			await editor.draw(C);
+			await page.evaluate(() => {
+				const w = window as any;
+				w.leftState = new WeakRef(w.historyData[w.historyData.length - 1]);
+			});
+			await editor.tool('items');
+			await collectGarbage(page);
+			expect(await page.evaluate(() => (window as any).leftState.deref() === undefined)).toBe(true);
+			await editor.save();
+			const report = await editor.leave();
+			expect(report.tools.walls).toMatchObject({ exposed: 1, edited: 1, inherited_undo: 1, saved_after: 1, redone: 0 });
+		});
+
+		test('lets go of a removed override, and still counts a later save', async ({ page }) => {
+			await page.evaluate(() => {
+				const w = window as any;
+				w.selectLapOverride(-1, { time: 3000 });
+				w.lapOverrides[1].modesData.walls.isSet = true;
+				w.selectMode('walls');
+				w.leftOverride = new WeakRef(w.lapOverrides[1].modesData);
+				w.selectLapOverride(0);
+			});
+			await editor.undo();
+			await page.evaluate(() => {
+				const w = window as any;
+				w.selectLapOverride(1);
+				w.selectLapOverride(0);
+				w.lapOverrides.splice(1, 1);
+			});
+			await collectGarbage(page);
+			expect(await page.evaluate(() => (window as any).leftOverride.deref() === undefined)).toBe(true);
+			await editor.save();
+			const report = await editor.leave();
+			expect(report.tools.walls).toMatchObject({ inherited_undo: 1, saved_after: 1, redone: 0 });
 		});
 
 		test('leaves the editor and its saves alone when the event cannot be sent', async ({ page }) => {
