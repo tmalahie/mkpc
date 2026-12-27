@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { CompleteEditor, Mode } from './helpers/complete-editor';
+import { trackPayload } from './helpers/complete-payloads';
 
 // Characterizes how the complete-mode editors draw and edit shapes, ahead of a refactor of
 // scripts/editor.js. The numbers are what the editor does today, oddities included: a test
@@ -253,8 +254,107 @@ for (const mode of ['race', 'battle'] as Mode[]) {
       await editor.grabAndDrop([320, 200], [5, 5]);
       expect((await editor.data('mobiles'))[0]).toMatchObject({ x: 20, y: 5, r: 20 });
     });
+
+    test('copies, pastes and drags a polygon with its wall height', async ({ page }) => {
+      const triangle = [{ x: 200, y: 100 }, { x: 260, y: 100 }, { x: 230, y: 151 }];
+      const at = (dx: number, dy: number) => triangle.map(({ x, y }) => ({ x: x + dx, y: y + dy }));
+      const label = page.locator('#editor > text');
+
+      await editor.tool('walls', 'polygon');
+      await editor.clicks([200, 100], [260, 100], [230, 151], [200, 100]);
+      page.once('dialog', (d) => d.accept('2'));
+      await editor.menu(230, 115, 'Wall height...');
+      await editor.menu(230, 115, 'Copy');
+      // The center of a polygon is the mean of its points, rounded: 230,117
+      await editor.paste(400, 300, [15, -5]);
+      expect(await editor.data('walls')).toEqual([
+        { type: 'polygon', points: triangle, z: 2 },
+        { type: 'polygon', points: at(185, 178), z: 2 },
+      ]);
+      await expect(label).toHaveText(['2', '2']);
+      expect(await editor.attributes(label.nth(0), 'x', 'y')).toEqual(['230', '119']);
+      expect(await editor.attributes(label.nth(1), 'x', 'y')).toEqual(['415', '297']);
+
+      await editor.menu(230, 115, 'Move');
+      await editor.grabAndDrop([230, 115], [130, 125]);
+      expect((await editor.data('walls'))[0]).toEqual({ type: 'polygon', points: at(-100, 10), z: 2 });
+      expect(await editor.attributes(label.nth(0), 'x', 'y')).toEqual(['130', '129']);
+    });
+
+    test('drags the shapes of a tool that adds nothing to them', async () => {
+      await editor.tool('offroad', 'rectangle');
+      await editor.clicks([100, 100], [150, 130]);
+      await editor.tool('offroad', 'polygon');
+      await editor.clicks([200, 100], [260, 100], [230, 150], [200, 100]);
+      await editor.menu(110, 110, 'Move');
+      await editor.grabAndDrop([110, 110], [90, 130]);
+      await editor.menu(230, 115, 'Move');
+      await editor.grabAndDrop([230, 115], [240, 105]);
+      const [grass] = await editor.data('offroad');
+      expect(grass).toEqual([
+        { type: 'rectangle', x: 80, y: 120, w: 50, h: 30 },
+        { type: 'polygon', points: [{ x: 210, y: 90 }, { x: 270, y: 90 }, { x: 240, y: 140 }] },
+      ]);
+      expect((await editor.save()).horspistes).toEqual({ herbe: [[80, 120, 50, 30], [[210, 90], [270, 90], [240, 140]]] });
+    });
+
+    test('quirk: undoing the paste of a mobile floor depends on its shape', async () => {
+      await editor.tool('mobiles', 'circle');
+      await editor.clicks([300, 200], [340, 200], [340, 200]);
+      await editor.menu(320, 200, 'Copy');
+      await editor.paste(450, 250, [15, -5]);
+      const pasted = async () => (await editor.data('mobiles'))[1];
+      expect(await pasted()).toMatchObject({ x: 465, y: 245, dir: {} });
+      // Dropping the copy of a circle is a step of its own: undoing it leaves the copy where it
+      // was pasted. The other shapes also lose their arrow, as in the test of the wall height.
+      await editor.undo();
+      expect(await pasted()).toMatchObject({ x: 450, y: 250, dir: {} });
+
+      await editor.tool('mobiles', 'rectangle');
+      await editor.clicks([100, 300], [150, 330], [149, 315]);
+      await editor.menu(110, 310, 'Copy');
+      await editor.paste(200, 100, [15, -5]);
+      const last = async () => (await editor.data('mobiles')).pop();
+      expect(await last()).toEqual({ type: 'rectangle', x: 190, y: 80, w: 50, h: 30, dir: { x: 24, y: 0 } });
+      await editor.undo();
+      expect(await last()).toEqual({ type: 'rectangle', x: 175, y: 85, w: 50, h: 30 });
+    });
   });
 }
+
+test('moves and resizes checkpoints, which may stick out of the image', async ({ page, baseURL }) => {
+  const editor = await CompleteEditor.create(page, 'race', baseURL!);
+  const payload = trackPayload('race');
+  payload.checkpoint = [[430, 310, 60, 0], [300, 40, 60, 1], [70, 200, 60, 0.5]];
+  await editor.seed(payload);
+  await editor.open();
+  await editor.tool('checkpoints');
+  const checkpoints = async () => (await editor.data('checkpoints')).checkpoints;
+  const rect = (i: number) => editor.shapes('rect').nth(i);
+
+  await editor.menu(437, 340, 'Move');
+  await editor.grabAndDrop([437, 340], [447, 330]);
+  expect((await checkpoints())[0]).toMatchObject({ x: 440, y: 300, w: 15, h: 60 });
+  await editor.menu(447, 330, 'Resize');
+  await editor.grabAndDrop([448, 361], [448, 381]);
+  expect((await checkpoints())[0]).toMatchObject({ x: 440, y: 300, w: 15, h: 80 });
+
+  await editor.menu(330, 47, 'Move');
+  await editor.grabAndDrop([330, 47], [330, 2]);
+  expect((await checkpoints())[1]).toMatchObject({ x: 300, y: -5, w: 60, h: 15 });
+  expect(await editor.attributes(rect(1), 'x', 'y', 'width', 'height')).toEqual(['300', '-5', '61', '16']);
+
+  // A turned checkpoint keeps its angle, and turns around its new center
+  const [, , turned] = await checkpoints();
+  const center = [Math.round(turned.x + turned.w / 2), Math.round(turned.y + turned.h / 2)];
+  await editor.menu(center[0], center[1], 'Move');
+  await editor.grabAndDrop([center[0], center[1]], [center[0] + 30, center[1] + 20]);
+  const [, , moved] = await checkpoints();
+  expect(moved).toEqual({ ...turned, x: turned.x + 30, y: turned.y + 20 });
+  expect(await editor.attributes(rect(2), 'transform', 'transform-origin'))
+    .toEqual(['rotate(135)', `${moved.x + moved.w / 2}px ${moved.y + moved.h / 2}px`]);
+  expect(editor.errors).toEqual([]);
+});
 
 test('transforms shapes when the image is rotated, flipped or resized', async ({ page, baseURL }) => {
   const editor = await CompleteEditor.create(page, 'race', baseURL!);
