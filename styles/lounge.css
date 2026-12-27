@@ -954,6 +954,10 @@ a {
 	color: var(--lounge-dim);
 }
 
+.lounge-results-adjust.is-down {
+	color: var(--lounge-bad);
+}
+
 /* a small one beside the heading it edits, and the page's usual bevelled buttons below */
 .lounge-ratings-edit {
 	margin-left: 10px;

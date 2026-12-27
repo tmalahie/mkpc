@@ -412,6 +412,20 @@ test('an absence is charged on top of the rating the bot earned', async ({ page 
 		 WHERE mp.\`match\` = ? ORDER BY mp.final_position`, [match.id]);
 	expect(struck.map(r => r.strike_reason)).toEqual([null, null, null, 'disconnect']);
 	expect(struck.map(r => r.strikes)).toEqual([0, 0, 0, 1]);
+
+	// the profile's match list tells the result apart from the penalty, as Lorenzi does
+	const mine = async (player: number) => {
+		await page.goto('/lounge.php?tab=leaderboard&player=' + player);
+		const cell = page.locator('.lounge-match-mine').first();
+		await expect(cell).toBeVisible();
+		return cell;
+	};
+	const absent = await mine(players[3]);
+	await expect(absent.locator('.lounge-delta')).toHaveText('-41');
+	await expect(absent.locator('.lounge-results-penalty')).toHaveText('(-25)');
+	const present = await mine(players[0]);
+	await expect(present.locator('.lounge-delta')).toHaveText('+41');
+	await expect(present.locator('.lounge-results-penalty')).toHaveCount(0);
 });
 
 // The rule is a flat count - "plus de 4 courses ratees" - not a share of the mogi. Staff

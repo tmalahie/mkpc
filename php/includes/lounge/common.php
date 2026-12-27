@@ -2715,11 +2715,10 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 			'name' => $row['nom'],
 			'score' => $score,
 			'position' => is_null($row['final_position']) ? null : intval($row['final_position']),
-			'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
 			'mmr_after' => is_null($row['mmr_after']) ? null : lounge_display_mmr($row['mmr_after']),
 			'place_after' => is_null($row['place_after']) ? null : intval($row['place_after']),
 			'charge' => lounge_cancellation_charge($row)
-		);
+		) + lounge_mmr_change_parts($row);
 		$team = (is_null($row['team']) || (intval($row['team']) < 0)) ? null : intval($row['team']);
 		if (is_null($team))
 			continue;
@@ -2873,12 +2872,7 @@ function lounge_match_payload($matchId) {
 			'position' => is_null($row['final_position']) ? null : intval($row['final_position']),
 			'mmr_before' => is_null($row['mmr_before']) ? null : lounge_display_mmr($row['mmr_before']),
 			'mmr_after' => is_null($row['mmr_after']) ? null : lounge_display_mmr($row['mmr_after']),
-			'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
-			'mmr_penalty' => is_null($row['mmr_penalty']) ? null : (int) round($row['mmr_penalty']),
-			'mmr_adjust' => is_null($row['mmr_adjust']) ? null : (int) round($row['mmr_adjust']),
 			'charge' => lounge_cancellation_charge($row),
-			// stopped by the floor, so the move is not the mogi's change plus its penalties
-			'mmr_floored' => !is_null($row['mmr_after']) && (floatval($row['mmr_after']) <= lounge_setting('mmr_min')),
 			// the starting rating staff can edit is shown on the mogi it applies to
 			'placement' => $row['first_rated'] ? (is_null($row['placement']) ? null : (int) round($row['placement'])) : null,
 			'first_rated' => (bool) $row['first_rated'],
@@ -2889,7 +2883,7 @@ function lounge_match_payload($matchId) {
 			'place_after' => is_null($row['place_after']) ? null : intval($row['place_after']),
 			'rank' => is_null($row['mmr_after']) ? null : lounge_rank_for_mmr(floatval($row['mmr_after'])),
 			'rank_move' => lounge_rank_move($row)
-		);
+		) + lounge_mmr_change_parts($row);
 		if (is_null($team))
 			continue;
 		if (!isset($teams[$team]))
@@ -2923,6 +2917,18 @@ function lounge_match_payload($matchId) {
 		'total' => $total,
 		'teams' => $teams,
 		'players' => $players
+	);
+}
+
+// A player's rating move on one mogi and what it is made of, so the mogi's own change can be
+// shown apart from the penalties and adjustments charged on top of it.
+function lounge_mmr_change_parts($row) {
+	return array(
+		'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
+		'mmr_penalty' => is_null($row['mmr_penalty']) ? null : (int) round($row['mmr_penalty']),
+		'mmr_adjust' => is_null($row['mmr_adjust']) ? null : (int) round($row['mmr_adjust']),
+		// stopped by the floor, so the move is not the mogi's change plus its penalties
+		'mmr_floored' => !is_null($row['mmr_after']) && (floatval($row['mmr_after']) <= lounge_setting('mmr_min'))
 	);
 }
 

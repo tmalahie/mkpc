@@ -338,6 +338,33 @@
 		return span;
 	}
 
+	// Lorenzi's layout: the mogi's own change on top, and each penalty or compensation
+	// under it on its own line, adding up to the total rather than counted in it
+	// A rating stopped by the floor moved less than its parts add up to, and which part
+	// the floor took is not recorded: the whole move goes on top, the parts stay as notes.
+	function appendMmrChange(cell, player, voided) {
+		var raced = ((player.mmr_delta === null) || player.mmr_floored) ? player.mmr_delta : Math.round(player.mmr_delta - (player.mmr_penalty || 0) - (player.mmr_adjust || 0));
+		cell.appendChild(deltaEl(raced));
+		if (player.mmr_penalty) {
+			var penalty = document.createElement('div');
+			penalty.className = 'lounge-results-penalty';
+			penalty.textContent = '(' + player.mmr_penalty + ')';
+			penalty.title = voided
+				? toLanguage('Penalty for getting the mogi voided', 'Pénalité pour avoir fait annuler le mogi')
+				: toLanguage('Absence penalty', 'Pénalité d\'absence');
+			cell.appendChild(penalty);
+		}
+		if (player.mmr_adjust) {
+			var adjust = document.createElement('div');
+			adjust.className = 'lounge-results-adjust' + ((player.mmr_adjust < 0) ? ' is-down' : '');
+			adjust.textContent = '(' + signed(player.mmr_adjust) + ')';
+			adjust.title = (player.charge && player.charge.refunded)
+				? toLanguage('Penalty refunded by a moderator', 'Pénalité remboursée par un modérateur')
+				: toLanguage('Adjusted by a moderator', 'Ajusté par un modérateur');
+			cell.appendChild(adjust);
+		}
+	}
+
 	function arrowEl(value) {
 		var span = document.createElement('span');
 		span.className = 'lounge-arrow ' + ((value > 0) ? 'is-up' : ((value < 0) ? 'is-down' : 'is-flat'));
@@ -421,7 +448,9 @@
 				for (var j = 0; j < match.players.length; j++) {
 					if (match.players[j].id === me) mine = match.players[j];
 				}
-				cells.push(lbCell('td', 'lounge-match-mine', mine ? (voided ? voidedChargeEl(mine) : deltaEl(mine.mmr_delta)) : null));
+				var mineCell = lbCell('td', 'lounge-match-mine', mine ? (voided ? voidedChargeEl(mine) : document.createDocumentFragment()) : null);
+				if (mine && !voided) appendMmrChange(mineCell, mine, false);
+				cells.push(mineCell);
 				cells.push(lbCell('td', 'lounge-match-mmr', mine ? mine.mmr_after : null));
 				cells.push(lbCell('td', 'lounge-match-place', mine ? placeEl(mine.place_after) : null));
 			}
@@ -1400,30 +1429,8 @@
 				? 0 : (p.place_before - p.place_after)));
 			move.appendChild(lbCell('span', 'lounge-placemove-to', placeEl(p.place_after)));
 
-			// Lorenzi's layout: the mogi's own change on top, and each penalty or compensation
-			// under it on its own line, adding up to the total rather than counted in it
-			// A rating stopped by the floor moved less than its parts add up to, and which part
-			// the floor took is not recorded: the whole move goes on top, the parts stay as notes.
-			var raced = ((p.mmr_delta === null) || p.mmr_floored) ? p.mmr_delta : Math.round(p.mmr_delta - (p.mmr_penalty || 0) - (p.mmr_adjust || 0));
-			var delta = lbCell('td', 'lounge-ratings-delta', deltaEl(raced));
-			if (p.mmr_penalty) {
-				var penalty = document.createElement('div');
-				penalty.className = 'lounge-results-penalty';
-				penalty.textContent = '(' + p.mmr_penalty + ')';
-				penalty.title = match.cancelled_reason
-					? toLanguage('Penalty for getting the mogi voided', 'Pénalité pour avoir fait annuler le mogi')
-					: toLanguage('Absence penalty', 'Pénalité d\'absence');
-				delta.appendChild(penalty);
-			}
-			if (p.mmr_adjust) {
-				var adjust = document.createElement('div');
-				adjust.className = 'lounge-results-adjust';
-				adjust.textContent = '(' + signed(p.mmr_adjust) + ')';
-				adjust.title = (p.charge && p.charge.refunded)
-					? toLanguage('Penalty refunded by a moderator', 'Pénalité remboursée par un modérateur')
-					: toLanguage('Adjusted by a moderator', 'Ajusté par un modérateur');
-				delta.appendChild(adjust);
-			}
+			var delta = lbCell('td', 'lounge-ratings-delta', document.createDocumentFragment());
+			appendMmrChange(delta, p, !!match.cancelled_reason);
 			table.appendChild(lbRow(
 				'lounge-ratings-row' + ((p.id === me) ? ' is-self' : ''),
 				[
