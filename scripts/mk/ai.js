@@ -1,5 +1,5 @@
-function distToAiPoints(x,y, aipoints) {
-	var d2 = Infinity;
+function closestAiSegment(x,y, aipoints) {
+	var d2 = Infinity, next = -1;
 	for (var i=0;i<aipoints.length;i++) {
 		var inc = (i+1)%aipoints.length;
 		var x1 = aipoints[i][0], y1 = aipoints[i][1], x2 = aipoints[inc][0], y2 = aipoints[inc][1];
@@ -7,9 +7,13 @@ function distToAiPoints(x,y, aipoints) {
 		if (l < 0) l = 0;
 		if (l > 1) l = 1;
 		var xL = x1 + (x2-x1)*l, yL = y1 + (y2-y1)*l;
-		d2 = Math.min(d2,(xL-x)*(xL-x)+(yL-y)*(yL-y));
+		var distance2 = (xL-x)*(xL-x)+(yL-y)*(yL-y);
+		if (distance2 < d2) {
+			d2 = distance2;
+			next = inc;
+		}
 	}
-	return d2;
+	return {distance2: d2, next: next};
 }
 
 function distToNextShortcut(oKart) {
@@ -471,8 +475,8 @@ function ai(oKart) {
 			if (minDecor) {
 				var aimX1 = minDecor.box[0], aimY1 = minDecor.box[1];
 				var aimX2 = minDecor.box[0]+minDecor.box[2], aimY2 = minDecor.box[1]+minDecor.box[3];
-				var d1 = distToAiPoints(aimX1,aimY1, oKart.aipoints);
-				var d2 = distToAiPoints(aimX2,aimY2, oKart.aipoints);
+				var d1 = closestAiSegment(aimX1,aimY1, oKart.aipoints).distance2;
+				var d2 = closestAiSegment(aimX2,aimY2, oKart.aipoints).distance2;
 				aimX1 -= minDecor.box[2]/1.5;
 				aimY1 -= minDecor.box[3]/1.5;
 				aimX2 += minDecor.box[2]/1.5;

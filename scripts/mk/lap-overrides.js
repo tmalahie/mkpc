@@ -275,6 +275,11 @@ function updateItemLap(lMap, fSprite, callback) {
 	if (nMap.aipoints === lMap.aipoints) return;
 	fSprite.ailapc = 0;
 	if (fSprite.aipoint >= 0 && fSprite.aimap >= 0) {
+		var conditional = isConditionalAiOverride(lMap) || isConditionalAiOverride(nMap);
+		if (conditional && fSprite.type === "carapace-bleue") {
+			rejoinBlueShellRoute(fSprite, nMap);
+			return;
+		}
 		if ((fSprite.type === "carapace-rouge" || fSprite.type === "carapace-bleue") &&
 			(lMap.airoutesmeta?.shell || nMap.airoutesmeta?.shell)) {
 			var color = fSprite.type === "carapace-rouge" ? "red" : "blue";
@@ -290,10 +295,28 @@ function updateItemLap(lMap, fSprite, callback) {
 		}
 		else
 			fSprite.aimap %= nMap.aipoints.length;
-		if (isConditionalAiOverride(lMap) || isConditionalAiOverride(nMap))
+		if (conditional)
 			fSprite.aipoint = -1;
 		else
 			fSprite.aipoint = 0;
 		if (!nMap.aipoints.length || !nMap.aipoints[fSprite.aimap].length) fSprite.aipoint = -1;
+	}
+}
+
+// A blue shell treats -1 as final homing. Rejoin the nearest eligible segment
+// on a conditional route change, keeping -1 only if there is no usable path.
+function rejoinBlueShellRoute(fSprite, lMap) {
+	var minDist = Infinity;
+	fSprite.aimap = 0;
+	fSprite.aipoint = -1;
+	for (var i of getShellRouteIndices(lMap, "blue")) {
+		var points = lMap.aipoints[i];
+		if (!isUsableShellPath(points)) continue;
+		var segment = closestAiSegment(fSprite.x, fSprite.y, points);
+		if (segment.distance2 < minDist) {
+			minDist = segment.distance2;
+			fSprite.aimap = i;
+			fSprite.aipoint = segment.next;
+		}
 	}
 }
