@@ -1557,15 +1557,19 @@ function addZoomListener(elt, callback) {
 	elt.onzoom = callback;
 	elt.onzoom();
 }
-function startPolygonBuilder(self,point, options) {
-	options = options || {};
-	options.min_points = options.min_points || 3;
+function createPolygonOutline() {
 	var polygon = document.createElementNS(SVG, "polyline");
-	polygon.setAttribute("class", "path");
 	addZoomListener(polygon, function() {
 		this.setAttribute("stroke-width", 4/zoomLevel);
 	});
 	$editor.appendChild(polygon);
+	return polygon;
+}
+function startPolygonBuilder(self,point, options) {
+	options = options || {};
+	options.min_points = options.min_points || 3;
+	var polygon = createPolygonOutline();
+	polygon.classList.add("path");
 	self.state.nodes = [];
 	if (options.closed !== false) {
 		self.state.nodes.push(createPolygonNode(point));
@@ -1833,13 +1837,110 @@ function appendCircleBuilder(self,point) {
 	delete self.state.options;
 	options.on_apply(circle,data,point);
 }
-function getRectData(origin,point) {
-	return {
-		x:Math.min(point.x,origin.x),
-		y:Math.min(point.y,origin.y),
-		w:Math.abs(point.x-origin.x),
-		h:Math.abs(point.y-origin.y)
-	};
+// For the tools made of rectangles and polygons. They define:
+// - get_shapes(self): the array that contains the shapes on screen
+// - setup_shape(self,elt,data,extra): adds the menu and the decorations of a shape just drawn
+function clickShapeBuilder(self,point,extra) {
+	function addShape(elt,data) {
+		self.get_shapes(self).push(data);
+		self.setup_shape(self,elt,data,extra);
+	}
+	switch (self.state.shape) {
+	case "rectangle":
+		if (self.state.rectangle)
+			appendRectangleBuilder(self,point);
+		else if (!extra.oob)
+			startRectangleBuilder(self,point, {on_apply:addShape});
+		break;
+	case "polygon":
+		if (self.state.polygon)
+			appendPolygonBuilder(self,point);
+		else if (!extra.oob) {
+			startPolygonBuilder(self,point, {
+				on_apply: function(polygon,points) {
+					polygon.setAttribute("stroke-width", 1);
+					addShape(polygon,{type:"polygon",points:points});
+				}
+			});
+		}
+		break;
+	}
+}
+function moveShapeBuilder(self,point) {
+	switch (self.state.shape) {
+	case "rectangle":
+		moveRectangleBuilder(self,point);
+		break;
+	case "polygon":
+		movePolygonBuilder(self,point);
+		break;
+	}
+}
+// Draws existing shapes and adds them to get_shapes(). Each one is a step in the history, as if
+// it had just been drawn: undoing right after opening a tool removes its last shape.
+function resumeShapes(self,shapes,onResume) {
+	for (var i=0;i<shapes.length;i++) {
+		var iData = shapes[i];
+		self.state.shape = iData.type;
+		var extra = getExtraForResume(iData);
+		if (!canDrawShape(iData)) continue;
+		storeHistoryData(self.data);
+		var data = shapeTypes[iData.type].geometry(iData);
+		self.get_shapes(self).push(data);
+		var elt = createShape(data);
+		self.setup_shape(self,elt,data,extra);
+		// Hidden if another shape was being drawn
+		$toolbox.classList.remove("hiddenbox");
+		if (onResume)
+			onResume(elt,iData);
+	}
+}
+function canDrawShape(data) {
+	return (data.type === "rectangle") || (data.type === "polygon" && data.points.length >= 3);
+}
+function createShape(data) {
+	var elt;
+	if (data.type === "polygon") {
+		elt = createPolygonOutline();
+		elt.setAttribute("stroke-width", 1);
+	}
+	else
+		elt = createRectangle(data);
+	drawShape(data.type, elt,data);
+	return elt;
+}
+function addShapeMenu(self,elt,data,options) {
+	options = options || {};
+	var moveOptions = options.move_options;
+	var isPolygon = (data.type === "polygon");
+	addContextMenuEvent(elt,[{
+		text: isPolygon ? (language ? "Edit":"Modifier") : (language ? "Resize":"Redimensionner"),
+		click: function() {
+			if (isPolygon)
+				editPolygon(elt,data, moveOptions);
+			else
+				resizeRectangle(elt,data, moveOptions);
+		}
+	}, {
+		text: (language ? "Move":"Déplacer"),
+		click: function() {
+			moveShape(data.type, elt,data, moveOptions);
+		}
+	}, {
+		text: (language ? "Copy":"Copier"),
+		click: function() {
+			copyShape(data);
+		}
+	}].concat(options.items || [], {
+		text: (language ? "Delete":"Supprimer"),
+		click: function() {
+			$editor.removeChild(elt);
+			if (options.on_delete)
+				options.on_delete();
+			storeHistoryData(self.data);
+			removeFromArray(self.get_shapes(self),data);
+		}
+	}));
 }
 function getRectDataCp(origin,point) {
 	var point2 = deepCopy(point);
@@ -5418,98 +5519,30 @@ var commonTools = {
 			self.state.shape = "rectangle";
 			var data = self.data;
 			self.data = [];
-			for (var i=0;i<data.length;i++) {
-				var iData = data[i];
-				self.state.shape = iData.type;
-				var extra = getExtraForResume(iData);
-				var createdShape;
-				switch (iData.type) {
-				case "rectangle":
-					self.click(self,iData,extra);
-					createdShape = self.state.rectangle;
-					self.click(self,{x:iData.x+iData.w,y:iData.y+iData.h},extra);
-					break;
-				case "polygon":
-					for (var j=0;j<iData.points.length;j++)
-						self.click(self,iData.points[j],extra);
-					createdShape = self.state.polygon;
-					self.state.nodes[0].circle.onclick();
-					break;
-				}
-				if (createdShape && iData.z !== undefined)
-					createdShape.reheight(iData.z);
-			}
+			resumeShapes(self,data, function(shape,iData) {
+				if (iData.z !== undefined)
+					shape.reheight(iData.z);
+			});
 			replaceNodeType(self);
 			document.getElementById("walls-shape").setValue(self.state.shape);
 		},
-		"click" : function(self,point,extra) {
-			var selectedShape = self.state.shape;
-			switch (selectedShape) {
-			case "rectangle":
-				if (self.state.rectangle)
-					appendRectangleBuilder(self,point);
-				else {
-					if (!extra.oob) {
-						startRectangleBuilder(self,point, {
-							on_apply: addWall
-						});
-					}
-				}
-				break;
-			case "polygon":
-				if (self.state.polygon)
-					appendPolygonBuilder(self,point);
-				else {
-					if (!extra.oob) {
-						startPolygonBuilder(self,point, {
-							on_apply: function(polygon,points) {
-								polygon.setAttribute("stroke-width", 1);
-								addWall(polygon,{type:"polygon",points:points});
-							}
-						});
-					}
-				}
-				break;
-			}
-			function addWall(shape,data) {
-				self.data.push(data);
-				setupShapeHeight(shape, data);
-				var moveOptions = {on_apply:shape.reposition,on_start_move:shape.text.hide,on_end_move:shape.text.show};
-				handlePaste(shape,data,extra,moveOptions);
-				var isPolygon = (data.type === "polygon");
-				addContextMenuEvent(shape,[{
-					text: isPolygon ? (language ? "Edit":"Modifier") : (language ? "Resize":"Redimensionner"),
-					click: function() {
-						if (isPolygon)
-							editPolygon(shape,data, moveOptions);
-						else
-							resizeRectangle(shape,data, moveOptions);
-					}
-				}, {
-					text: (language ? "Move":"Déplacer"),
-					click: function() {
-						moveShape(data.type, shape,data, moveOptions);
-					}
-				}, {
-					text: (language ? "Copy":"Copier"),
-					click: function() {
-						copyShape(data);
-					}
-				}, {
+		"get_shapes" : function(self) {
+			return self.data;
+		},
+		"setup_shape" : function(self,shape,data,extra) {
+			setupShapeHeight(shape, data);
+			var moveOptions = {on_apply:shape.reposition,on_start_move:shape.text.hide,on_end_move:shape.text.show};
+			handlePaste(shape,data,extra,moveOptions);
+			addShapeMenu(self,shape,data, {
+				move_options: moveOptions,
+				items: [{
 					text: (language ? "Wall height...":"Hauteur mur..."),
 					click: function() {
 						shape.promptHeight();
 					}
-				}, {
-					text:(language ? "Delete":"Supprimer"),
-					click:function() {
-						$editor.removeChild(shape);
-						shape.text.remove();
-						storeHistoryData(self.data);
-						removeFromArray(self.data,data);
-					}
-				}]);
-			}
+				}],
+				on_delete: shape.text.remove
+			});
 			function setupShapeHeight(shape, data) {
 				var hText = document.createElementNS(SVG, "text");
 				hText.setAttribute("class", "dark noclick");
@@ -5565,17 +5598,8 @@ var commonTools = {
 				}
 			}
 		},
-		"move" : function(self,point,extra) {
-			var selectedShape = self.state.shape;
-			switch (selectedShape) {
-			case "rectangle":
-				moveRectangleBuilder(self,point);
-				break;
-			case "polygon":
-				movePolygonBuilder(self,point);
-				break;
-			}
-		},
+		"click" : clickShapeBuilder,
+		"move" : moveShapeBuilder,
 		"ctxmenu" : showPasteCtxMenu(),
 		"round_on_pixel" : function(self) {
 			return self.state.shape == "polygon";
@@ -5630,117 +5654,19 @@ var commonTools = {
 			self.state.type = offroadType;
 			self.state.data = self.data[offroadType];
 			self.state.shape = "rectangle";
-			for (var i=0;i<oldData.length;i++) {
-				var iData = oldData[i];
-				self.state.shape = iData.type;
-				var extra = getExtraForResume(iData);
-				switch (iData.type) {
-				case "rectangle":
-					self.click(self,iData,extra);
-					self.click(self,{x:iData.x+iData.w,y:iData.y+iData.h},extra);
-					break;
-				case "polygon":
-					for (var j=0;j<iData.points.length;j++)
-						self.click(self,iData.points[j],extra);
-					self.state.nodes[0].circle.onclick();
-					break;
-				}
-			}
+			resumeShapes(self,oldData);
 			replaceNodeType(self);
 			document.getElementById("offroad-shape").setValue(self.state.shape);
 		},
-		"click" : function(self,point,extra) {
-			var selectedShape = self.state.shape;
-			switch (selectedShape) {
-			case "rectangle":
-				if (self.state.rectangle)
-					appendRectangleBuilder(self,point);
-				else {
-					if (!extra.oob) {
-						startRectangleBuilder(self,point, {
-							on_apply: function(rectangle,data) {
-								self.state.data.push(data);
-								handlePaste(rectangle,data,extra);
-								addContextMenuEvent(rectangle,[{
-									text: (language ? "Resize":"Redimensionner"),
-									click: function() {
-										resizeRectangle(rectangle,data);
-									}
-								}, {
-									text: (language ? "Move":"Déplacer"),
-									click: function() {
-										moveRectangle(rectangle,data);
-									}
-								}, {
-									text: (language ? "Copy":"Copier"),
-									click: function() {
-										copyShape(data);
-									}
-								}, {
-									text:(language ? "Delete":"Supprimer"),
-									click:function() {
-										$editor.removeChild(rectangle);
-										storeHistoryData(self.data);
-										removeFromArray(self.state.data,data);
-									}
-								}]);
-							}
-						});
-					}
-				}
-				break;
-			case "polygon":
-				if (self.state.polygon)
-					appendPolygonBuilder(self,point);
-				else {
-					if (!extra.oob) {
-						startPolygonBuilder(self,point, {
-							on_apply: function(polygon,points) {
-								var data = {type:"polygon",points:points};
-								self.state.data.push(data);
-								polygon.setAttribute("stroke-width", 1);
-								handlePaste(polygon,data,extra);
-								addContextMenuEvent(polygon, [{
-									text: (language ? "Edit":"Modifier"),
-									click: function() {
-										editPolygon(polygon,data);
-									}
-								}, {
-									text: (language ? "Move":"Déplacer"),
-									click: function() {
-										movePolygon(polygon,data);
-									}
-								}, {
-									text: (language ? "Copy":"Copier"),
-									click: function() {
-										copyShape(data);
-									}
-								}, {
-									text:(language ? "Delete":"Supprimer"),
-									click:function() {
-										$editor.removeChild(polygon);
-										storeHistoryData(self.data);
-										removeFromArray(self.state.data,data);
-									}
-								}]);
-							}
-						});
-					}
-				}
-				break;
-			}
+		"get_shapes" : function(self) {
+			return self.state.data;
 		},
-		"move" : function(self,point,extra) {
-			var selectedShape = self.state.shape;
-			switch (selectedShape) {
-			case "rectangle":
-				moveRectangleBuilder(self,point);
-				break;
-			case "polygon":
-				movePolygonBuilder(self,point);
-				break;
-			}
+		"setup_shape" : function(self,shape,data,extra) {
+			handlePaste(shape,data,extra);
+			addShapeMenu(self,shape,data);
 		},
+		"click" : clickShapeBuilder,
+		"move" : moveShapeBuilder,
 		"ctxmenu" : showPasteCtxMenu({
 			selfData: function(self) { return self.state.data }
 		}),

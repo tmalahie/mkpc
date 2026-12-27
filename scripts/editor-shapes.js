@@ -17,6 +17,8 @@
  * @typedef {Object} ShapeType
  * @property {function(Shape): Array} toData  Saved format
  * @property {function(Array): Shape} fromData
+ * @property {function(Shape): Shape} geometry  Copy without the fields added by the tool. A
+ *   rectangle of negative size, which a rescale can leave, is turned back
  * @property {function(Shape, Size, number)} rotate  In place, like flip, rescale and centerOn.
  *   Takes the size of the image before the rotation, and an angle in degrees
  * @property {function(Shape, Size, {coord: string, size: string})} flip
@@ -36,6 +38,10 @@ var shapeTypes = {
 		toData: rectToData,
 		fromData: function(data) {
 			return Object.assign(dataToRect(data), {type:"rectangle"});
+		},
+		geometry: function(shape) {
+			var data = getRectData({x:shape.x,y:shape.y}, {x:shape.x+shape.w,y:shape.y+shape.h});
+			return Object.assign(data, {type:"rectangle"});
 		},
 		rotate: rotateRect,
 		flip: flipRect,
@@ -63,6 +69,9 @@ var shapeTypes = {
 		},
 		fromData: function(data) {
 			return {type:"polygon",points:dataToPoly(data)};
+		},
+		geometry: function(shape) {
+			return this.fromData(this.toData(shape));
 		},
 		rotate: function(shape,screenData,orientation) {
 			rotatePoly(shape.points, screenData,orientation);
@@ -112,6 +121,9 @@ var shapeTypes = {
 		toData: circleToData,
 		fromData: function(data) {
 			return Object.assign(dataToCirc(data), {type:"circle"});
+		},
+		geometry: function(shape) {
+			return this.fromData(this.toData(shape));
 		},
 		rotate: rotateCircle,
 		flip: flipCircle,
@@ -182,6 +194,14 @@ function capCircle(circle, imgSize) {
 	if (circle.y < 0) circle.y = 0;
 	else if (circle.y > (imgSize.h-circle.r)) circle.y = imgSize.h-circle.r-1;
 	return circle;
+}
+function getRectData(origin,point) {
+	return {
+		x:Math.min(point.x,origin.x),
+		y:Math.min(point.y,origin.y),
+		w:Math.abs(point.x-origin.x),
+		h:Math.abs(point.y-origin.y)
+	};
 }
 function getPolygonCenter(points) {
 	var res = {x:0,y:0};

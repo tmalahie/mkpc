@@ -43,6 +43,19 @@ test('shapes: dragging does not modify the shape', () => {
   }
 });
 
+test('shapes: geometry is an independent copy without the fields of the tool', () => {
+  for (const { shape } of cases.filter((c) => c.op === 'toData')) {
+    const original = copy(shape);
+    const { z, dir, theta, ...expected } = original;
+    const geometry = shapeTypes[shape.type].geometry(original);
+    expect(geometry).toEqual(expected);
+    for (const point of geometry.points || [geometry]) point.x++;
+    expect(original).toEqual(shape);
+  }
+  const insideOut = { type: 'rectangle', x: 5, y: 10, w: -1, h: 30 };
+  expect(shapeTypes.rectangle.geometry(insideOut)).toEqual({ type: 'rectangle', x: 4, y: 10, w: 1, h: 30 });
+});
+
 test('shapes: the transforms ignore boxes, whose size depends on the tool', () => {
   const box = { type: 'box', x: 10, y: 20, w: 8, h: 8 };
   const size = { w: 600, h: 400 };
