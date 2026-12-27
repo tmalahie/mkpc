@@ -2487,12 +2487,6 @@ function lounge_finish_match($queueId) {
 
 	lounge_apply_mmr_locked($matchId);
 	lounge_strike_major_absences($matchId, $queue['privgame_key']);
-	mysql_query(
-		'UPDATE `mklounge_players` p
-		INNER JOIN `mklounge_match_players` mp ON mp.player=p.player AND mp.`match`="'. $matchId .'"
-		SET p.wins=p.wins+1
-		WHERE p.season="'. LOUNGE_CURRENT_SEASON .'" AND mp.final_score IS NOT NULL AND mp.mmr_after>mp.mmr_before'
-	);
 
 	mysql_query('UPDATE `mklounge_matches` SET ended_at=NOW() WHERE id="'. $matchId .'"');
 	lounge_unlock_ratings();
@@ -2565,14 +2559,20 @@ function lounge_player_match_stats($playerIds = null) {
 		$filter = ' AND mp.player IN ('. implode(',', array_map('intval', $playerIds)) .')';
 	}
 	$stats = array();
+	// what the mogi itself moved, as its row in the match list shows it: the penalties and
+	// adjustments charged on top are left out, and a voided mogi moved nothing
+	$result = 'IF(m.cancelled_reason IS NULL AND mp.final_score IS NOT NULL,
+		FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before)
+			- IF(mp.mmr_after <= '. floatval(lounge_setting('mmr_min')) .', 0, ROUND(COALESCE(mp.mmr_penalty, 0)) + ROUND(COALESCE(mp.mmr_adjust, 0))),
+		NULL)';
 	$res = mysql_query(
 		'SELECT mp.player,
 			MIN(mp.place_after) AS best_place,
 			MAX(mp.place_after) AS worst_place,
 			GREATEST(MAX(mp.mmr_after), MAX(mp.mmr_before)) AS max_mmr,
 			LEAST(MIN(mp.mmr_after), MIN(mp.mmr_before)) AS min_mmr,
-			GREATEST(0, MAX(FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before))) AS max_gain,
-			LEAST(0, MIN(FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before))) AS max_loss,
+			GREATEST(0, MAX('. $result .')) AS max_gain,
+			LEAST(0, MIN('. $result .')) AS max_loss,
 			MAX(mp.final_score) AS max_score,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(MAX(m.started_at)) AS last_played_ago,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(MIN(m.started_at)) AS first_played_ago
@@ -2715,11 +2715,10 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 			'name' => $row['nom'],
 			'score' => $score,
 			'position' => is_null($row['final_position']) ? null : intval($row['final_position']),
-			'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
 			'mmr_after' => is_null($row['mmr_after']) ? null : lounge_display_mmr($row['mmr_after']),
 			'place_after' => is_null($row['place_after']) ? null : intval($row['place_after']),
 			'charge' => lounge_cancellation_charge($row)
-		);
+		) + lounge_mmr_change_parts($row);
 		$team = (is_null($row['team']) || (intval($row['team']) < 0)) ? null : intval($row['team']);
 		if (is_null($team))
 			continue;
@@ -2873,12 +2872,7 @@ function lounge_match_payload($matchId) {
 			'position' => is_null($row['final_position']) ? null : intval($row['final_position']),
 			'mmr_before' => is_null($row['mmr_before']) ? null : lounge_display_mmr($row['mmr_before']),
 			'mmr_after' => is_null($row['mmr_after']) ? null : lounge_display_mmr($row['mmr_after']),
-			'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
-			'mmr_penalty' => is_null($row['mmr_penalty']) ? null : (int) round($row['mmr_penalty']),
-			'mmr_adjust' => is_null($row['mmr_adjust']) ? null : (int) round($row['mmr_adjust']),
 			'charge' => lounge_cancellation_charge($row),
-			// stopped by the floor, so the move is not the mogi's change plus its penalties
-			'mmr_floored' => !is_null($row['mmr_after']) && (floatval($row['mmr_after']) <= lounge_setting('mmr_min')),
 			// the starting rating staff can edit is shown on the mogi it applies to
 			'placement' => $row['first_rated'] ? (is_null($row['placement']) ? null : (int) round($row['placement'])) : null,
 			'first_rated' => (bool) $row['first_rated'],
@@ -2889,7 +2883,7 @@ function lounge_match_payload($matchId) {
 			'place_after' => is_null($row['place_after']) ? null : intval($row['place_after']),
 			'rank' => is_null($row['mmr_after']) ? null : lounge_rank_for_mmr(floatval($row['mmr_after'])),
 			'rank_move' => lounge_rank_move($row)
-		);
+		) + lounge_mmr_change_parts($row);
 		if (is_null($team))
 			continue;
 		if (!isset($teams[$team]))
@@ -2923,6 +2917,18 @@ function lounge_match_payload($matchId) {
 		'total' => $total,
 		'teams' => $teams,
 		'players' => $players
+	);
+}
+
+// A player's rating move on one mogi and what it is made of, so the mogi's own change can be
+// shown apart from the penalties and adjustments charged on top of it.
+function lounge_mmr_change_parts($row) {
+	return array(
+		'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
+		'mmr_penalty' => is_null($row['mmr_penalty']) ? null : (int) round($row['mmr_penalty']),
+		'mmr_adjust' => is_null($row['mmr_adjust']) ? null : (int) round($row['mmr_adjust']),
+		// stopped by the floor, so the move is not the mogi's change plus its penalties
+		'mmr_floored' => !is_null($row['mmr_after']) && (floatval($row['mmr_after']) <= lounge_setting('mmr_min'))
 	);
 }
 
@@ -3319,7 +3325,8 @@ function lounge_apply_mmr_locked($matchId) {
 		);
 		mysql_query(
 			'UPDATE `mklounge_players`
-			SET mmr="'. lounge_mmr_sql($after) .'", peak_mmr=GREATEST(peak_mmr, "'. lounge_mmr_sql($after) .'")
+			SET mmr="'. lounge_mmr_sql($after) .'", peak_mmr=GREATEST(peak_mmr, "'. lounge_mmr_sql($after) .'")'.
+				(($deltas[$playerId] > 0) ? ', wins=wins+1' : '') .'
 			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
 		);
 	}
@@ -3497,7 +3504,7 @@ function lounge_recompute_season() {
 			// a table rates every player on it, including one with no opponent left to beat
 			if ($match['rated'] && !is_null($row['final_score']) && is_null($row['mmr_penalty']))
 				$row['mmr_penalty'] = 0;
-			if ($match['rated'] && !is_null($row['final_score']) && ($after > $before))
+			if ($match['rated'] && !is_null($row['final_score']) && ($delta > 0))
 				$counters[$playerId][1]++;
 			$ratings[$playerId] = $after;
 			$peaks[$playerId] = max($peaks[$playerId], $after);
