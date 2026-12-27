@@ -529,9 +529,12 @@ function setChat() {
 								addMsgToChat(messages[i][0],messages[i][1]);
 							var pMessages = oMessages.getElementsByTagName("p");
 							var cMessages = oMessages.getElementsByClassName("online-chat-message");
-							while (pMessages.length+cMessages.length > 40)
+							var maxElements = isRankedRoom() ? 200 : 40;
+							while (pMessages.length+cMessages.length > maxElements)
 								oMessages.removeChild(pMessages[0]);
 						}
+						if (isRankedRoom() && iChatLastMsg && !oChat.classList.contains("online-chat-closed"))
+							rememberRankedChatRead(iChatLastMsg);
 						if (msgScrolledToBottom)
 							oMessages.scrollTop = oMessages.scrollHeight - oMessages.clientHeight;
 						setTimeout(refreshChat, 1000);
@@ -597,6 +600,17 @@ function setChat() {
 	}
 	catch (e) {
 		console.error(e);
+	}
+}
+function isRankedRoom() {
+	return (typeof shareLink !== "undefined") && shareLink.options && !!shareLink.options.lounge;
+}
+// The results page goes on with this conversation, and counts as unread what was not read here.
+function rememberRankedChatRead(lastMsg) {
+	try {
+		localStorage.setItem("lounge.chat.roomSeen", JSON.stringify({ key: +shareLink.key, lastMsg: +lastMsg }));
+	}
+	catch (e) {
 	}
 }
 function stopVocChat() {

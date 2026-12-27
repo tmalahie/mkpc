@@ -93,6 +93,7 @@ if (isset($_GET['i'])) {
 		?>
 		<script type="text/javascript" src="scripts/editor.js?reload=12"></script>
 		<script type="text/javascript" src="scripts/draw.js?reload=3"></script>
+		<?php include('../includes/editorUndoStats.php'); ?>
 		<?php include('../includes/lounge/widget.php'); ?>
 	</head>
 	<body onkeydown="handleKeySortcuts(event)" onbeforeunload="return handlePageExit()" class="editor-body">

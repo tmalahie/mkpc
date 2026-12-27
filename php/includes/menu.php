@@ -432,6 +432,15 @@
 						else
 							$toDelete = true;
 						break;
+					case 'lounge_strike' :
+						require_once('lounge/common.php');
+						if ($strikeNotice = lounge_strike_notice($id)) {
+							$notifData['link'] = 'lounge-strikes.php';
+							$notifData['strike_notice'] = $strikeNotice;
+						}
+						else
+							$toDelete = true;
+						break;
 					case 'new_record' :
 						if ($rData = mysql_fetch_array(mysql_query('SELECT r.* FROM `mkrecords` r LEFT JOIN mkrecords r2 ON r2.identifiant='.$identifiants[0].' AND r2.identifiant2='.$identifiants[1].' AND r2.identifiant3='.$identifiants[2].' AND r2.identifiant4='.$identifiants[3].' AND r2.class=r.class AND r2.type=r.type AND r2.circuit=r.circuit AND r2.time<r.time WHERE r.id="'. $myNotif['link'] .'" AND r2.id IS NULL'))) {
 							$notifData['link'] = 'classement.php?map='. $rData['circuit'] .'&cc='. $rData['class'];
@@ -708,6 +717,9 @@
 					? ((count($names)>1) ? 'are queueing for a ranked game in':'is queueing for a ranked game in')
 					: ((count($names)>1) ? 'ont rejoint une partie classée en':'a rejoint une partie classée en');
 				$notifsData[$i]['content'] = $namesJoined .' '. $verb .' <strong>'. htmlspecialchars($notifData['title']) .'</strong>';
+				break;
+			case 'lounge_strike':
+				$notifsData[$i]['content'] = '⚠️ '. t('notifs.lounge_strike', count: $notifData['strike_notice']['strikes']);
 				break;
 			case 'new_record':
 				include_once('circuitNames.php');

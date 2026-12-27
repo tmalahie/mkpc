@@ -1052,7 +1052,7 @@ test('a mogi being raced is listed on the home page Ranked view, with a link to 
 
 		await login(page, loungeBotName('livehome', 1), LOUNGE_BOT_PASSWORD);
 		await openHome();
-		await expect(online.locator('.action_button')).toHaveText('Back to it');
+		await expect(online.locator('.action_button')).toHaveText('Resume');
 		await expect(online.locator('.action_button')).toHaveAttribute('href', href);
 
 		await login(page);
@@ -1063,6 +1063,90 @@ test('a mogi being raced is listed on the home page Ranked view, with a link to 
 	}
 	finally {
 		await removeLiveRoom(key);
+	}
+});
+
+// Two numbers can sit on the Ranked link: players waiting in a queue, and mogis being raced.
+test('the home page Ranked link counts live mogis apart from queued players', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	const keys = [LOUNGE_KEY_MIN + 81, LOUNGE_KEY_MIN + 82];
+	const link = page.locator('.vs_sub_ranked');
+	const liveBadge = link.locator('.ranking_badge_live');
+	const queueBadge = link.locator('.ranking_badge:not(.ranking_badge_live)');
+	const liveRows = page.locator('#ranking_current_ranked .action_button[href*="&key="]');
+	const openHome = async (language = '1') => {
+		await page.context().addCookies([{ name: 'language', value: language, url: BASE_URL }]);
+		await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
+	};
+	try {
+		await openHome();
+		await expect(link).toHaveAccessibleName('Ranked');
+		await expect(link.locator('.ranking_badge')).toHaveCount(0);
+
+		const mogis = [await stageLiveMogi('livebadge1', keys[0])];
+		await openHome();
+		await expect(liveBadge).toBeVisible();
+		await expect(liveBadge).toHaveText('1');
+		await expect(liveBadge).toHaveAttribute('title', '1 live mogi');
+		await expect(link).toHaveAccessibleName('Ranked 1 live mogi');
+		await expect(queueBadge).toHaveCount(0);
+		await expect(liveRows).toHaveCount(1);
+		await openHome('0');
+		await expect(link).toHaveAccessibleName('Ranked 1 mogi en cours');
+
+		mogis.push(await stageLiveMogi('livebadge2', keys[1]));
+		const [gatherer] = await createLoungeBots(1, 'badgequeue');
+		const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+		const queue: any = await sql(`INSERT INTO mklounge_queues (season, tier, status) VALUES (1, ?, 'open')`, [tier.id]);
+		await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [queue.insertId, gatherer]);
+		await openHome('0');
+		await expect(link).toHaveAccessibleName('Ranked 1 joueur en attente 2 mogis en cours');
+		await openHome();
+		await expect(liveBadge).toHaveText('2');
+		await expect(queueBadge).toHaveText('1');
+		await expect(link).toHaveAccessibleName('Ranked 1 player waiting 2 live mogis');
+		await expect(liveRows).toHaveCount(2);
+		const colors = await link.locator('.ranking_badge')
+			.evaluateAll(badges => badges.map(b => getComputedStyle(b).backgroundColor));
+		expect(new Set(colors).size).toBe(2);
+		// drawn as a pair, the queue number over the edge of the live one
+		const queueBox = await queueBadge.boundingBox();
+		expect((await liveBadge.boundingBox()).x).toBeLessThan(queueBox.x + queueBox.width);
+
+		// the list itself takes over in the Ranked view, and both numbers have then been seen
+		await link.click();
+		await expect(liveBadge).toBeHidden();
+		await expect(queueBadge).toBeHidden();
+		await page.locator('.vs_sub_worldwide').click();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(liveBadge).toBeHidden();
+		await expect(queueBadge).toBeHidden();
+
+		const short = 'e2e-lounge-badge-short';
+		await createEntryBot(short, 500);
+		await login(page, short, LOUNGE_BOT_PASSWORD);
+		await openHome();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(page.locator('.ranking_badge_live')).toHaveCount(0);
+		await sql(`DELETE FROM mkjoueurs WHERE nom = ?`, [short]);
+		await page.context().clearCookies();
+		await openHome();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(page.locator('.ranking_badge_live')).toHaveCount(0);
+
+		await login(page);
+		await cleanupLoungeQueues(loungeBotPattern('badgequeue'));
+		for (const mogi of mogis)
+			await endLiveMogi(mogi);
+		await openHome();
+		await expect(link).toBeVisible();
+		await expect(link.locator('.ranking_badge')).toHaveCount(0);
+	}
+	finally {
+		for (const key of keys)
+			await removeLiveRoom(key);
 	}
 });
 
@@ -1083,7 +1167,7 @@ test('the full standings carry every column but the two the staff struck out', a
 	expect(headers).toEqual([
 		'Ranking', 'Name', 'Rating', 'Tier', 'Matches Played', 'Wins', 'Losses', 'Win Ratio',
 		'Best Ranking', 'Worst Ranking', 'Max Rating', 'Min Rating', 'Max Rating Gain',
-		'Max Rating Loss', 'Max Points Gain', 'Avg Points Gain', 'Last Played', '‹›',
+		'Max Rating Loss', 'Top Score', 'Avg Score', 'Last Played', '‹›',
 	]);
 	// the two they asked us to drop
 	expect(headers).not.toContain('Avg Rating Gain');
@@ -1098,7 +1182,7 @@ test('the full standings carry every column but the two the staff struck out', a
 	await more.click();
 	expect(await shown()).toEqual([...fixed, 'Best Ranking', 'Worst Ranking', 'Max Rating', 'Min Rating']);
 	await more.click();
-	expect(await shown()).toEqual([...fixed, 'Max Rating Gain', 'Max Rating Loss', 'Max Points Gain', 'Avg Points Gain', 'Last Played']);
+	expect(await shown()).toEqual([...fixed, 'Max Rating Gain', 'Max Rating Loss', 'Top Score', 'Avg Score', 'Last Played']);
 	await expect(more).toBeDisabled();
 	await page.getByTitle('Previous stats').click();
 	expect(await shown()).toContain('Best Ranking');
@@ -2369,7 +2453,7 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 			ABS(TIMESTAMPDIFF(SECOND, banned_until, NOW() + INTERVAL ? MONTH + INTERVAL ? DAY)) AS drift
 		FROM mklounge_players WHERE player = ? AND season = 1`, [months, days, bot]) as any)[0];
 
-	await post({ player: nom, action: 'strikes', strikes: '1' });
+	await post({ player: nom, action: 'add_strikes', count: '1' });
 
 	expect(await ban({ ban_amount: '3', ban_unit: 'days', reason: '  ' })).toContain('Give a reason for the ban.');
 	expect(await ban({ ban_amount: '3', ban_unit: 'weeks', reason: 'griefing' })).toContain('whole number of days, months or years');
@@ -2408,7 +2492,7 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 	expect(seen.player.banned_permanently).toBe(true);
 
 	// reaching the strike threshold bans for an hour, which must not cut a permanent ban short
-	await post({ player: nom, action: 'strikes', strikes: '3' });
+	await post({ player: nom, action: 'add_strikes', count: '2' });
 	expect(Number((await banState()).permanent)).toBe(1);
 
 	// a manual ban replaces whatever ban is running, shorter included
@@ -2478,19 +2562,19 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 		`SELECT banned_until FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(banned.banned_until).not.toBeNull();
 
-	await post({ player: nom, action: 'strikes', strikes: '2' });
+	await post({ player: nom, action: 'add_strikes', count: '2' });
 	await post({ player: nom, action: 'unban' });
 	const [lifted]: any = await sql(
 		`SELECT banned_until, strikes FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(lifted.banned_until).toBeNull();
 	// strikes have their own control: lifting a ban leaves them as they are
 	expect(lifted.strikes).toBe(2);
-	await post({ player: nom, action: 'strikes', strikes: '0' });
+	await post({ player: nom, action: 'lift_all_strikes' });
 
-	// a count set by hand means what an earned one means: at the threshold it closes ranked
-	// and clears itself, rather than leaving the member on 82 strikes and still queueing
+	// strikes given by hand mean what earned ones mean: at the threshold they close ranked
+	// and clear themselves, rather than leaving the member on 82 strikes and still queueing
 	const threshold = 3;
-	await post({ player: nom, action: 'strikes', strikes: String(threshold) });
+	await post({ player: nom, action: 'add_strikes', count: String(threshold) });
 	const [struck]: any = await sql(
 		`SELECT banned_until, strikes FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(struck.banned_until).not.toBeNull();

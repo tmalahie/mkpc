@@ -74,6 +74,12 @@ if ($id) {
 		track_online_search_poll($nid, $nmode, $nlink);
 	}
 	$newSpectatorId = 0; $newSpectatorState = null;
+	// A place is only worth something in the room it was earned in. This goes by the room the kart
+	// is in, as a player who comes back to the same one may have lost their seat in the meantime.
+	function resetPlaceIfRoomChanges($newCourse) {
+		global $id;
+		mysql_query('UPDATE `mkplayers` SET place=0 WHERE id='.$id.' AND course!='.$newCourse);
+	}
 	function switchCourseIfNeeded($newCourse = null) {
 		global $switchCourse,$course,$id, $noJoin,$spectatorId,$newSpectatorId;
 		if (null === $newCourse) $newCourse = $course;
@@ -89,6 +95,7 @@ if ($id) {
 			// The room is still gathering, so a kart its player already has can only be one left
 			// over from an earlier game. Its last heartbeat is long stale, and the other players
 			// counted such a player as gone: the room never filled while they were in it.
+			resetPlaceIfRoomChanges($newCourse);
 			mysql_query('UPDATE `mkplayers` SET course='.$newCourse.',connecte=0 WHERE id='.$id);
 			if ($spectatorId)
 				mysql_query('UPDATE `mkspectators` SET state="pending" WHERE id='. $spectatorId);
@@ -371,8 +378,10 @@ if ($id) {
 				$nbPlayersIncludingMe = $nbPlayers + ($noJoin ? 0:1);
 				if ($nbPlayersIncludingMe >= $linkOptions->rules->minPlayers) {
 					// This race will start, use it!
-					if (!$noJoin)
+					if (!$noJoin) {
+						resetPlaceIfRoomChanges($courses['id']);
 						mysql_query('UPDATE `mkjoueurs` j LEFT JOIN `mkplayers` p ON j.id=p.id SET j.course='.$courses['id'].',p.course='.$courses['id'].',p.connecte=0,j.choice_map=0 WHERE j.id="'. $id .'"');
+					}
 					$search = false;
 					$tempsRestant = ($courses['time']-$time);
 					if ($tempsRestant > 35) {
@@ -409,6 +418,7 @@ if ($id) {
 					addLog("course created $pID");
 				}
 				if (!$noJoin) {
+					resetPlaceIfRoomChanges($pID);
 					mysql_query('UPDATE `mkjoueurs` j LEFT JOIN `mkplayers` p ON j.id=p.id SET j.course='.$pID.',p.course='.$pID.',p.connecte=0,j.choice_map=0 WHERE j.id="'. $id .'"');
 					sendCourseNotifs();
 				}

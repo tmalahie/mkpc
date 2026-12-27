@@ -143,8 +143,9 @@
 		strip.appendChild(gamesLabel);
 
 		if (player.strikes > 0) {
-			var strikesLabel = document.createElement('span');
-			strikesLabel.className = 'lounge-stat lounge-stat--warn';
+			var strikesLabel = document.createElement('a');
+			strikesLabel.className = 'lounge-stat lounge-stat--warn lounge-stat-link';
+			strikesLabel.href = strikesPageUrl();
 			strikesLabel.innerHTML = '<span class="lounge-stat-label">Strikes</span> <span class="lounge-stat-value">'+ player.strikes +'</span>';
 			strip.appendChild(strikesLabel);
 		}
@@ -268,6 +269,10 @@
 		return 'lounge.php?' + kept.join('&');
 	}
 
+	function strikesPageUrl() {
+		return 'lounge-strikes.php' + (mPerso ? '?perso=' + encodeURIComponent(mPerso) : '');
+	}
+
 	function lbLink(className, label, href) {
 		var link = document.createElement('a');
 		link.className = className;
@@ -331,6 +336,33 @@
 		span.className = 'lounge-delta ' + ((value > 0) ? 'is-up' : ((value < 0) ? 'is-down' : 'is-flat'));
 		span.textContent = signed(value);
 		return span;
+	}
+
+	// Lorenzi's layout: the mogi's own change on top, and each penalty or compensation
+	// under it on its own line, adding up to the total rather than counted in it
+	// A rating stopped by the floor moved less than its parts add up to, and which part
+	// the floor took is not recorded: the whole move goes on top, the parts stay as notes.
+	function appendMmrChange(cell, player, voided) {
+		var raced = ((player.mmr_delta === null) || player.mmr_floored) ? player.mmr_delta : Math.round(player.mmr_delta - (player.mmr_penalty || 0) - (player.mmr_adjust || 0));
+		cell.appendChild(deltaEl(raced));
+		if (player.mmr_penalty) {
+			var penalty = document.createElement('div');
+			penalty.className = 'lounge-results-penalty';
+			penalty.textContent = '(' + player.mmr_penalty + ')';
+			penalty.title = voided
+				? toLanguage('Penalty for getting the mogi voided', 'Pénalité pour avoir fait annuler le mogi')
+				: toLanguage('Absence penalty', 'Pénalité d\'absence');
+			cell.appendChild(penalty);
+		}
+		if (player.mmr_adjust) {
+			var adjust = document.createElement('div');
+			adjust.className = 'lounge-results-adjust' + ((player.mmr_adjust < 0) ? ' is-down' : '');
+			adjust.textContent = '(' + signed(player.mmr_adjust) + ')';
+			adjust.title = (player.charge && player.charge.refunded)
+				? toLanguage('Penalty refunded by a moderator', 'Pénalité remboursée par un modérateur')
+				: toLanguage('Adjusted by a moderator', 'Ajusté par un modérateur');
+			cell.appendChild(adjust);
+		}
 	}
 
 	function arrowEl(value) {
@@ -416,7 +448,9 @@
 				for (var j = 0; j < match.players.length; j++) {
 					if (match.players[j].id === me) mine = match.players[j];
 				}
-				cells.push(lbCell('td', 'lounge-match-mine', mine ? (voided ? voidedChargeEl(mine) : deltaEl(mine.mmr_delta)) : null));
+				var mineCell = lbCell('td', 'lounge-match-mine', mine ? (voided ? voidedChargeEl(mine) : document.createDocumentFragment()) : null);
+				if (mine && !voided) appendMmrChange(mineCell, mine, false);
+				cells.push(mineCell);
 				cells.push(lbCell('td', 'lounge-match-mmr', mine ? mine.mmr_after : null));
 				cells.push(lbCell('td', 'lounge-match-place', mine ? placeEl(mine.place_after) : null));
 			}
@@ -438,7 +472,7 @@
 	}
 
 	function voidedShortLabel(reason) {
-		if (reason === 'no_show') return toLanguage('Lineup never turned up', 'Effectif absent');
+		if (reason === 'no_show') return toLanguage('Lineup never turned up', 'Joueurs absents');
 		if (reason === 'too_many_bots') return toLanguage('Too many players left', 'Trop de départs');
 		if (reason === 'room_failed') return toLanguage('Room failed to start', 'Salle jamais lancée');
 		return toLanguage('Abandoned', 'Abandonné');
@@ -460,7 +494,7 @@
 	}
 
 	function strikeReasonLabel(reason) {
-		if (reason === 'no_show') return toLanguage('did not join', 'pas venu');
+		if (reason === 'no_show') return toLanguage('did not join the mogi', 'n\'a pas rejoint le mogi');
 		if (reason === 'disconnect') return toLanguage('left the mogi', 'a quitté le mogi');
 		return reason;
 	}
@@ -509,7 +543,7 @@
 					: toLanguage('you got a strike (' + strikeReasonLabel(charge.strike) + ')', 'vous avez reçu un strike (' + strikeReasonLabel(charge.strike) + ')')));
 		}
 		if (!parts.length)
-			return toLanguage('It cost you nothing.', 'Cela ne vous a rien coûté.');
+			return toLanguage('No impact on your MMR or strike count.', 'Aucun impact sur votre MMR ou votre compteur de strikes.');
 		var text = parts.join(toLanguage(' and ', ' et '));
 		return text.charAt(0).toUpperCase() + text.slice(1) + '.';
 	}
@@ -571,7 +605,7 @@
 				if (match.players[j].id === me) mine = true;
 			}
 			var watch = lbLink('lounge-live-watch',
-				mine ? toLanguage('Back to it', 'Y retourner') : toLanguage('Watch', 'Regarder'),
+				mine ? toLanguage('Resume', 'Reprendre') : toLanguage('Watch', 'Regarder'),
 				'online.php?mid=' + multicupId + '&ranked&key=' + match.key);
 			watch.target = '_top';
 			var race = Math.min(match.race + 1, match.races);
@@ -665,9 +699,9 @@
 				value: function(p) { return p.stats ? signed(p.stats.max_gain) : null; } },
 			{ page: 3, en: 'Max Rating Loss', fr: 'Pire perte', className: 'lounge-lb-num is-down',
 				value: function(p) { return p.stats ? signed(p.stats.max_loss) : null; } },
-			{ page: 3, en: 'Max Points Gain', fr: 'Meilleur score', className: 'lounge-lb-num',
+			{ page: 3, en: 'Top Score', fr: 'Meilleur score', className: 'lounge-lb-num',
 				value: function(p) { return p.stats ? p.stats.max_score : null; } },
-			{ page: 3, en: 'Avg Points Gain', fr: 'Score moyen', className: 'lounge-lb-num',
+			{ page: 3, en: 'Avg Score', fr: 'Score moyen', className: 'lounge-lb-num',
 				value: function(p) { return p.avg_score; } },
 			{ page: 3, en: 'Last Played', fr: 'Dernier mogi', className: 'lounge-lb-num',
 				value: function(p) { return p.stats ? timeAgo(p.stats.last_played_ago) : null; } }
@@ -867,8 +901,8 @@
 			grid.appendChild(statLine('Max gain / loss', 'Gain / perte max',
 				stats ? (signed(stats.max_gain) + ' / ' + signed(stats.max_loss)) : null));
 			grid.appendChild(statLine('Points', 'Points', player.total_score));
-			grid.appendChild(statLine('Max points gain', 'Meilleur score', stats ? stats.max_score : null));
-			grid.appendChild(statLine('Avg points gain', 'Score moyen', player.avg_score));
+			grid.appendChild(statLine('Top score', 'Meilleur score', stats ? stats.max_score : null));
+			grid.appendChild(statLine('Avg score', 'Score moyen', player.avg_score));
 			grid.appendChild(statLine('Last played', 'Dernier mogi', stats ? timeAgo(stats.last_played_ago) : null));
 			grid.appendChild(statLine('First played', 'Premier mogi', stats ? timeAgo(stats.first_played_ago) : null));
 			container.appendChild(grid);
@@ -1213,7 +1247,7 @@
 
 	function voidedLabel(reason) {
 		if (reason === 'no_show')
-			return toLanguage('Voided: the lineup never turned up', 'Annulé : l\'effectif ne s\'est pas présenté');
+			return toLanguage('Voided: the lineup never turned up', 'Annulé : les joueurs ne se sont pas présentés');
 		if (reason === 'room_failed')
 			return toLanguage('Voided: the room never started, nobody who turned up is penalised',
 				'Annulé : la salle n\'a jamais démarré, personne parmi ceux présents n\'est pénalisé');
@@ -1395,30 +1429,8 @@
 				? 0 : (p.place_before - p.place_after)));
 			move.appendChild(lbCell('span', 'lounge-placemove-to', placeEl(p.place_after)));
 
-			// Lorenzi's layout: the mogi's own change on top, and each penalty or compensation
-			// under it on its own line, adding up to the total rather than counted in it
-			// A rating stopped by the floor moved less than its parts add up to, and which part
-			// the floor took is not recorded: the whole move goes on top, the parts stay as notes.
-			var raced = ((p.mmr_delta === null) || p.mmr_floored) ? p.mmr_delta : Math.round(p.mmr_delta - (p.mmr_penalty || 0) - (p.mmr_adjust || 0));
-			var delta = lbCell('td', 'lounge-ratings-delta', deltaEl(raced));
-			if (p.mmr_penalty) {
-				var penalty = document.createElement('div');
-				penalty.className = 'lounge-results-penalty';
-				penalty.textContent = '(' + p.mmr_penalty + ')';
-				penalty.title = match.cancelled_reason
-					? toLanguage('Penalty for getting the mogi voided', 'Pénalité pour avoir fait annuler le mogi')
-					: toLanguage('Absence penalty', 'Pénalité d\'absence');
-				delta.appendChild(penalty);
-			}
-			if (p.mmr_adjust) {
-				var adjust = document.createElement('div');
-				adjust.className = 'lounge-results-adjust';
-				adjust.textContent = '(' + signed(p.mmr_adjust) + ')';
-				adjust.title = (p.charge && p.charge.refunded)
-					? toLanguage('Penalty refunded by a moderator', 'Pénalité remboursée par un modérateur')
-					: toLanguage('Adjusted by a moderator', 'Ajusté par un modérateur');
-				delta.appendChild(adjust);
-			}
+			var delta = lbCell('td', 'lounge-ratings-delta', document.createDocumentFragment());
+			appendMmrChange(delta, p, !!match.cancelled_reason);
 			table.appendChild(lbRow(
 				'lounge-ratings-row' + ((p.id === me) ? ' is-self' : ''),
 				[
@@ -1490,6 +1502,44 @@
 		if (data.live && data.live.length)
 			container.appendChild(liveMatchCard(data.live, mId, data.multicup_id));
 		renderVoidNotice(container, data.voided);
+		renderStrikeNotice(container, data.strike_notice);
+	}
+
+	// Players used to get strikes without noticing. Said once, until dismissed or until the
+	// details page has been opened: the server forgets the strikes up to the last one shown, and
+	// a strike lifted or expired in the meantime is never offered.
+	var strikeNoticeDismissed = 0;
+	function renderStrikeNotice(container, notice) {
+		if (!notice || (notice.id <= strikeNoticeDismissed)) return;
+		var box = document.createElement('div');
+		box.className = 'lounge-strike-notice';
+		var text = document.createElement('p');
+		var head = document.createElement('strong');
+		head.className = 'lounge-strike-head';
+		head.textContent = '⚠️ ' + ((notice.strikes > 1)
+			? toLanguage('You received ' + notice.strikes + ' strikes.', 'Vous avez reçu ' + notice.strikes + ' strikes.')
+			: toLanguage('You received a strike.', 'Vous avez reçu un strike.'));
+		text.appendChild(head);
+		if (notice.warning)
+			text.appendChild(document.createTextNode(' ' + notice.warning));
+		text.appendChild(document.createTextNode(' '));
+		var link = document.createElement('a');
+		link.className = 'lounge-strike-link';
+		link.href = strikesPageUrl();
+		link.textContent = toLanguage('See details', 'Voir le détail');
+		text.appendChild(link);
+		box.appendChild(text);
+		var close = document.createElement('button');
+		close.type = 'button';
+		close.className = 'lounge-strike-close';
+		close.textContent = 'OK';
+		close.addEventListener('click', function() {
+			strikeNoticeDismissed = Math.max(strikeNoticeDismissed, notice.id);
+			postJSON('lounge/dismiss-strike.php', 'strike=' + notice.id, function() {});
+			if (box.parentNode) box.parentNode.removeChild(box);
+		});
+		box.appendChild(close);
+		container.insertBefore(box, container.firstChild);
 	}
 
 	// A player who was not in the room when their mogi was voided would otherwise only see
@@ -1516,8 +1566,7 @@
 		var close = document.createElement('button');
 		close.type = 'button';
 		close.className = 'lounge-void-close';
-		close.title = toLanguage('Dismiss', 'Masquer');
-		close.textContent = '×';
+		close.textContent = 'OK';
 		close.addEventListener('click', function() {
 			try { localStorage.setItem(VOID_SEEN_STORAGE_KEY, String(voided.id)); } catch (e) {}
 			if (box.parentNode) box.parentNode.removeChild(box);
@@ -1721,7 +1770,7 @@
 		hint.className = 'lounge-othertiers-hint';
 		hint.textContent = toLanguage(
 			'The first lineup to gather is the one you play: you then leave the others, with no penalty.',
-			'Vous jouez avec le premier effectif réuni : vous quittez alors les autres files, sans pénalité.'
+			'Vous jouez avec le premier lobby réuni : vous quittez alors les autres files, sans pénalité.'
 		);
 		container.appendChild(hint);
 		var grid = document.createElement('div');
@@ -1816,7 +1865,7 @@
 		if (placeIsKept()) return;
 		var message = toLanguage(
 			'You are in a ranked lineup. Closing MKPC now can drop you from it and cost you a strike.',
-			'Vous êtes dans un effectif classé. Fermer MKPC maintenant peut vous en retirer et vous coûter un strike.'
+			'Vous êtes dans un lobby classé. Fermer MKPC maintenant peut vous en retirer et vous coûter un strike.'
 		);
 		e.preventDefault();
 		e.returnValue = message;
@@ -2118,6 +2167,7 @@
 		var container = $('lounge-queueup');
 		if (!container) return;
 
+		loungeChat.setQueue(queue.id);
 		var wasWatching = (announcedStatus !== null);
 		claimSeen();
 		announceStatus(queue);
@@ -2640,6 +2690,7 @@
 		if (!queueUp || !tiers) return;
 		renderOtherTiers();
 		if (view === 'results') {
+			loungeChat.showResults(mResultKey);
 			queueUp.style.display = 'none';
 			tiers.style.display = 'none';
 			if (results) results.style.display = '';
@@ -2647,6 +2698,7 @@
 		}
 		if (results) results.style.display = 'none';
 		if (view === 'tiers') {
+			loungeChat.hide();
 			queueUp.style.display = 'none';
 			tiers.style.display = '';
 		} else {
@@ -2715,7 +2767,7 @@
 	function pollQueue(queueId) {
 		if (pollTimer) clearTimeout(pollTimer);
 		var id = ++pollId;
-		postJSON('lounge/poll.php', 'queue=' + queueId, function(data) {
+		postJSON('lounge/poll.php', 'queue=' + queueId + loungeChat.pollParams(), function(data) {
 			if (id !== pollId) return;
 			if (!data || data.error) {
 				pollTimer = setTimeout(pollOnce, POLL_INTERVAL_WAITING);
@@ -2732,6 +2784,7 @@
 				return;
 			}
 			applyQueue(data);
+			loungeChat.receive(data.chat);
 			renderWaiting(currentQueue);
 			reportStateToParent();
 			pollTimer = setTimeout(pollOnce, POLL_INTERVAL_WAITING);
