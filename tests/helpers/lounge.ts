@@ -236,13 +236,18 @@ function isDiscordStandIn() {
 
 export async function ensureLoungeBasics() {
   const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
-  if (season)
+  if (season) {
     await sql(
       `INSERT IGNORE INTO mkmcups
          (id, identifiant, identifiant2, identifiant3, identifiant4, nbnotes, nbcomments, mode, nom, auteur)
        VALUES (?, 0, 0, 0, 0, 0, 0, 0, ?, '')`,
       [season.multicup_id, SEASON_STAND_IN]
     );
+    // Deleting any track on the site also deletes the multicups left without cups, and specs
+    // do delete tracks: this cup does not exist, but keeps the stand-in out of that sweep
+    await sql(`INSERT IGNORE INTO mkmcups_tracks (mcup, ordering, cup) SELECT id, 0, 0 FROM mkmcups WHERE nom = ?`,
+      [SEASON_STAND_IN]);
+  }
   await sql(`UPDATE mkjoueurs SET pts_vs = GREATEST(pts_vs, ?) WHERE nom = ?`,
     [MIN_VS_POINTS, SEEDED_ACCOUNT]);
   if (!existsSync(DISCORD_CONFIG))
@@ -250,7 +255,7 @@ export async function ensureLoungeBasics() {
 }
 
 export async function removeLoungeBasics() {
-  await sql(`DELETE FROM mkmcups WHERE nom = ?`, [SEASON_STAND_IN]);
+  await sql(`DELETE m, t FROM mkmcups m LEFT JOIN mkmcups_tracks t ON t.mcup = m.id WHERE m.nom = ?`, [SEASON_STAND_IN]);
   if (isDiscordStandIn())
     unlinkSync(DISCORD_CONFIG);
 }
