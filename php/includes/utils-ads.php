@@ -42,8 +42,8 @@ function showSmallAd() {
 // Each version has its own AdSense unit, compared in AdSense reports. Runs once both slots are filled in.
 const HOME_BANNER_CURRENT = array('slot' => '4919860724', 'width' => 728, 'height' => 90);
 const HOME_BANNER_TEST = array(
-    'A' => array('slot' => null, 'width' => 728, 'height' => 90),
-    'B' => array('slot' => null, 'width' => 468, 'height' => 60)
+    'A' => array('slot' => '4811556395', 'width' => 728, 'height' => 90),
+    'B' => array('slot' => '6384016181', 'width' => 468, 'height' => 60)
 );
 function getHomeBanner($visitorId) {
     $isMobile = preg_match('/Mobi|Android|iPad|Tablet/i', $_SERVER['HTTP_USER_AGENT'] ?? '');
