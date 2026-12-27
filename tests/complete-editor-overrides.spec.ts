@@ -1,0 +1,274 @@
+import { test, expect, Page } from '@playwright/test';
+import { CompleteEditor, Mode } from './helpers/complete-editor';
+import { trackPayload } from './helpers/complete-payloads';
+
+// Characterizes the overrides of complete-mode tracks as they are saved, edited and played today:
+// an override replaces all the elements of a tool, never a part of them.
+
+const MODES: Mode[] = ['race', 'battle'];
+
+test.describe('saved format', () => {
+  for (const mode of MODES) {
+    test(`a ${mode} payload survives being opened and saved`, async ({ page, baseURL }) => {
+      const payload = trackPayload(mode);
+      const editor = await CompleteEditor.create(page, mode, baseURL!);
+      await editor.seed(payload);
+      await editor.open();
+      expect(await editor.save()).toEqual(payload);
+
+      // Showing every tool in every override redraws all the shapes, and must not alter them
+      await editor.reopen();
+      const tools = await page.locator('#mode option').evaluateAll((l) => l.map((o) => (o as HTMLOptionElement).value));
+      for (let i = 0; i <= payload.lapOverrides.length; i++) {
+        await page.locator('#lapoverride-current-value').selectOption(String(i));
+        for (const tool of tools) await editor.tool(tool);
+      }
+      const saved = await editor.save();
+      // Quirk: opening the items tool where there is no item route, as in this override, adds an
+      // empty list of routes
+      const items = payload.lapOverrides.find((o: any) => o.arme);
+      expect(items).not.toHaveProperty('itemparams');
+      items.itemparams = { path: [], closed: [] };
+      expect(rounded(saved)).toEqual(rounded(payload));
+      expect(await editor.stored()).toEqual(saved);
+      expect(editor.errors).toEqual([]);
+    });
+  }
+
+  test('a race payload without the recent fields still loads', async ({ page, baseURL }) => {
+    const { main, aipoints, collision, horspistes, checkpoint, arme, sauts, accelerateurs, decor } = trackPayload('race');
+    const { bgtransition, ...oldMain } = main;
+    const legacy = {
+      main: { ...oldMain, theme: 'light' },
+      aipoints, collision, horspistes, checkpoint, arme, sauts, accelerateurs,
+      trous: [[], [], [[[20, 20, 20, 20], [60, 60]]], []],
+      decor: { tuyau: decor.tuyau },
+    };
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    await editor.seed(legacy);
+    await editor.open();
+    expect(await editor.save()).toEqual({ ...legacy, elevators: [] });
+    expect(editor.errors).toEqual([]);
+  });
+});
+
+test.describe('in the editor', () => {
+  const base = { type: 'rectangle', x: 100, y: 100, w: 50, h: 30 };
+  const added = { type: 'rectangle', x: 200, y: 200, w: 40, h: 20 };
+
+  for (const mode of MODES) {
+    test(`a ${mode} override holds its own copy of the walls`, async ({ page, baseURL }) => {
+      const editor = await CompleteEditor.create(page, mode, baseURL!);
+      await editor.open();
+      await editor.tool('walls', 'rectangle');
+      await editor.clicks([100, 100], [150, 130]);
+
+      await editor.tool('options');
+      await page.locator('#lapoverride-opener button').click();
+      await page.locator('#lapoverride-btn-add').click();
+      if (mode === 'race')
+        await page.locator('#lapoverride-laps-list').selectOption('1');
+      else {
+        await page.locator('.lapoverride-trigger[data-value=time]').click();
+        await page.locator('#lapoverride-time').fill('1:30');
+      }
+      await page.locator('button.lapoverride-more-add').click();
+      const meta = mode === 'race' ? { lap: 1 } : { time: 90000 };
+
+      // Until the tool is enabled the override has no walls of its own, and nothing is saved for it
+      const selector = page.locator('#lapoverride-current-value');
+      await expect(selector).toHaveValue('1');
+      await editor.tool('walls');
+      expect(await editor.data('walls')).toEqual([]);
+      expect((await editor.save()).lapOverrides).toEqual([{ main: {}, meta: { ...meta, modes: [] } }]);
+
+      await page.locator('.mode-override-activate').click();
+      await page.locator('#modeoverride-lap-list').selectOption('0');
+      await page.locator('#modeoverride-submit').click();
+      expect(await editor.data('walls')).toEqual([base]);
+      await editor.clicks([200, 200], [240, 220]);
+      expect(await editor.data('walls')).toEqual([base, added]);
+
+      // The copy is not linked to the original
+      await editor.menu(110, 110, 'Move');
+      await editor.grabAndDrop([110, 110], [110, 150]);
+      await selector.selectOption('0');
+      expect(await editor.data('walls')).toEqual([base]);
+      await selector.selectOption('1');
+      expect(await editor.data('walls')).toEqual([{ ...base, y: 140 }, added]);
+
+      const payload = await editor.save();
+      expect(payload.collision).toEqual([[100, 100, 50, 30]]);
+      expect(payload.lapOverrides).toEqual([
+        { main: {}, collision: [[100, 140, 50, 30], [200, 200, 40, 20]], meta: { ...meta, modes: ['walls'] } },
+      ]);
+
+      await editor.reopen();
+      await selector.selectOption('1');
+      await editor.tool('walls');
+      expect(await editor.data('walls')).toEqual([{ ...base, y: 140 }, added]);
+
+      page.once('dialog', (d) => d.accept());
+      await page.locator('.mode-override-deactivate').click();
+      expect((await editor.save()).lapOverrides).toEqual([{ main: {}, meta: { ...meta, modes: [] } }]);
+      expect(editor.errors).toEqual([]);
+    });
+  }
+});
+
+test.describe('in the game', () => {
+  // Zones on the left, away from the start positions and from the routes of the CPUs
+  const zones = { a: [40, 40, 30, 30], b: [40, 140, 30, 30], end: [40, 240, 30, 30] };
+  const inside = { a: [55, 55], b: [55, 155], end: [55, 255], outside: [150, 200] } as const;
+  const route = [[460, 60], [540, 60], [540, 340], [460, 340]];
+
+  function payload(mode: Mode, lapOverrides: object[]) {
+    const { main, aipoints, trous, checkpoint } = trackPayload(mode);
+    return {
+      main: mode === 'race' ? main : { ...main, startposition: main.startposition.map((_: any, i: number) => [470 + 10 * i, 200, 2]) },
+      aipoints: mode === 'race' ? [route] : [...route.map(([x, y]) => [0, x, y]), ...aipoints.slice(4)],
+      ...(mode === 'race' && { checkpoint }),
+      trous: trous.map(() => []),
+      collision: [[300, 100, 50, 30]], horspistes: { herbe: [[300, 300, 40, 20]] },
+      arme: [], sauts: [], accelerateurs: [], decor: {}, elevators: [],
+      lapOverrides,
+    };
+  }
+
+  async function start(page: Page, baseURL: string, mode: Mode, lapOverrides: object[]) {
+    const editor = await CompleteEditor.create(page, mode, baseURL);
+    await editor.seed(payload(mode, lapOverrides));
+    await editor.play();
+    return editor;
+  }
+
+  // What applies to the player: the active overrides, in the order of the track, the walls and
+  // the types of off-road
+  const state = (page: Page) => page.evaluate(() => (window as any).mkDevEval(`(function() {
+    var oKart = oPlayers[0], lMap = getCurrentLMap(getCurrentLapId(oKart));
+    return {
+      active: (oKart.conditionOverrides || []).slice(),
+      walls: lMap.collision.rectangle.map(function(r) { return r.slice(); }),
+      offroad: Object.keys(lMap.horspistes)
+    };
+  })()`));
+  const goTo = (page: Page, place: keyof typeof inside) =>
+    page.evaluate(([x, y]) => (window as any).mkDev.teleport(x, y), inside[place]);
+
+  // The page that plays the track gets rectangles that are one pixel larger than in the payload
+  const base = { active: [], walls: [[300, 100, 51, 31]], offroad: ['herbe'] };
+  const walls = { a: [[1, 1, 11, 11]], b: [[2, 2, 11, 11]] };
+  const override = {
+    a: { main: {}, collision: [[1, 1, 10, 10]], meta: { zone: [zones.a], modes: ['walls'] } },
+    b: { main: {}, collision: [[2, 2, 10, 10]], horspistes: { eau: [[5, 5, 5, 5]] }, meta: { zone: [zones.b], modes: ['walls', 'offroad'] } },
+  };
+
+  for (const mode of MODES) {
+    test(`${mode}: zone overrides replace whole tools, and the last one of the track wins`, async ({ page, baseURL }) => {
+      const a = { ...override.a, meta: { ...override.a.meta, endZone: [zones.end] } };
+      const editor = await start(page, baseURL!, mode, [a, override.b]);
+      expect(await state(page)).toEqual(base);
+
+      // b is entered first, and still wins over a
+      await goTo(page, 'b');
+      await expect.poll(() => state(page)).toEqual({ active: [1], walls: walls.b, offroad: ['eau'] });
+      await goTo(page, 'a');
+      await expect.poll(() => state(page)).toEqual({ active: [0, 1], walls: walls.b, offroad: ['eau'] });
+      // Both stay active out of their zones; a stops in its end zone, b has none
+      await goTo(page, 'end');
+      await expect.poll(() => state(page)).toEqual({ active: [1], walls: walls.b, offroad: ['eau'] });
+      await goTo(page, 'outside');
+      await page.waitForTimeout(300);
+      expect(await state(page)).toEqual({ active: [1], walls: walls.b, offroad: ['eau'] });
+      expect(editor.errors).toEqual([]);
+    });
+
+    test(`${mode}: an override can stop on exit, and require another one`, async ({ page, baseURL }) => {
+      const b = { ...override.b, meta: { ...override.b.meta, endOnExit: true, requiredOverrides: [1] } };
+      const editor = await start(page, baseURL!, mode, [override.a, b]);
+      await goTo(page, 'b');
+      await page.waitForTimeout(300);
+      expect(await state(page)).toEqual(base);
+
+      await goTo(page, 'a');
+      await expect.poll(() => state(page)).toEqual({ active: [0], walls: walls.a, offroad: ['herbe'] });
+      await goTo(page, 'b');
+      await expect.poll(() => state(page)).toEqual({ active: [0, 1], walls: walls.b, offroad: ['eau'] });
+      await goTo(page, 'outside');
+      await expect.poll(() => state(page)).toEqual({ active: [0], walls: walls.a, offroad: ['herbe'] });
+      expect(editor.errors).toEqual([]);
+    });
+
+    test(`${mode}: time overrides start and end on the race clock`, async ({ page, baseURL }) => {
+      const time = { ...override.a, meta: { time: 2000, endTime: 4000, modes: ['walls'] } };
+      const editor = await start(page, baseURL!, mode, [time]);
+      const clock = () => page.evaluate(() => (window as any).mkDevEval('getActualGameTimeMS()'));
+      expect(await state(page)).toEqual(base);
+      await expect.poll(() => state(page), { intervals: [50], timeout: 15_000 }).toEqual({ ...base, active: [0], walls: walls.a });
+      expect(await clock()).toBeGreaterThanOrEqual(2000);
+      await expect.poll(() => state(page), { intervals: [50], timeout: 15_000 }).toEqual(base);
+      expect(await clock()).toBeGreaterThanOrEqual(4000);
+      expect(editor.errors).toEqual([]);
+    });
+  }
+
+  test('battle: an override can apply to everyone, for a limited time', async ({ page, baseURL }) => {
+    const all = { ...override.a, meta: { ...override.a.meta, impactAll: true, endDelay: 2000 } };
+    const editor = await start(page, baseURL!, 'battle', [all]);
+    const karts = () => page.evaluate(() => (window as any).mkDevEval(
+      'aKarts.map(function(oKart) { return (oKart.conditionOverrides || []).join(); })'
+    ));
+    expect(await karts()).toEqual(['', '', '', '']);
+    await goTo(page, 'a');
+    await expect.poll(karts, { intervals: [50] }).toEqual(['0', '0', '0', '0']);
+    await goTo(page, 'outside');
+    await expect.poll(karts, { intervals: [50], timeout: 15_000 }).toEqual(['', '', '', '']);
+    expect(editor.errors).toEqual([]);
+  });
+
+  test('race: lap overrides add up, and zone overrides apply over them', async ({ page, baseURL }) => {
+    const lap = { main: {}, collision: [[3, 3, 10, 10]], meta: { lap: 1, modes: ['walls'] } };
+    const checkpoint = { main: {}, horspistes: { glace: [[5, 5, 5, 5]] }, meta: { lap: 1, cp: 1, modes: ['offroad'] } };
+    const editor = await start(page, baseURL!, 'race', [lap, checkpoint, override.a]);
+    const setLap = (lap: number, cp: number) => page.evaluate(([lap, cp]) => (window as any).mkDev.setLap(lap, cp), [lap, cp]);
+    expect(await state(page)).toEqual(base);
+
+    await setLap(2, 1);
+    await expect.poll(() => state(page)).toEqual({ ...base, walls: [[3, 3, 11, 11]] });
+    // The second checkpoint keeps the walls of the previous override
+    await setLap(2, 2);
+    await expect.poll(() => state(page)).toEqual({ ...base, walls: [[3, 3, 11, 11]], offroad: ['glace'] });
+    await goTo(page, 'a');
+    await expect.poll(() => state(page)).toEqual({ active: [0], walls: walls.a, offroad: ['glace'] });
+    await setLap(1, 1);
+    await expect.poll(() => state(page)).toEqual({ active: [0], walls: walls.a, offroad: ['herbe'] });
+    expect(editor.errors).toEqual([]);
+  });
+
+  test('quirk: rectangles get one pixel larger for most tools, and not for the same ones in battle', async ({ page, baseURL }) => {
+    const received: Record<string, any> = {};
+    for (const mode of MODES) {
+      const editor = await CompleteEditor.create(page, mode, baseURL!);
+      await editor.seed(trackPayload(mode));
+      await page.goto((mode === 'race' ? '/map.php?i=' : '/battle.php?i=') + editor.id);
+      const map: any = await page.evaluate(() => Object.values((window as any).listMaps())[0]);
+      const zone = map.lapOverrides.find((o: any) => o.endZone);
+      received[mode] = {
+        walls: map.collision[0], jumps: map.sauts[0], offroad: map.horspistes.herbe[0], holes: map.trous[2][0][0],
+        cannons: map.cannons[0][0], mobiles: map.flows[0][0], elevators: map.elevators[0][0], zone: zone.zone[0],
+      };
+    }
+    const race = {
+      walls: [100, 100, 51, 31], jumps: [420, 200, 21, 11], offroad: [300, 100, 41, 21], holes: [20, 20, 21, 21],
+      // As saved
+      cannons: [40, 200, 20, 20], mobiles: [100, 350, 50, 20], elevators: [200, 200, 30, 30], zone: [400, 200, 40, 40],
+    };
+    expect(received.race).toEqual(race);
+    expect(received.battle).toEqual({ ...race, offroad: [300, 100, 40, 20], holes: [20, 20, 20, 20] });
+  });
+});
+
+// Angles and lengths go through trigonometric functions each time a shape is drawn
+function rounded(value: any): any {
+  return JSON.parse(JSON.stringify(value), (_, v) => typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v);
+}

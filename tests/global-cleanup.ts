@@ -1,5 +1,6 @@
 import { FullConfig } from '@playwright/test';
 import { cleanupCreations } from './helpers/mkpc';
+import { cleanupCompleteTracks } from './helpers/complete-editor';
 import { cleanupTopics } from './helpers/forum';
 import { cleanupChallenges } from './helpers/challenges';
 import { cleanupLoungeQueues, cleanupLoungeFixtures, acceptLoungeRules, holdLoungeSpecLock } from './helpers/lounge';
@@ -24,6 +25,7 @@ export default async function globalCleanup(config: FullConfig) {
   if (!baseURL) throw new Error('cleanup needs a baseURL: set use.baseURL or BASE_URL');
   await cleanupChallenges();
   await cleanupCreations(baseURL);
+  await cleanupCompleteTracks(baseURL);
   await cleanupTopics();
   // a lounge spec of another checkout may be mid-run on the same database
   const release = await holdLoungeSpecLock();
