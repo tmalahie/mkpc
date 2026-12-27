@@ -2483,3 +2483,4 @@ INSERT INTO mkmigrations SET name="20261221-1800-knockout-game-mode.php";
 INSERT INTO mkmigrations SET name="20261223-1900-online-sync-order.sql";
 INSERT INTO mkmigrations SET name="20261224-1200-translatable-awards.php";
 INSERT INTO mkmigrations SET name="20261225-1800-lounge-strike-notices.sql";
+INSERT INTO mkmigrations SET name="20261227-1800-lounge-wins-by-result.sql";

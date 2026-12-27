@@ -2487,12 +2487,6 @@ function lounge_finish_match($queueId) {
 
 	lounge_apply_mmr_locked($matchId);
 	lounge_strike_major_absences($matchId, $queue['privgame_key']);
-	mysql_query(
-		'UPDATE `mklounge_players` p
-		INNER JOIN `mklounge_match_players` mp ON mp.player=p.player AND mp.`match`="'. $matchId .'"
-		SET p.wins=p.wins+1
-		WHERE p.season="'. LOUNGE_CURRENT_SEASON .'" AND mp.final_score IS NOT NULL AND mp.mmr_after>mp.mmr_before'
-	);
 
 	mysql_query('UPDATE `mklounge_matches` SET ended_at=NOW() WHERE id="'. $matchId .'"');
 	lounge_unlock_ratings();
@@ -2565,14 +2559,20 @@ function lounge_player_match_stats($playerIds = null) {
 		$filter = ' AND mp.player IN ('. implode(',', array_map('intval', $playerIds)) .')';
 	}
 	$stats = array();
+	// what the mogi itself moved, as its row in the match list shows it: the penalties and
+	// adjustments charged on top are left out, and a voided mogi moved nothing
+	$result = 'IF(m.cancelled_reason IS NULL AND mp.final_score IS NOT NULL,
+		FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before)
+			- IF(mp.mmr_after <= '. floatval(lounge_setting('mmr_min')) .', 0, ROUND(COALESCE(mp.mmr_penalty, 0)) + ROUND(COALESCE(mp.mmr_adjust, 0))),
+		NULL)';
 	$res = mysql_query(
 		'SELECT mp.player,
 			MIN(mp.place_after) AS best_place,
 			MAX(mp.place_after) AS worst_place,
 			GREATEST(MAX(mp.mmr_after), MAX(mp.mmr_before)) AS max_mmr,
 			LEAST(MIN(mp.mmr_after), MIN(mp.mmr_before)) AS min_mmr,
-			GREATEST(0, MAX(FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before))) AS max_gain,
-			LEAST(0, MIN(FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before))) AS max_loss,
+			GREATEST(0, MAX('. $result .')) AS max_gain,
+			LEAST(0, MIN('. $result .')) AS max_loss,
 			MAX(mp.final_score) AS max_score,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(MAX(m.started_at)) AS last_played_ago,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(MIN(m.started_at)) AS first_played_ago
@@ -3325,7 +3325,8 @@ function lounge_apply_mmr_locked($matchId) {
 		);
 		mysql_query(
 			'UPDATE `mklounge_players`
-			SET mmr="'. lounge_mmr_sql($after) .'", peak_mmr=GREATEST(peak_mmr, "'. lounge_mmr_sql($after) .'")
+			SET mmr="'. lounge_mmr_sql($after) .'", peak_mmr=GREATEST(peak_mmr, "'. lounge_mmr_sql($after) .'")'.
+				(($deltas[$playerId] > 0) ? ', wins=wins+1' : '') .'
 			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
 		);
 	}
@@ -3503,7 +3504,7 @@ function lounge_recompute_season() {
 			// a table rates every player on it, including one with no opponent left to beat
 			if ($match['rated'] && !is_null($row['final_score']) && is_null($row['mmr_penalty']))
 				$row['mmr_penalty'] = 0;
-			if ($match['rated'] && !is_null($row['final_score']) && ($after > $before))
+			if ($match['rated'] && !is_null($row['final_score']) && ($delta > 0))
 				$counters[$playerId][1]++;
 			$ratings[$playerId] = $after;
 			$peaks[$playerId] = max($peaks[$playerId], $after);
