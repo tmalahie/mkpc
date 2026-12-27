@@ -7,6 +7,6 @@ SET p.wins = (
 	INNER JOIN `mklounge_matches` m ON m.id=mp.`match` AND m.season=p.season
 	WHERE mp.player=p.player AND m.cancelled_reason IS NULL
 		AND mp.final_score IS NOT NULL AND mp.mmr_after IS NOT NULL
-		AND IF(mp.mmr_after <= COALESCE((SELECT s.value FROM `mklounge_settings` s WHERE s.name='mmr_min'), 0), mp.mmr_after - mp.mmr_before,
-			mp.mmr_after - mp.mmr_before - COALESCE(mp.mmr_penalty, 0) - COALESCE(mp.mmr_adjust, 0)) > 0
+		AND ROUND(IF(mp.mmr_after <= COALESCE((SELECT s.value FROM `mklounge_settings` s WHERE s.name='mmr_min'), 0), mp.mmr_after - mp.mmr_before,
+			mp.mmr_after - mp.mmr_before - COALESCE(mp.mmr_penalty, 0) - COALESCE(mp.mmr_adjust, 0)), 6) > 0
 );
