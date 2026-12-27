@@ -802,8 +802,10 @@ function lounge_write($sql) {
 // Every change to who stands in a gathering lineup, or to whether it has gathered, goes through
 // here: one lock for all the queues, because a lineup gathering takes players out of the others.
 // Taken before the transaction starts, it makes everything read inside current. No other lock is
-// taken under it and nothing in there talks to Discord. Without $wait, null when it is busy.
+// taken under it and nothing in there talks to Discord: the players a gathering lineup took out of
+// other queues are announced once it is committed. Without $wait, null when it is busy.
 function lounge_change_lineups($change, $wait = true) {
+	global $loungeReleased;
 	$lock = 'mkpc-lounge-lineups';
 	if ($wait)
 		lounge_get_lock($lock);
@@ -815,10 +817,11 @@ function lounge_change_lineups($change, $wait = true) {
 	try {
 		for ($attempt = 1; ; $attempt++) {
 			try {
+				$loungeReleased = array();
 				lounge_write('START TRANSACTION');
 				$result = $change();
 				lounge_write('COMMIT');
-				return $result;
+				break;
 			}
 			catch (RuntimeException $e) {
 				mysql_query('ROLLBACK');
@@ -830,6 +833,10 @@ function lounge_change_lineups($change, $wait = true) {
 	finally {
 		mysql_query('SELECT RELEASE_LOCK("'. $lock .'")');
 	}
+	$released = $loungeReleased;
+	$loungeReleased = array();
+	lounge_announce_released($released);
+	return $result;
 }
 
 // The open lineups a player was taken out of when the given one gathered around them. Nothing
@@ -1515,6 +1522,10 @@ function lounge_start_voting($queueId) {
 	// lineup is final by now: joins only reach an open or locked queue.
 	if (count(lounge_allowed_modes($lineup)) < 2)
 		lounge_close_vote($queueId);
+	// Every mogi leaves the lock this way and only once, whether it then votes, skips the vote or
+	// drafts. A skipped vote is always FFA, so no teams message can come before this one.
+	require_once(__DIR__ .'/discord.php');
+	lounge_discord_announce($queueId, '**This mogi has started** -- '. $lineup .' player'. (($lineup === 1) ? '' : 's'));
 }
 
 function lounge_launch_match($queueId, $mode = null) {
@@ -3659,8 +3670,10 @@ function lounge_update_queue_status($queueId) {
 }
 
 // A lineup that has gathered can no longer be dropped, so its members leave every other queue
-// they were waiting in. Not a drop of their doing: nothing is charged, and nothing is announced.
+// they were waiting in. Not a drop of their doing: nothing is charged. The other queues' tier
+// channels are told why once lounge_change_lineups() has committed.
 function lounge_commit_lineup($queueId) {
+	global $loungeReleased;
 	$released = array();
 	$res = mysql_query(
 		'SELECT o.queue, o.player FROM `mklounge_queue_members` m
@@ -3680,6 +3693,7 @@ function lounge_commit_lineup($queueId) {
 			lounge_log('queue_released', array('queue' => $otherId, 'player' => $playerId), array(
 				'reason' => 'mogi_gathered', 'for_queue' => intval($queueId)
 			));
+			$loungeReleased[$otherId][] = $playerId;
 		}
 	}
 	foreach ($released as $otherId => $_)
@@ -3771,10 +3785,20 @@ function lounge_drop_silent_players() {
 // The tier channel's list is the one players watch to know who they will play with, so a
 // member taken out for silence is announced like one who dropped.
 function lounge_announce_silent_drops($dropped) {
-	if (!$dropped)
+	lounge_announce_removals($dropped, '');
+}
+
+// A player taken out because another of their queues gathered would otherwise just vanish from
+// this one's list, so the reason is spelled out.
+function lounge_announce_released($released) {
+	lounge_announce_removals($released, ' (joined another mogi)');
+}
+
+function lounge_announce_removals($removed, $why) {
+	if (!$removed)
 		return;
 	require_once(__DIR__ .'/discord.php');
-	foreach ($dropped as $queueId => $playerIds) {
+	foreach ($removed as $queueId => $playerIds) {
 		$names = array();
 		$res = mysql_query('SELECT nom FROM `mkjoueurs` WHERE id IN ('. implode(',', array_map('intval', $playerIds)) .') ORDER BY nom');
 		while ($row = mysql_fetch_array($res))
@@ -3785,7 +3809,7 @@ function lounge_announce_silent_drops($dropped) {
 		$count = count($queue['members']);
 		lounge_discord_announce(
 			$queueId,
-			implode(', ', $names) .' '. ((count($names) > 1) ? 'have' : 'has') .' been removed from the mogi -- '. $count .' player'. (($count === 1) ? '' : 's')
+			implode(', ', $names) .' '. ((count($names) > 1) ? 'have' : 'has') .' been removed from the mogi'. $why .' -- '. $count .' player'. (($count === 1) ? '' : 's')
 		);
 	}
 }

@@ -114,7 +114,7 @@ test('a page that only knows of one queue leaves all of them, or none', async ()
 	expect(await tiersOf(player)).toEqual([]);
 });
 
-test('the lineup that gathers takes its players out of the other tiers, free of charge and without a word on Discord', async () => {
+test('the lineup that gathers takes its players out of the other tiers, free of charge, and tells their tier channels why', async () => {
 	const players = await createPlayers(5);
 	const [shared, other] = players;
 	await join(shared, 'B');
@@ -132,9 +132,16 @@ test('the lineup that gathers takes its players out of the other tiers, free of 
 	expect(await strikesOf(shared)).toBe(0);
 	await expectNobodyInTwoLineups();
 
-	const posts = await sql(`SELECT content FROM mklounge_discord_log WHERE content LIKE '%Mogi List%'`);
-	expect(posts).toHaveLength(1);
-	expect(posts[0].content).toContain('has joined the mogi -- 4 players');
+	const posts = await sql(`SELECT channel, content FROM mklounge_discord_log WHERE content LIKE '%Mogi List%' ORDER BY id`);
+	expect(posts).toHaveLength(2);
+	const joinedPost = posts.find((p: any) => p.content.includes('has joined the mogi'));
+	const releasedPost = posts.find((p: any) => p.content.includes('has been removed'));
+	expect(joinedPost.content).toContain('has joined the mogi -- 4 players');
+	expect(releasedPost.channel).not.toBe(joinedPost.channel);
+	expect(releasedPost.content).toContain(shared.name + ' has been removed from the mogi (joined another mogi) -- 1 player');
+	expect(releasedPost.content).toContain(other.name + ']');
+	expect(releasedPost.content).not.toContain(shared.name + ']');
+	expect(releasedPost.content).not.toContain('@here');
 
 	const released = await sql(`SELECT q.tier, e.data FROM mklounge_events e JOIN mklounge_queues q ON q.id = e.queue
 		WHERE e.player = ? AND e.event = 'queue_released'`, [shared.id]);
@@ -162,6 +169,8 @@ test('joining a lineup that has already gathered commits the player at once', as
 	for (const player of players.slice(0, 4)) await join(player, 'all');
 	expect(await tiersOf(late)).toEqual(['B']);
 
+	await sql(`INSERT INTO mklounge_settings (name, value) VALUES ('discord_enabled', 1), ('discord_dry_run', 1) ON DUPLICATE KEY UPDATE value = 1`);
+	await sql(`DELETE FROM mklounge_discord_log`);
 	const joined = await join(late, 'all');
 	expect(joined.queue.status).toBe('locked');
 	expect(joined.queue.released).toEqual(['Tier B']);
@@ -170,6 +179,45 @@ test('joining a lineup that has already gathered commits the player at once', as
 	// nobody is left in the other one
 	const [tierB] = await sql(`SELECT status FROM mklounge_queues WHERE tier = ? ORDER BY id DESC LIMIT 1`, [TIER.B]);
 	expect(tierB.status).toBe('cancelled');
+	// told once, even though the queue it left is gone with it
+	const released = await sql(`SELECT content FROM mklounge_discord_log WHERE content LIKE '%has been removed%'`);
+	expect(released).toHaveLength(1);
+	expect(released[0].content).toContain(late.name + ' has been removed from the mogi (joined another mogi) -- 0 players');
+	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
+});
+
+test('the tier channel is told once that a mogi has started, whether it votes or skips the vote', async () => {
+	const players = await createPlayers(5);
+	await sql(`INSERT INTO mklounge_settings (name, value) VALUES ('discord_enabled', 1), ('discord_dry_run', 1) ON DUPLICATE KEY UPDATE value = 1`);
+	const started = () => sql(`SELECT content FROM mklounge_discord_log WHERE content LIKE '%has started%' ORDER BY id`);
+	const startAfterCountdown = async (lineup: Player[]) => {
+		for (const player of lineup) await join(player, 'all');
+		await sql(`DELETE FROM mklounge_discord_log`);
+		await sql(`UPDATE mklounge_queues SET locked_at = NOW() - INTERVAL 1 HOUR WHERE status = 'locked'`);
+		await lineup[0].post('tiers.php');
+		await lineup[0].post('tiers.php');
+		return started();
+	};
+	try {
+		let posts = await startAfterCountdown(players.slice(0, 4));
+		expect(posts).toHaveLength(1);
+		expect(posts[0].content).toContain('**This mogi has started** -- 4 players');
+		expect(posts[0].content).toContain('`Mogi List`');
+		for (const player of players.slice(0, 4)) expect(posts[0].content).toContain(player.name + ']');
+		expect(posts[0].content).toContain('Voting ends');
+		expect(posts[0].content).not.toContain('@here');
+
+		await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE status NOT IN ('cancelled', 'finished')`);
+		await sql(`UPDATE mklounge_queue_members SET dropped_at = NOW() WHERE dropped_at IS NULL`);
+		// five players can only race FFA, so there is no vote to wait for
+		posts = await startAfterCountdown(players);
+		expect(posts).toHaveLength(1);
+		expect(posts[0].content).toContain('**This mogi has started** -- 5 players');
+		expect(posts[0].content).not.toContain('Voting ends');
+	}
+	finally {
+		await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
+	}
 });
 
 test('two lineups that share players and fill up together: one gathers, the other goes on waiting', async () => {
