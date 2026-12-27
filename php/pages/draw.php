@@ -91,7 +91,7 @@ if (isset($_GET['i'])) {
 		<?php
 		include('../includes/o_xhr.php');
 		?>
-		<script type="text/javascript" src="scripts/editor.js?reload=10"></script>
+		<script type="text/javascript" src="scripts/editor.js?reload=12"></script>
 		<script type="text/javascript" src="scripts/draw.js?reload=3"></script>
 		<?php include('../includes/lounge/widget.php'); ?>
 	</head>

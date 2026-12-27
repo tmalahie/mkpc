@@ -2994,15 +2994,18 @@ function removeTraject() {
 	changes = true;
 }
 function getRouteName(route) {
-	if (!route) route = {};
-	if (route.bill && (route.redShell || route.blueShell))
-		return language ? 'Bill + Shell' : 'Bill + Carapace';
-	if (route.bill) return 'Bill';
+	if (!route || (!route.bill && !route.redShell && !route.blueShell))
+		return language ? 'Route' : 'Trajet';
+	if (!route.redShell && !route.blueShell) return 'Bill';
+
+	var shell;
 	if (route.redShell && route.blueShell)
-		return language ? 'Shell' : 'Carapace';
-	if (route.redShell) return language ? 'Red shell' : 'Carapace rouge';
-	if (route.blueShell) return language ? 'Blue shell' : 'Carapace bleue';
-	return language ? 'Route' : 'Trajet';
+		shell = language ? 'Shell' : 'Carapace';
+	else if (route.redShell)
+		shell = language ? 'Red' : 'Rouge';
+	else
+		shell = language ? 'Blue' : 'Bleue';
+	return route.bill ? 'Bill + ' + shell : shell;
 }
 function getRouteLabels(aTrajects) {
 	var counts = {};

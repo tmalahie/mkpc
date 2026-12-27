@@ -56,12 +56,12 @@ test('the route editor saves, reloads and edits shell paths independently of Bul
     await expect(blue).toBeChecked();
     await blue.uncheck();
     await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red shell 1', 'Blue shell 1', 'More...']);
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red 1', 'Blue 1', 'More...']);
     await page.locator('#save-buttons button').click();
     await expect(page.locator('.save-success')).toBeVisible();
     await page.reload();
     await page.selectOption('#mode', 'aipoints');
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red shell 1', 'Blue shell 1', 'More...']);
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red 1', 'Blue 1', 'More...']);
     const fits = await selector.evaluate(el => {
       const row = el.parentElement!.getBoundingClientRect();
       const bounds = el.getBoundingClientRect();
@@ -78,7 +78,7 @@ test('the route editor saves, reloads and edits shell paths independently of Bul
     await expect(blue).not.toBeChecked();
     await bill.check();
     await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Bill + Shell 1', 'Blue shell 1', 'More...']);
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Bill + Red 1', 'Blue 1', 'More...']);
     await page.locator('#save-buttons button').click();
     await expect(page.locator('.save-success')).toBeVisible();
     await page.reload();
@@ -100,7 +100,7 @@ test('the route editor saves, reloads and edits shell paths independently of Bul
     await expect(red).toBeChecked();
     await page.locator('#traject-options').screenshot({ path: testInfo.outputPath('combined-routes.png') });
     await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Bill + Shell 1', 'Blue shell 1', 'More...']);
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Bill + Shell 1', 'Blue 1', 'More...']);
     await selector.selectOption('-1');
     await page.locator('#traject-edit-type').click();
     await expect(red).toBeChecked();
@@ -109,7 +109,7 @@ test('the route editor saves, reloads and edits shell paths independently of Bul
     await red.uncheck();
     await blue.uncheck();
     await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Route 2', 'Bill 1', 'Blue shell 1', 'More...']);
+    await expect(selector.locator('option')).toHaveText(['Route 1', 'Route 2', 'Bill 1', 'Blue 1', 'More...']);
     await selector.selectOption('-1');
     await page.locator('a[href="javascript:showTrajectRemove()"]').click();
     await page.locator('#traject-less button').last().click();
@@ -125,8 +125,10 @@ test('the route editor saves, reloads and edits shell paths independently of Bul
       { bill: true, redShell: true },
       { bill: true, redShell: true, blueShell: true },
       { bill: true, blueShell: true },
+      { bill: true, redShell: true },
+      { redShell: true, blueShell: true },
     ]));
-    expect(combinedLabels).toEqual(['Bill + Shell 1', 'Bill + Shell 2', 'Bill + Shell 3']);
+    expect(combinedLabels).toEqual(['Bill + Red 1', 'Bill + Shell 1', 'Bill + Blue 1', 'Bill + Red 2', 'Shell 1']);
     const legacy = await page.evaluate((points) => {
       const tool = (window as any).editorTools.aipoints;
       tool.restore(tool, { main: { aiclosed: [1] }, aipoints: points });
