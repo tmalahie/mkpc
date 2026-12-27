@@ -116,19 +116,51 @@ test.describe('in the editor', () => {
   }
 });
 
+test('a race override copies the items without linking them', async ({ page, baseURL }) => {
+  const payload = trackPayload('race');
+  payload.lapOverrides = [{ main: {}, meta: { lap: 1, modes: [] } }];
+  const editor = await CompleteEditor.create(page, 'race', baseURL!);
+  await editor.seed(payload);
+  await editor.open();
+  await page.locator('#lapoverride-current-value').selectOption('1');
+  await editor.tool('items');
+  await page.locator('.mode-override-activate').click();
+  await page.locator('#modeoverride-lap-list').selectOption('0');
+  await page.locator('#modeoverride-submit').click();
+  await editor.click(250, 200);
+  const saved = await editor.save();
+  expect(saved.arme).toEqual(payload.arme);
+  expect(saved.lapOverrides[0].arme).toEqual([...payload.arme, [250, 200]]);
+  expect(saved.lapOverrides[0].itemparams).toEqual(payload.itemparams);
+  expect(editor.errors).toEqual([]);
+});
+
+test('reports a tool that fails to load', async ({ page, baseURL }) => {
+  const { collision, ...payload } = trackPayload('race');
+  const editor = await CompleteEditor.create(page, 'race', baseURL!);
+  await editor.seed(payload);
+  await editor.open();
+  // The editor opens anyway, without the walls: only the console tells
+  expect(await editor.data('walls')).toEqual([]);
+  await expect.poll(() => editor.errors).toEqual([expect.stringContaining('TypeError')]);
+});
+
 test.describe('in the game', () => {
+  // The race clock follows the frames, and slows down on a busy machine
+  test.describe.configure({ timeout: 60_000 });
+
   // Zones on the left, away from the start positions and from the routes of the CPUs
   const zones = { a: [40, 40, 30, 30], b: [40, 140, 30, 30], end: [40, 240, 30, 30] };
   const inside = { a: [55, 55], b: [55, 155], end: [55, 255], outside: [150, 200] } as const;
   const route = [[460, 60], [540, 60], [540, 340], [460, 340]];
 
   function payload(mode: Mode, lapOverrides: object[]) {
-    const { main, aipoints, trous, checkpoint } = trackPayload(mode);
+    const { main, aipoints, checkpoint } = trackPayload(mode);
     return {
       main: mode === 'race' ? main : { ...main, startposition: main.startposition.map((_: any, i: number) => [470 + 10 * i, 200, 2]) },
       aipoints: mode === 'race' ? [route] : [...route.map(([x, y]) => [0, x, y]), ...aipoints.slice(4)],
       ...(mode === 'race' && { checkpoint }),
-      trous: trous.map(() => []),
+      trous: [[], [], [], []],
       collision: [[300, 100, 50, 30]], horspistes: { herbe: [[300, 300, 40, 20]] },
       arme: [], sauts: [], accelerateurs: [], decor: {}, elevators: [],
       lapOverrides,
@@ -200,14 +232,14 @@ test.describe('in the game', () => {
     });
 
     test(`${mode}: time overrides start and end on the race clock`, async ({ page, baseURL }) => {
-      const time = { ...override.a, meta: { time: 2000, endTime: 4000, modes: ['walls'] } };
+      const time = { ...override.a, meta: { time: 1500, endTime: 3000, modes: ['walls'] } };
       const editor = await start(page, baseURL!, mode, [time]);
       const clock = () => page.evaluate(() => (window as any).mkDevEval('getActualGameTimeMS()'));
       expect(await state(page)).toEqual(base);
       await expect.poll(() => state(page), { intervals: [50], timeout: 15_000 }).toEqual({ ...base, active: [0], walls: walls.a });
-      expect(await clock()).toBeGreaterThanOrEqual(2000);
+      expect(await clock()).toBeGreaterThanOrEqual(1500);
       await expect.poll(() => state(page), { intervals: [50], timeout: 15_000 }).toEqual(base);
-      expect(await clock()).toBeGreaterThanOrEqual(4000);
+      expect(await clock()).toBeGreaterThanOrEqual(3000);
       expect(editor.errors).toEqual([]);
     });
   }

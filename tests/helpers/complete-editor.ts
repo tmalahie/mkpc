@@ -20,25 +20,32 @@ const ADMIN = { pseudo: 'wargor', code: 'aaaa' };
 // Called by tests/global-cleanup.ts. Goes through the site's own delete endpoints, which
 // also remove the payload row and the uploaded image.
 export async function cleanupCompleteTracks(baseURL: string) {
-  const ctx = await apiRequest.newContext({ baseURL });
-  try {
-    let token: string | undefined;
-    for (const { table, suppr } of Object.values(MODES)) {
-      const rows = await sql('SELECT id FROM `' + table + '` WHERE auteur LIKE "e2e-%"');
-      if (!rows.length) continue;
-      if (!token) {
-        await ctx.post('/api/testcode.php', { form: ADMIN });
-        token = (await (await ctx.get('/draw.php')).text()).match(/var csrf = "(\w+)"/)?.[1];
-        if (!token) throw new Error('cleanup could not get a csrf token from draw.php');
-      }
-      for (const { id } of rows)
+  // As the owner first, which this machine's address identifies: a deletion by a moderator is
+  // logged with a snapshot of the track. The moderator takes what another address created.
+  for (const asModerator of [false, true]) {
+    if (!(await leftTracks()).length) return;
+    const ctx = await apiRequest.newContext({ baseURL });
+    try {
+      if (asModerator) await ctx.post('/api/testcode.php', { form: ADMIN });
+      const token = (await (await ctx.get('/draw.php')).text()).match(/var csrf = "(\w+)"/)?.[1];
+      if (!token) throw new Error('cleanup could not get a csrf token from draw.php');
+      for (const { suppr, id } of await leftTracks())
         await ctx.get(suppr, { params: { i: String(id), token } });
-      const [{ n }] = await sql('SELECT COUNT(*) AS n FROM `' + table + '` WHERE auteur LIKE "e2e-%"');
-      if (Number(n)) throw new Error('cleanup left ' + n + ' ' + table);
+    } finally {
+      await ctx.dispose();
     }
-  } finally {
-    await ctx.dispose();
   }
+  const left = await leftTracks();
+  if (left.length) throw new Error('cleanup left ' + left.length + ' complete-mode tracks');
+}
+
+async function leftTracks(): Promise<{ suppr: string; id: number }[]> {
+  const tracks = [];
+  for (const { table, suppr } of Object.values(MODES)) {
+    for (const { id } of await sql('SELECT id FROM `' + table + '` WHERE auteur LIKE "e2e-%"'))
+      tracks.push({ suppr, id });
+  }
+  return tracks;
 }
 
 // Fails on what the editor would otherwise hide: restoreData() catches the errors of each tool

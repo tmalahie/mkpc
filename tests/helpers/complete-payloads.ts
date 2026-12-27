@@ -31,7 +31,8 @@ const base = {
     },
     aipoints: [square],
     checkpoint: [[430, 310, 60, 0], [300, 40, 60, 0], [70, 200, 60, 1, 1]],
-    trous: [[], [], [[[20, 20, 20, 20], [60, 60]]], [[[[20, 300], [40, 300], [30, 330]], [80, 300]]]],
+    // An object rather than an array as soon as a hole respawns at the last checkpoint
+    trous: { 2: [[[20, 20, 20, 20], [60, 60]]], 3: [[[[20, 300], [40, 300], [30, 330]], [80, 300]]], cp: [[[560, 20, 20, 20]]] },
     ...shared(),
   }),
   battle: () => ({
