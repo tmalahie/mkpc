@@ -11,6 +11,7 @@
 		"minimap.js",
 		"hud.js",
 		"map-loading.js",
+		"shape-patches.js",
 		"map-image.js",
 		"lap-overrides.js",
 		"item-use.js",

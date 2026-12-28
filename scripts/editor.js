@@ -199,6 +199,8 @@ function handleMoveOnPaste(fakeRectangle, options) {
 function copyShape(data) {
 	editorClipboard.mode = currentMode;
 	editorClipboard.content = deepCopy(data);
+	delete editorClipboard.content.id;
+	delete editorClipboard.content.baseId;
 }
 function pasteShape(e,selfData,point) {
 	var clipboardContent = editorClipboard.content;
@@ -847,6 +849,7 @@ function updateZoom(nLevel, focusOnMouse) {
 	}
 	zoomLevel = nLevel;
 	$editorCtn.style.transform = $editorCtn.style.WebkitTransform = $editorCtn.style.MozTransform = "scale("+ zoomLevel +")";
+	$editor.style.setProperty("--zoom", zoomLevel);
 	var $zoomEventElts = document.getElementsByClassName("zoom-event");
 	for (var i=0;i<$zoomEventElts.length;i++)
 		$zoomEventElts[i].onzoom();
@@ -1062,6 +1065,7 @@ function selectMode(mode) {
 			$modeOverrides.style.display = "none";
 		}
 	}
+	renderPartialOptions();
 }
 function navigateMode(inc) {
 	var $mode = document.getElementById('mode');
@@ -1851,33 +1855,37 @@ function appendCircleBuilder(self,point) {
 // Tools drawn from their state (walls, off-road). An action never touches the elements of the
 // shapes: it changes the state below, then calls renderShapes(), which updates what is on screen.
 // - get_shapes(self): the shapes on screen. It is the part of self.data that is being edited
-// - self.state.preview: {shape, geometry, dragged}, the shape being moved, resized or edited,
+// - self.state.preview: {key, geometry, dragged}, the shape being moved, resized or edited,
 //   and where it would be if it was dropped now
 // - self.state.views: what renderShapes() has drawn. Only used by renderShapes()
 // These tools can also define:
 // - get_label(shape): a text shown at the center of the shape when it is hovered
-// - get_menu(self,shape): items added to the menu of the shape
+// - get_menu(self,item): items added to the menu of the shape
+// - partial: how an override can change a part of the shapes, see getShapeItems()
 function renderShapes(self) {
-	var shapes = self.get_shapes(self);
+	var items = getShapeItems(self);
 	var preview = self.state.preview;
 	var lastViews = self.state.views || new Map();
 	var views = new Map();
-	for (var i=0;i<shapes.length;i++) {
-		var shape = shapes[i];
-		var view = lastViews.get(shape) || createShapeView(self,shape);
-		renderShapeView(self,view, (preview && preview.shape === shape) ? preview : null);
-		views.set(shape,view);
+	for (var i=0;i<items.length;i++) {
+		var item = items[i];
+		var view = lastViews.get(item.key) || createShapeView(self,item);
+		view.item = item;
+		renderShapeView(self,view, (preview && preview.key === item.key) ? preview : null);
+		views.set(item.key,view);
 	}
-	lastViews.forEach(function(view,shape) {
-		if (!views.has(shape))
+	lastViews.forEach(function(view,key) {
+		if (!views.has(key))
 			removeShapeView(view);
 	});
 	self.state.views = views;
+	if (isPartialMode())
+		renderPartialCounts(items);
 }
-function createShapeView(self,shape) {
-	var view = {shape: shape, elt: createShape(shape)};
+function createShapeView(self,item) {
+	var view = {item: item, elt: createShape(item.shape)};
 	view.elt.oncontextmenu = function(e) {
-		return showContextOnElt(e,view.elt, getShapeMenu(self,shape));
+		return showContextOnElt(e,view.elt, getShapeMenu(self,view.item));
 	};
 	if (self.get_label) {
 		view.label = createShapeLabel();
@@ -1891,7 +1899,7 @@ function createShapeView(self,shape) {
 	return view;
 }
 function renderShapeView(self,view,preview) {
-	var shape = view.shape;
+	var shape = view.item.shape;
 	setAttributes(view.elt, shapeTypes[shape.type].attributes(preview ? preview.geometry : shape));
 	if (view.label) {
 		var center = shapeTypes[shape.type].center(shape);
@@ -1901,11 +1909,15 @@ function renderShapeView(self,view,preview) {
 			view.label.textContent = text;
 		view.label.style.visibility = (preview && preview.dragged) ? "hidden" : "";
 	}
+	if (view.item.status)
+		renderPartialStatus(view, (preview && view.item.status === "base") ? "edited" : view.item.status);
 }
 function removeShapeView(view) {
 	$editor.removeChild(view.elt);
 	if (view.label)
 		$editor.removeChild(view.label);
+	if (view.ghost)
+		$editor.removeChild(view.ghost);
 }
 function createShapeLabel() {
 	var label = document.createElementNS(SVG, "text");
@@ -1917,10 +1929,19 @@ function createShapeLabel() {
 	$editor.appendChild(label);
 	return label;
 }
-function getShapeMenu(self,shape) {
+function getShapeMenu(self,item) {
+	if (item.status === "removed") {
+		return [{
+			text: (language ? "Restore":"Restaurer"),
+			click: function() {
+				resetToBase(self,item);
+			}
+		}];
+	}
+	var shape = item.shape;
 	var isPolygon = (shape.type === "polygon");
-	var gestureOptions = getShapeGestureOptions(self,shape);
-	return [{
+	var gestureOptions = getShapeGestureOptions(self,item);
+	var menu = [{
 		text: isPolygon ? (language ? "Edit":"Modifier") : (language ? "Resize":"Redimensionner"),
 		click: function() {
 			if (isPolygon)
@@ -1938,34 +1959,415 @@ function getShapeMenu(self,shape) {
 		click: function() {
 			copyShape(shape);
 		}
-	}].concat(self.get_menu ? self.get_menu(self,shape) : [], {
+	}].concat(self.get_menu ? self.get_menu(self,item) : []);
+	if (item.status === "edited") {
+		menu.push({
+			text: (language ? "Reset to base":"Rétablir l'original"),
+			click: function() {
+				resetToBase(self,item);
+			}
+		});
+	}
+	menu.push({
 		text: (language ? "Delete":"Supprimer"),
 		click: function() {
+			if (!selectedLapOverride && !confirmLostChanges(currentMode, [shape.id])) return;
 			storeHistoryData(self.data);
-			removeFromArray(self.get_shapes(self),shape);
+			if (item.base) {
+				removeChange(self,item.base);
+				self.get_shapes(self).push({type:"removed",baseId:getShapeId(item.base)});
+			}
+			else
+				removeFromArray(self.get_shapes(self),shape);
 			renderShapes(self);
 		}
 	});
+	return menu;
 }
 // Makes moveShape(), resizeRectangle() and editPolygon() work on the state
-function getShapeGestureOptions(self,shape) {
+function getShapeGestureOptions(self,item) {
 	return {
 		on_start_move: function() {
-			self.state.preview = {shape:shape,geometry:shape,dragged:true};
+			self.state.preview = {key:item.key,geometry:item.shape,dragged:true};
 			renderShapes(self);
 		},
 		on_drag: function(nData) {
 			var dragged = !!self.state.preview && self.state.preview.dragged;
-			self.state.preview = {shape:shape,geometry:nData,dragged:dragged};
+			self.state.preview = {key:item.key,geometry:nData,dragged:dragged};
 			renderShapes(self);
 		},
 		on_apply: function(nData) {
-			Object.assign(shape, shapeTypes[shape.type].geometry(nData));
+			editItem(self,item, shapeTypes[item.shape.type].geometry(nData));
 			delete self.state.preview;
 			renderShapes(self);
 			return false;
 		}
 	};
+}
+
+// Partial overrides. By default an override replaces all the shapes of a tool. If modesData[key]
+// has isPartial, its data contains the changes it makes to the shapes of the base track instead:
+// - a shape without baseId is added
+// - a shape with a baseId replaces the shape of the base track that has this id
+// - {type: "removed", baseId} removes it
+// The ids only exist in the editor: positions are saved, see getShapePatches().
+// The tools that support it define partial:
+// - get_lists(data): the lists of shapes in data. Off-road has one per type
+// - labels: {some, all, change, replace}, texts to describe what the override does
+var lastShapeId = 0;
+function getShapeId(shape) {
+	if (!shape.id)
+		shape.id = ++lastShapeId;
+	return shape.id;
+}
+function isPartialMode() {
+	return !!selectedLapOverride && !!lapOverrides[selectedLapOverride].modesData[currentMode].isPartial;
+}
+function getBaseLists(self,key) {
+	return self.partial.get_lists(lapOverrides[0].modesData[key].data);
+}
+function getChangesById(lists) {
+	var changes = {};
+	lists.forEach(function(shapes) {
+		shapes.forEach(function(shape) {
+			if (shape.baseId)
+				changes[shape.baseId] = shape;
+		});
+	});
+	return changes;
+}
+// What to show in the current tool. Outside of partial overrides these are just its shapes.
+// - key: identifies the item, remains the same as long as it exists
+// - shape: what is drawn. Not to be modified directly, see editItem()
+// - status: "base" (not changed), "edited", "removed" or "added"
+// - base: the shape of the base track, unless it is added
+function getShapeItems(self) {
+	var shapes = self.get_shapes(self);
+	if (!isPartialMode()) {
+		return shapes.map(function(shape) {
+			return {key:shape,shape:shape};
+		});
+	}
+	var lists = self.partial.get_lists(self.data);
+	return getPartialItems(lists, getBaseLists(self,currentMode), lists.indexOf(shapes));
+}
+function getPartialItems(lists,baseLists,i) {
+	var changes = getChangesById(lists);
+	var items = (baseLists[i] || []).filter(canDrawShape).map(function(base) {
+		var change = base.id && changes[base.id];
+		if (!change)
+			return {key:base,shape:base,base:base,status:"base"};
+		if (change.type === "removed")
+			return {key:base,shape:base,base:base,status:"removed"};
+		return {key:base,shape:change,base:base,status:"edited"};
+	});
+	return items.concat(lists[i].filter(function(shape) {
+		return !shape.baseId;
+	}).map(function(shape) {
+		return {key:shape,shape:shape,status:"added"};
+	}));
+}
+// Sets these fields on the shape of an item. The shapes of the base track are not modified: the
+// change is stored in the override, or removed from it if there is no difference left
+function editItem(self,item,fields) {
+	var shape = item.shape;
+	if (item.status === "base") {
+		shape = deepCopy(shape);
+		delete shape.id;
+		shape.baseId = getShapeId(item.base);
+		removeChange(self,item.base);
+		self.get_shapes(self).push(shape);
+	}
+	for (var key in fields) {
+		if (fields[key] === undefined)
+			delete shape[key];
+		else
+			shape[key] = fields[key];
+	}
+	if (item.base && isSameShape(shape,item.base))
+		removeChange(self,item.base);
+}
+function isSameShape(shape1,shape2) {
+	return JSON.stringify([shapeToData(shape1),getShapeProps(shape1)]) === JSON.stringify([shapeToData(shape2),getShapeProps(shape2)]);
+}
+function getShapeProps(shape) {
+	return (shape.z == null) ? undefined : {z:shape.z};
+}
+function removeChange(self,base) {
+	self.partial.get_lists(self.data).forEach(function(shapes) {
+		for (var i=shapes.length-1;i>=0;i--) {
+			if (shapes[i].baseId && shapes[i].baseId === base.id)
+				shapes.splice(i,1);
+		}
+	});
+}
+function resetToBase(self,item) {
+	storeHistoryData(self.data);
+	removeChange(self,item.base);
+	renderShapes(self);
+}
+// The shapes that apply when the override is active, without any link to the base track
+function getPartialResult(lists,baseLists) {
+	return lists.map(function(shapes,i) {
+		return getPartialItems(lists,baseLists,i).filter(function(item) {
+			return item.status !== "removed";
+		}).map(function(item) {
+			var shape = deepCopy(item.shape);
+			delete shape.id;
+			delete shape.baseId;
+			return shape;
+		});
+	});
+}
+// The data of a tool in an override, as if it replaced all the shapes
+function getFullData(lapKey,key) {
+	var modeData = lapOverrides[lapKey].modesData[key];
+	var data = deepCopy(modeData.data);
+	if (modeData.isPartial) {
+		var self = editorTools[key];
+		var lists = self.partial.get_lists(data);
+		var result = getPartialResult(lists, getBaseLists(self,key));
+		lists.forEach(function(shapes,i) {
+			shapes.length = 0;
+			Array.prototype.push.apply(shapes, result[i]);
+		});
+	}
+	return data;
+}
+// Saved format, see scripts/mk/shape-patches.js. One patch per list. A change to a shape that is
+// no longer in the base track is dropped
+function getShapePatches(lists,baseLists) {
+	var changes = getChangesById(lists);
+	return lists.map(function(shapes,i) {
+		var patch = {};
+		function set(key,position,value) {
+			if (value === undefined) return;
+			if (!patch[key]) patch[key] = {};
+			patch[key][position] = value;
+		}
+		(baseLists[i] || []).forEach(function(base,position) {
+			var change = base.id && changes[base.id];
+			if (!change) return;
+			if (change.type === "removed") {
+				if (!patch.remove) patch.remove = [];
+				patch.remove.push(position);
+			}
+			else {
+				set("edit",position, shapeToData(change));
+				set("editProps",position, getShapeProps(change));
+			}
+		});
+		shapes.forEach(function(shape) {
+			if (shape.baseId) return;
+			if (!patch.add) patch.add = [];
+			patch.add.push(shapeToData(shape));
+			set("addProps",patch.add.length-1, getShapeProps(shape));
+		});
+		return patch;
+	});
+}
+function shapePatchToData(patch,baseShapes) {
+	var shapes = [];
+	function push(data,props,base) {
+		var shape = Object.assign(dataToShape(data), props);
+		if (base)
+			shape.baseId = getShapeId(base);
+		shapes.push(shape);
+	}
+	var editProps = patch.editProps || {}, addProps = patch.addProps || {};
+	(patch.remove || []).forEach(function(position) {
+		if (baseShapes[position])
+			shapes.push({type:"removed",baseId:getShapeId(baseShapes[position])});
+	});
+	for (var position in patch.edit) {
+		if (baseShapes[position])
+			push(patch.edit[position], editProps[position], baseShapes[position]);
+	}
+	(patch.add || []).forEach(function(data,i) {
+		push(data, addProps[i]);
+	});
+	return shapes;
+}
+// The changes to these shapes of the base track that the user agreed to lose
+var acceptedLostIds = {};
+// To call before shapes of the base track are deleted
+function confirmLostChanges(key,ids) {
+	var lostIds = {};
+	ids.forEach(function(id) {
+		if (id) lostIds[id] = true;
+	});
+	return confirmLostChangesIf(key, function(id) {
+		return lostIds[id];
+	}, language
+		? "If you delete it, these changes will be removed too. Continue?"
+		: "Si vous le supprimez, ces modifications seront supprimées aussi. Continuer ?"
+	);
+}
+// To call before saving: undoing can also delete shapes of the base track, without any warning
+function confirmObsoleteChanges() {
+	for (var key in editorTools) {
+		if (!editorTools[key].partial) continue;
+		var baseIds = {};
+		getBaseLists(editorTools[key],key).forEach(function(shapes) {
+			shapes.forEach(function(shape) {
+				if (shape.id) baseIds[shape.id] = true;
+			});
+		});
+		if (!confirmLostChangesIf(key, function(id) {
+			return !baseIds[id] && !acceptedLostIds[id];
+		}, language
+			? "It is no longer in the base track: these changes will not be saved. Continue?"
+			: "Il n'est plus dans le circuit de base : ces modifications ne seront pas sauvegardées. Continuer ?"
+		)) return false;
+	}
+	return true;
+}
+function confirmLostChangesIf(key,isLost,question) {
+	var labels = [], lostIds = [];
+	for (var lapKey=1;lapKey<lapOverrides.length;lapKey++) {
+		var modeData = lapOverrides[lapKey].modesData[key];
+		if (!modeData.isPartial) continue;
+		var ids = Object.keys(getChangesById(editorTools[key].partial.get_lists(modeData.data))).filter(isLost);
+		if (!ids.length) continue;
+		lostIds = lostIds.concat(ids);
+		var $label = document.createElement("span");
+		$label.innerHTML = getLapOverrideLabel(lapKey);
+		labels.push($label.textContent);
+	}
+	if (!labels.length) return true;
+	if (!confirm((language
+		? "An element of the base track is changed by these overrides: "
+		: "Un élément du circuit de base est modifié par ces modificateurs : "
+	) + labels.join(", ") +".\n"+ question)) return false;
+	lostIds.forEach(function(id) {
+		acceptedLostIds[id] = true;
+	});
+	return true;
+}
+// The changes are shown as they are stored: nothing to replay, so the undo history starts empty
+function resumePartialShapes(self) {
+	var shapes = self.get_shapes(self);
+	var last = shapes[shapes.length-1];
+	var extra = last ? getExtraForResume(last) : {};
+	if (extra.pastedFrom) {
+		shapes.pop();
+		storeHistoryData(self.data);
+		shapes.push(last);
+	}
+	renderShapes(self);
+	if (extra.pastedFrom)
+		handlePaste(null,last,extra, getShapeGestureOptions(self,{key:last,shape:last,status:"added"}));
+}
+function renderPartialStatus(view,status) {
+	["base","edited","removed","added"].forEach(function(iStatus) {
+		view.elt.classList[iStatus === status ? "add" : "remove"]("partial-"+iStatus);
+	});
+	// Relative to the page, which a style sheet can't do
+	view.elt.style.fill = (status === "removed") ? "url(#partial-removed-fill)" : "";
+	var base = view.item.base;
+	if (status === "edited") {
+		if (!view.ghost) {
+			view.ghost = createShape(base);
+			view.ghost.classList.add("partial-ghost","noclick");
+			$editor.insertBefore(view.ghost,view.elt);
+		}
+		drawShape(base.type, view.ghost,base);
+	}
+	else if (view.ghost) {
+		$editor.removeChild(view.ghost);
+		delete view.ghost;
+	}
+}
+function renderPartialCounts(items) {
+	var $last;
+	["added","edited","removed"].forEach(function(status) {
+		var count = items.filter(function(item) {
+			return item.status === status;
+		}).length;
+		var $count = document.getElementById("partial-count-"+status);
+		$count.style.display = count ? "" : "none";
+		$count.querySelector("span").innerText = count;
+		$count.classList.remove("partial-count-next");
+		if (count) {
+			if ($last)
+				$last.classList.add("partial-count-next");
+			$last = $count;
+		}
+	});
+	document.getElementById("partial-count-none").style.display = items.some(function(item) {
+		return item.status !== "base";
+	}) ? "none" : "";
+}
+function renderPartialOptions() {
+	var self = editorTools[currentMode];
+	var $options = document.getElementById("partial-options");
+	if (!$options) return;
+	var isPartial = isPartialMode();
+	var isShown = !!self.partial && !!selectedLapOverride && lapOverrides[selectedLapOverride].modesData[currentMode].isSet;
+	$options.style.display = isShown ? "block" : "none";
+	document.getElementById("partial-changes").style.display = isPartial ? "block" : "none";
+	closePartialMenu();
+	document.getElementById("partial-preview").checked = false;
+	previewPartialResult(false);
+	if (!isShown) return;
+	var labels = self.partial.labels;
+	document.getElementById("partial-title").innerText = isPartial ? labels.some : labels.all;
+	setPartialChoice(document.getElementById("partial-choice-change"), labels.change, isPartial);
+	setPartialChoice(document.getElementById("partial-choice-replace"), labels.replace, !isPartial);
+	document.getElementById("partial-hidden-base").style.display = (isPartial && isReplacedByPreviousLap(currentMode)) ? "block" : "none";
+}
+function setPartialChoice($choice,label,isSelected) {
+	$choice.innerText = label;
+	$choice.setAttribute("aria-checked", isSelected);
+}
+// The overrides of the previous laps are still active: if one of them replaces all the shapes,
+// the ones of the base track are not there to be changed
+function isReplacedByPreviousLap(key) {
+	if (lapOverrides[selectedLapOverride].lap === undefined) return false;
+	for (var lapKey=1;lapKey<selectedLapOverride;lapKey++) {
+		var modeData = lapOverrides[lapKey].modesData[key];
+		if (lapOverrides[lapKey].lap !== undefined && modeData.isSet && !modeData.isPartial)
+			return true;
+	}
+	return false;
+}
+function togglePartialMenu() {
+	var $menu = document.getElementById("partial-menu");
+	var isOpen = ($menu.style.display === "block");
+	$menu.style.display = isOpen ? "none" : "block";
+	document.getElementById("partial-menu-button").setAttribute("aria-expanded", !isOpen);
+}
+function closePartialMenu() {
+	document.getElementById("partial-menu").style.display = "none";
+	document.getElementById("partial-menu-button").setAttribute("aria-expanded", false);
+}
+function previewPartialResult(checked) {
+	$editor.classList[checked ? "add" : "remove"]("partial-preview");
+}
+function setPartialMode(isPartial) {
+	closePartialMenu();
+	if (isPartial === isPartialMode()) return;
+	var self = editorTools[currentMode];
+	storeCurrentLapOverride();
+	var modesData = lapOverrides[selectedLapOverride].modesData;
+	if (isPartial) {
+		var count = 0;
+		self.partial.get_lists(self.data).forEach(function(shapes) {
+			count += shapes.length;
+		});
+		if (count && !confirm(language
+			? "This override will start again from the base track, with no changes.\nWhat it contains for this tool will be discarded ("+ count +"). Continue?"
+			: "Ce modificateur repartira du circuit de base, sans modification.\nCe qu'il contient pour cet outil sera supprimé ("+ count +"). Continuer ?"
+		)) return;
+		initEditorTool(currentMode, selectedLapOverride, { isSet: true });
+		modesData[currentMode].isPartial = true;
+	}
+	else {
+		self.data = getFullData(selectedLapOverride, currentMode);
+		modesData[currentMode] = { data: self.data, isSet: true };
+	}
+	selectMode(currentMode);
+	changes = true;
 }
 function clickShapeBuilder(self,point,extra) {
 	// The outline that was being drawn makes way for the shape
@@ -2016,6 +2418,8 @@ function resumeShapes(self,shapes,on_resume) {
 		if (!canDrawShape(iData)) continue;
 		storeHistoryData(self.data);
 		var shape = shapeTypes[iData.type].geometry(iData);
+		if (iData.id)
+			shape.id = iData.id;
 		self.get_shapes(self).push(shape);
 		if (on_resume)
 			on_resume(shape,iData);
@@ -2026,7 +2430,7 @@ function resumeShapes(self,shapes,on_resume) {
 	}
 	renderShapes(self);
 	if (pasted)
-		handlePaste(null,pasted.shape,pasted.extra, getShapeGestureOptions(self,pasted.shape));
+		handlePaste(null,pasted.shape,pasted.extra, getShapeGestureOptions(self,{key:pasted.shape,shape:pasted.shape}));
 }
 function canDrawShape(data) {
 	return (data.type === "rectangle") || (data.type === "polygon" && data.points.length >= 3);
@@ -2857,12 +3261,32 @@ function transferOffroad() {
 		var editorTool = editorTools[currentMode];
 		var hpFrom = editorTool.data[transferFrom];
 		var hpTo = editorTool.data[transferTo];
-		for (var i=0;i<hpFrom.length;i++)
-			hpTo.push(deepCopy(hpFrom[i]));
-		hpFrom.length = 0;
+		if (isPartialMode())
+			transferPartialOffroad(editorTool, transferFrom,transferTo);
+		else {
+			for (var i=0;i<hpFrom.length;i++)
+				hpTo.push(deepCopy(hpFrom[i]));
+			hpFrom.length = 0;
+		}
 		selectMode(currentMode);
 	}
 	closeTransferOffroad();
+}
+// The shapes of the base track keep their type: they are removed, and added to the other one
+function transferPartialOffroad(self,from,to) {
+	getPartialItems(self.data, getBaseLists(self,currentMode), from).forEach(function(item) {
+		if (item.status === "removed") return;
+		var shape = deepCopy(item.shape);
+		delete shape.id;
+		delete shape.baseId;
+		if (item.base) {
+			removeChange(self,item.base);
+			self.data[from].push({type:"removed",baseId:getShapeId(item.base)});
+		}
+		else
+			removeFromArray(self.data[from],item.shape);
+		self.data[to].push(shape);
+	});
 }
 function closeTransferOffroad() {
 	document.getElementById('mask-transfer').close();
@@ -3257,18 +3681,31 @@ function initModeOverrideOptions() {
 
 	var $mode = document.getElementById('mode');
 	document.getElementById("modeoverride-label").innerText = $mode.options[$mode.selectedIndex].text;
+	var partial = editorTools[currentMode].partial;
+	document.getElementById("modeoverride-how").style.display = partial ? "block" : "none";
+	if (partial) {
+		document.getElementById("modeoverride-change-label").innerText = partial.labels.change;
+		document.getElementById("modeoverride-replace-label").innerText = partial.labels.replace;
+	}
+	selectModeOverrideHow(partial ? "change" : "replace");
 	document.getElementById("modeoverride-submit").focus();
+}
+function selectModeOverrideHow(value) {
+	document.getElementById("modeoverride-"+value).checked = true;
+	document.getElementById("modeoverride-from").style.display = (value === "replace") ? "block" : "none";
 }
 function addModeOverride() {
 	var copyFrom = document.getElementById("modeoverride-lap-list").value;
 	var selectedModeData = lapOverrides[selectedLapOverride].modesData[currentMode];
 	selectedModeData.isSet = true;
-	if (copyFrom) {
+	if (document.getElementById("modeoverride-change").checked)
+		selectedModeData.isPartial = true;
+	else if (copyFrom) {
 		copyFrom = +copyFrom;
 		var editorTool = editorTools[currentMode];
 		if (editorTool.prerestore)
 			editorTool.prerestore(editorTool);
-		editorTool.data = deepCopy(lapOverrides[copyFrom].modesData[currentMode].data);
+		editorTool.data = getFullData(copyFrom, currentMode);
 		if (editorTool.postcopy)
 			editorTool.postcopy(editorTool, copyFrom);
 		if (editorTool.postrestore)
@@ -4063,7 +4500,8 @@ function copyLapOverride() {
 	var overrideFrom = lapOverrides[from];
 	var overrideTo = lapOverrides[to];
 
-	if (selectedLapOverride === from)
+	// Partial overrides also need the shapes of the base track
+	if (selectedLapOverride === from || !selectedLapOverride)
 		storeCurrentLapOverride();
 
 	var $checkedComponents = document.querySelectorAll("#lapoverride-copy-components input[type='checkbox']:checked");
@@ -4072,7 +4510,19 @@ function copyLapOverride() {
 		checkedComponents[$checkedComponents[i].value] = true;
 	for (var key in editorTools) {
 		if (!checkedComponents[key]) continue;
-		overrideTo.modesData[key].data = deepCopy(overrideFrom.modesData[key].data);
+		var isPartial = !!overrideFrom.modesData[key].isPartial;
+		if (!to) {
+			var data = getFullData(from, key);
+			if (editorTools[key].partial && !confirmLostChanges(key, getLostIds(key,data))) continue;
+			overrideTo.modesData[key].data = data;
+			isPartial = false;
+		}
+		else
+			overrideTo.modesData[key].data = deepCopy(overrideFrom.modesData[key].data);
+		if (isPartial)
+			overrideTo.modesData[key].isPartial = true;
+		else
+			delete overrideTo.modesData[key].isPartial;
 		overrideTo.modesData[key].isSet = true;
 	}
 	if (checkedComponents.image) {
@@ -4102,6 +4552,23 @@ function copyLapOverride() {
 		document.getElementById("lapoverride-copy").classList.remove("success");
 	}, 1000);
 	changes = true;
+}
+// The shapes that the base track would lose if its data was replaced
+function getLostIds(key,data) {
+	var self = editorTools[key];
+	function getIds(lists) {
+		var ids = [];
+		lists.forEach(function(shapes) {
+			shapes.forEach(function(shape) {
+				if (shape.id) ids.push(shape.id);
+			});
+		});
+		return ids;
+	}
+	var ids = getIds(self.partial.get_lists(data));
+	return getIds(getBaseLists(self,key)).filter(function(id) {
+		return ids.indexOf(id) === -1;
+	});
 }
 function assignLapOverrideSettings(lapId, opts) {
 	var lapOverride = lapOverrides[lapId];
@@ -5261,6 +5728,7 @@ function saveData(force) {
 }
 function _saveData(force) {
 	storeCurrentLapOverride();
+	if (!confirmObsoleteChanges()) return;
 	restoreLapOverride(0);
 	var payload = {main:{theme:document.getElementById("theme-selector").getValue()}};
 	if (document.getElementById("bg-transition").checked)
@@ -5354,7 +5822,7 @@ function _saveData(force) {
 	var req = new XMLHttpRequest();
 	req.open("POST", isBattle ? "api/saveCourse.php" : "api/saveMap.php");
 	req.setRequestHeader("Content-Type", "application/json;charset=UTF-8");
-	var postData = {id:circuitId,payload:payload,imgOverrides:imgOverrides};
+	var postData = {id:circuitId,payload:payload,imgOverrides:imgOverrides,partialOverrides:1};
 	var collab = new URLSearchParams(document.location.search).get("collab");
 	if (collab)
 		postData.collab = collab;
@@ -5520,6 +5988,8 @@ function restoreData(payload) {
 				try {
 					editorTool.restore(editorTool,lapOverride);
 					lapModesData[key].isSet = true;
+					if (editorTool.partial && lapOverride[editorTool.partial.payload_key])
+						lapModesData[key].isPartial = true;
 				}
 				catch (e) {
 					console.log(e.stack);
@@ -5619,15 +6089,33 @@ function fetchCustomDecorData($btnDecor,decor) {
 }
 var commonTools = {
 	"walls": {
+		"partial": {
+			payload_key: "collisionPatch",
+			get_lists: function(data) {
+				return [data];
+			},
+			labels: {
+				some: language ? "Changing some walls":"Modifie certains murs",
+				all: language ? "Replacing all walls":"Remplace tous les murs",
+				change: language ? "Change some walls":"Modifier certains murs",
+				replace: language ? "Replace all walls":"Remplacer tous les murs"
+			}
+		},
 		"resume" : function(self) {
 			self.state.point = createRectangle({x:-1,y:-1});
 			self.state.shape = "rectangle";
-			var data = self.data;
-			self.data = [];
-			resumeShapes(self,data, function(wall,iData) {
-				if (iData.z !== undefined)
-					self._set_height(self,wall,iData.z);
-			});
+			if (isPartialMode())
+				resumePartialShapes(self);
+			else {
+				var data = self.data;
+				self.data = [];
+				resumeShapes(self,data, function(wall,iData) {
+					if (iData.z !== undefined) {
+						storeHistoryData(self.data);
+						wall.z = iData.z;
+					}
+				});
+			}
 			replaceNodeType(self);
 			document.getElementById("walls-shape").setValue(self.state.shape);
 		},
@@ -5637,24 +6125,17 @@ var commonTools = {
 		"get_label" : function(wall) {
 			return wall.z == null ? "" : wall.z;
 		},
-		"get_menu" : function(self,wall) {
+		"get_menu" : function(self,item) {
 			return [{
 				text: (language ? "Wall height...":"Hauteur mur..."),
 				click: function() {
-					self._prompt_height(self,wall);
+					self._prompt_height(self,item);
 				}
 			}];
 		},
-		"_set_height" : function(self,wall,z) {
-			storeHistoryData(self.data);
-			if (z === "")
-				delete wall.z;
-			else
-				wall.z = z;
-		},
-		"_prompt_height" : function(self,wall) {
+		"_prompt_height" : function(self,item) {
 			var defaultVal = 1;
-			var enteredVal = prompt(language ? "Enter value...":"Entrer une valeur...", wall.z || defaultVal);
+			var enteredVal = prompt(language ? "Enter value...":"Entrer une valeur...", item.shape.z || defaultVal);
 			if (enteredVal == null) return;
 			if (enteredVal !== "") {
 				enteredVal = +enteredVal;
@@ -5662,7 +6143,8 @@ var commonTools = {
 					enteredVal = "";
 			}
 			if (enteredVal >= 0) {
-				self._set_height(self,wall,enteredVal);
+				storeHistoryData(self.data);
+				editItem(self,item, {z: (enteredVal === "") ? undefined : enteredVal});
 				renderShapes(self);
 			}
 		},
@@ -5673,6 +6155,10 @@ var commonTools = {
 			return self.state.shape == "polygon";
 		},
 		"save" : function(self,payload) {
+			if (selectedLapOverride && lapOverrides[selectedLapOverride].modesData.walls.isPartial) {
+				payload.collisionPatch = getShapePatches([self.data], getBaseLists(self,"walls"))[0];
+				return;
+			}
 			payload.collision = [];
 			var collisionProps = {}, hasCollisionProps = false;
 			for (var i=0;i<self.data.length;i++) {
@@ -5687,6 +6173,10 @@ var commonTools = {
 				payload.collisionProps = collisionProps;
 		},
 		"restore" : function(self,payload) {
+			if (payload.collisionPatch) {
+				Array.prototype.push.apply(self.data, shapePatchToData(payload.collisionPatch, getBaseLists(self,"walls")[0]));
+				return;
+			}
 			var collisionProps = payload.collisionProps || {};
 			for (var i=0;i<payload.collision.length;i++) {
 				var iData = dataToShape(payload.collision[i]);
@@ -5709,6 +6199,18 @@ var commonTools = {
 		}
 	},
 	"offroad": {
+		"partial": {
+			payload_key: "horspistesPatch",
+			get_lists: function(data) {
+				return data;
+			},
+			labels: {
+				some: language ? "Changing some off-road":"Modifie certains hors-piste",
+				all: language ? "Replacing all off-road":"Remplace tous les hors-piste",
+				change: language ? "Change some off-road":"Modifier certains hors-piste",
+				replace: language ? "Replace all off-road":"Remplacer tous les hors-piste"
+			}
+		},
 		"init" : function(self) {
 			self.data = [];
 			for (var i=0;i<hpTypes.length;i++)
@@ -5718,11 +6220,15 @@ var commonTools = {
 			self.state.point = createRectangle({x:-1,y:-1});
 			var offroadType = +document.getElementById("offroad-type").value;
 			var oldData = self.data[offroadType] || [];
-			self.data[offroadType] = [];
+			var isPartial = isPartialMode();
+			self.data[offroadType] = isPartial ? oldData : [];
 			self.state.type = offroadType;
 			self.state.data = self.data[offroadType];
 			self.state.shape = "rectangle";
-			resumeShapes(self,oldData);
+			if (isPartial)
+				resumePartialShapes(self);
+			else
+				resumeShapes(self,oldData);
 			replaceNodeType(self);
 			document.getElementById("offroad-shape").setValue(self.state.shape);
 		},
@@ -5738,6 +6244,15 @@ var commonTools = {
 			return self.state.shape == "polygon";
 		},
 		"save" : function(self,payload) {
+			if (selectedLapOverride && lapOverrides[selectedLapOverride].modesData.offroad.isPartial) {
+				payload.horspistesPatch = {};
+				getShapePatches(self.data, getBaseLists(self,"offroad")).forEach(function(patch,i) {
+					var profile = customOffroadProfiles[i-hpTypes.length];
+					if (Object.keys(patch).length && (!profile || profile.id))
+						payload.horspistesPatch[profile ? "custom-"+profile.id : hpTypes[i]] = patch;
+				});
+				return;
+			}
 			payload.horspistes = {};
 			for (var i=0;i<hpTypes.length;i++) {
 				var iData = self.data[i];
@@ -5761,15 +6276,18 @@ var commonTools = {
 		},
 		"restore" : function(self,payload) {
 			var isOverride = !!payload.meta;
+			var patches = payload.horspistesPatch;
+			var offroads = patches || payload.horspistes;
+			var baseLists = patches && getBaseLists(self,"offroad");
+			function getShapes(iPayload,i) {
+				if (patches)
+					return shapePatchToData(iPayload, baseLists[i] || []);
+				return iPayload.map(dataToShape);
+			}
 			self.data.length = 0;
 			for (var i=0;i<hpTypes.length;i++) {
-				var iPayload = (payload.horspistes || {})[hpTypes[i]];
-				var iData = [];
-				if (iPayload) {
-					for (var j=0;j<iPayload.length;j++)
-						iData.push(dataToShape(iPayload[j]));
-				}
-				self.data.push(iData);
+				var iPayload = (offroads || {})[hpTypes[i]];
+				self.data.push(iPayload ? getShapes(iPayload,i) : []);
 			}
 			var $select = document.getElementById("offroad-type");
 			if (!isOverride && $select) {
@@ -5779,8 +6297,8 @@ var commonTools = {
 			}
 			while (self.data.length < hpTypes.length + customOffroadProfiles.length)
 				self.data.push([]);
-			if (payload.horspistes) {
-				for (var key in payload.horspistes) {
+			if (offroads) {
+				for (var key in offroads) {
 					if (key.indexOf("custom-") !== 0) continue;
 					var id = parseInt(key.slice(7), 10);
 					if (!id) continue;
@@ -5801,10 +6319,7 @@ var commonTools = {
 							affectsInvincible: false
 						});
 					}
-					var keyShapes = payload.horspistes[key] || [];
-					var iData = [];
-					for (var j=0;j<keyShapes.length;j++)
-						iData.push(dataToShape(keyShapes[j]));
+					var iData = getShapes(offroads[key] || [], hpTypes.length + profileIdx);
 					while (self.data.length <= hpTypes.length + profileIdx)
 						self.data.push([]);
 					self.data[hpTypes.length + profileIdx] = iData;

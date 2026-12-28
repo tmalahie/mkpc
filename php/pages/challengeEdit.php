@@ -175,6 +175,8 @@ elseif (empty($challenge) || ('pending_completion' === $challenge['status']) || 
 					foreach ($circuitData->lapOverrides as $lapOverride) {
 						if (isset($lapOverride->horspistes))
 							$circuitOffroads = array_merge($circuitOffroads, array_keys((array)$lapOverride->horspistes));
+						if (isset($lapOverride->horspistesPatch))
+							$circuitOffroads = array_merge($circuitOffroads, array_keys((array)$lapOverride->horspistesPatch));
 						if (isset($lapOverride->decor))
 							$circuitDecor = array_merge($circuitDecor, (array)$lapOverride->decor);
 						if (isset($lapOverride->decorparams->extra))

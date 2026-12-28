@@ -522,6 +522,84 @@ body.theme-dark {
 #mode-override-disabled {
 	color: #742;
 }
+#partial-options {
+	display: none;
+	margin-bottom: 4px;
+}
+#partial-how {
+	position: relative;
+	font-size: 0.75em;
+}
+#partial-menu-button {
+	background: none;
+	border: none;
+	padding: 0;
+	color: #049;
+	cursor: pointer;
+	vertical-align: middle;
+}
+#partial-menu {
+	display: none;
+	position: absolute;
+	z-index: 3;
+	left: 0;
+	right: 0;
+	background-color: white;
+	border: solid 1px black;
+}
+#partial-menu button {
+	display: block;
+	width: 100%;
+	padding: 5px 5px 5px 20px;
+	position: relative;
+	background-color: white;
+	border: none;
+	color: black;
+	text-align: left;
+	cursor: pointer;
+}
+#partial-menu button:hover {
+	background-color: #ccc;
+}
+#partial-menu button[aria-checked="true"]:before {
+	content: '✓';
+	position: absolute;
+	left: 5px;
+}
+#partial-counts {
+	font-size: 0.65em;
+	font-weight: bold;
+	white-space: nowrap;
+}
+#partial-counts > div {
+	display: inline-block;
+}
+#partial-counts > .partial-count-next:after {
+	content: ',';
+}
+#partial-counts > #partial-count-none {
+	font-weight: normal;
+}
+#partial-count-added {
+	color: #07521d;
+}
+#partial-count-edited {
+	color: #0a37a0;
+}
+#partial-count-removed {
+	color: #8c0a26;
+}
+#partial-changes label {
+	font-size: 0.8em;
+	cursor: pointer;
+}
+#partial-hidden-base {
+	font-size: 0.75em;
+	color: #742;
+}
+#partial-defs {
+	position: absolute;
+}
 #mode-onoverride-options > * {
 	display: none;
 }
@@ -736,6 +814,41 @@ div.hover-toggle:hover {
 .theme-dark .editor .transparent {
 	fill: transparent;
 	stroke: transparent;
+}
+/* The shapes of a partial override */
+.editor .partial-base {
+	fill-opacity: 0.3;
+	stroke: white;
+	stroke-width: calc(1px / var(--zoom, 1));
+	stroke-dasharray: calc(5px / var(--zoom, 1)) calc(4px / var(--zoom, 1));
+}
+.theme-dark .editor .partial-base {
+	stroke: black;
+}
+.editor .partial-edited, .editor .partial-added, .editor .partial-removed {
+	stroke: #0b4fd6;
+	stroke-width: calc(2px / var(--zoom, 1));
+}
+.editor .partial-added {
+	stroke: #0a7a2f;
+}
+.editor .partial-removed {
+	fill-opacity: 1;
+	stroke: #c01030;
+	stroke-dasharray: calc(5px / var(--zoom, 1)) calc(4px / var(--zoom, 1));
+}
+.editor rect.partial-ghost, .editor polyline.partial-ghost {
+	fill-opacity: 0;
+	stroke: #0b4fd6;
+	stroke-width: calc(1px / var(--zoom, 1));
+	stroke-dasharray: calc(3px / var(--zoom, 1)) calc(4px / var(--zoom, 1));
+}
+.partial-preview .partial-removed, .partial-preview .partial-ghost {
+	display: none;
+}
+.editor.partial-preview .partial-base, .editor.partial-preview .partial-edited, .editor.partial-preview .partial-added {
+	fill-opacity: 0.7;
+	stroke: none;
 }
 .editor .path {
 	fill: transparent;
@@ -1343,6 +1456,13 @@ embed,#ytplayer {
 }
 #modeoverride-options h1 strong {
 	color: #5b8;
+}
+#modeoverride-how label {
+	display: flex;
+	gap: 8px;
+	margin: 0 15px 10px 15px;
+	text-align: left;
+	cursor: pointer;
 }
 #modeoverride-lap-list {
 	max-width: 150px;

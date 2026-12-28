@@ -304,6 +304,8 @@ function initMap() {
 	pMaps = [oMap];
 	if (oMap.lapOverrides) {
 		var mapOverrides = oMap.lapOverrides;
+		var baseShapes = {collision:oMap.collision,collisionProps:oMap.collisionProps,horspistes:oMap.horspistes};
+		var lapLayers = [[]];
 		var lapOverrides = [];
 		var conditionPayloadIds = [];
 		var overridesReachability = [];
@@ -348,7 +350,11 @@ function initMap() {
 			}
 			if (lapOverride.lap !== undefined) {
 				var prevId = lMaps.length-1;
-				lMaps.push(Object.assign({}, lMaps[prevId], lapOverride));
+				var nMap = Object.assign({}, lMaps[prevId], lapOverride);
+				var layers = lapLayers[prevId].concat(lapOverride);
+				applyShapePatches(nMap, baseShapes, layers);
+				lapLayers.push(layers);
+				lMaps.push(nMap);
 				pMaps.push(Object.assign({}, lapOverride));
 				lapOverrides.push(lapOverride);
 			}
@@ -428,13 +434,16 @@ function initMap() {
 			res = lMaps.length;
 			var lMap = Object.assign({ parentOverrideId: lapId, conditionOverrideIds: conditionOverrides.slice() }, sMaps[lapId]);
 			var pMap = {};
+			var layers = lapLayers[lapId].slice();
 			for (var i=0;i<conditionOverrides.length;i++) {
 				var oId = conditionOverrides[i];
 				var lapOverride = oMap.conditionOverrides[oId];
 				Object.assign(lMap, lapOverride);
+				layers.push(lapOverride);
 				if (warmup)
 					Object.assign(pMap, lapOverride);
 			}
+			applyShapePatches(lMap, baseShapes, layers);
 			for (var i=0;i<subOverridesCallbacks.length;i++)
 				subOverridesCallbacks[i](lMap,pMap, res);
 			for (var i=0;i<subDecorOverrides.length;i++) {

@@ -24,6 +24,16 @@ if (is_object($data) && isset($data->id) && isset($data->payload)) {
 				exit;
 			}
 		}
+		// An editor opened before partial overrides existed would lose them, even if asked to force
+		if (empty($data->partialOverrides)) {
+			require_once('../includes/shapePatches.php');
+			$existingData = mysql_fetch_array(mysql_query('SELECT data FROM arenes_data WHERE id="'.$id.'"'));
+			if ($existingData && hasShapePatches(json_decode(gzuncompress($existingData['data'])))) {
+				echo 2;
+				mysql_close();
+				exit;
+			}
+		}
 		$newVersion = bin2hex(random_bytes(8));
 		$payload->version = $newVersion;
 		mysql_query('INSERT INTO arenes_data VALUES("'.mysql_real_escape_string($id).'","'.mysql_real_escape_string(gzcompress(json_encode($payload))).'") ON DUPLICATE KEY UPDATE data=VALUES(data)');

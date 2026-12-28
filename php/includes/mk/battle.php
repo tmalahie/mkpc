@@ -1,5 +1,6 @@
 <?php
 require_once(__DIR__.'/../circuitImgUtils.php');
+require_once(__DIR__.'/../shapePatches.php');
 $printCircuitData = function($arene) {
 	global $circuitMainData, $circuitPayload;
 	$circuitPayload = json_decode(gzuncompress($arene['data']));
@@ -139,6 +140,8 @@ function printCircuitPart($arene, $lapId,$circuitPayload) {
 	?>,
 		<?php
 	}
+	if ($lapId)
+		printShapePatches($circuitPayload, false);
 	if (isset($circuitPayload->trous)) {
 		?>
 	"trous" : <?php
