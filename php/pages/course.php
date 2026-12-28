@@ -71,7 +71,7 @@ if (isset($_GET['i'])) {
 		<title><?php echo $language ? 'Create arena':'Créer arène'; ?> - Mario Kart PC</title> 
 		<meta charset="utf-8" />
 		<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=7" />
+		<link rel="stylesheet" type="text/css" href="styles/editor.css" />
 		<link rel="stylesheet" type="text/css" href="styles/course.css" />
 		<script type="text/javascript">
 		var language = <?php echo $language ? 1:0; ?>;
@@ -97,7 +97,7 @@ if (isset($_GET['i'])) {
 		<?php
 		include('../includes/o_xhr.php');
 		?>
-		<script type="text/javascript" src="scripts/editor.js?reload=10"></script>
+		<script type="text/javascript" src="scripts/editor.js"></script>
 		<script type="text/javascript" src="scripts/course.js"></script>
 		<?php include('../includes/editorUndoStats.php'); ?>
 		<?php include('../includes/lounge/widget.php'); ?>
@@ -1148,7 +1148,7 @@ else {
 		<?php
 		include('../includes/o_online.php');
 		?>
-		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=4" />
+		<link rel="stylesheet" type="text/css" href="styles/editor.css" />
 		<link rel="stylesheet" type="text/css" href="styles/course.css" />
 		<script type="text/javascript">
 		var language = <?php echo $language ? 1:0; ?>;
