@@ -785,6 +785,8 @@ function move(getId, triggered) {
 	}
 	if (!oKart.rail && !oKart.teleport && !oKart.billball && !oKart.cannon && !(oKart.z > 0 && oKart.heightinc >= 0))
 		checkRailEnter(getId, aPosX,aPosY,aPosZ);
+	if (oKart.billball && !oKart.cannon && !oKart.rail)
+		followFloorUnderBulletBill(oKart);
 	if (!oKart.z) {
 		oKart.hpProps = undefined;
 		if (!oKart.heightinc) {

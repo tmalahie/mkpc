@@ -315,17 +315,17 @@ function getLineHorizontality(iX,iY, nX,nY, lines) {
 	}
 	return res;
 }
-function getFloorHeight(lMap, iX,iY,iZ0) {
+function getFloorHeight(lMap, iX,iY,iZ0, maxWallHeight) {
 	var zH = 0;
 	var oRectangles = lMap.collision.rectangle;
 	for (var i=0;i<oRectangles.length;i++) {
 		if (pointInRectangle(iX,iY, oRectangles[i]))
-			zH = Math.max(zH, getZoneHeight(lMap.collisionProps.rectangle, i));
+			zH = getWallFloorHeight(zH, getZoneHeight(lMap.collisionProps.rectangle, i), maxWallHeight);
 	}
 	var oPolygons = lMap.collision.polygon;
 	for (var i=0;i<oPolygons.length;i++) {
 		if (pointInPolygon(iX,iY, oPolygons[i]))
-			zH = Math.max(zH, getZoneHeight(lMap.collisionProps.polygon, i));
+			zH = getWallFloorHeight(zH, getZoneHeight(lMap.collisionProps.polygon, i), maxWallHeight);
 	}
 	if (lMap.elevators) {
 		var eRectangles = lMap.elevators.rectangle;
@@ -342,6 +342,24 @@ function getFloorHeight(lMap, iX,iY,iZ0) {
 		}
 	}
 	return zH;
+}
+function getWallFloorHeight(zH, wallHeight, maxWallHeight) {
+	if (wallHeight > maxWallHeight)
+		return zH;
+	return Math.max(zH, wallHeight);
+}
+// The Bullet Bill flies above the floor but follows the road, so it goes up and down
+// the elevators a kart would drive on. Holes are flown over like a jump.
+function followFloorUnderBulletBill(oKart) {
+	var lMap = getCurrentLMap(collisionLap);
+	if (!lMap.collision || !lMap.collisionProps) return;
+	if (tombe(oKart.x,oKart.y)) return;
+	var z0 = oKart.z0||0;
+	var zH = getFloorHeight(lMap, oKart.x,oKart.y, z0, z0);
+	if (zH)
+		oKart.z0 = zH;
+	else
+		delete oKart.z0;
 }
 
 function getHorizontality(iX,iY,iZ, iI,iJ, options) {
