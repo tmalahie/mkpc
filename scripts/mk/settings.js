@@ -223,7 +223,6 @@ function removeHUD() {
 	for (var i=0;i<hudScreens.length;i++)
 		$mkScreen.removeChild(hudScreens[i]);
 	hudScreens.length = 0;
-	removeKnockoutHud();
 }
 function updatePlanFullScreen() {
 	if (!oPlanDiv2) return;
