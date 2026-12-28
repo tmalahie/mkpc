@@ -355,11 +355,7 @@ function followFloorUnderBulletBill(oKart) {
 	if (!lMap.collision || !lMap.collisionProps) return;
 	if (tombe(oKart.x,oKart.y)) return;
 	var z0 = oKart.z0||0;
-	var zH = getFloorHeight(lMap, oKart.x,oKart.y, z0, z0);
-	if (zH)
-		oKart.z0 = zH;
-	else
-		delete oKart.z0;
+	oKart.z0 = getFloorHeight(lMap, oKart.x,oKart.y, z0, z0);
 }
 
 function getHorizontality(iX,iY,iZ, iI,iJ, options) {
