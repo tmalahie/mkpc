@@ -22,7 +22,7 @@ if ($circuit = mysql_fetch_array(mysql_query('SELECT id,img_data FROM `arenes` W
 	mysql_query('DELETE FROM `arenes_data` WHERE id="'.$cID.'"');
 	require_once('circuitImgUtils.php');
 	$circuitImg = json_decode($circuit['img_data']);
-	deleteCircuitFile($circuitImg);
+	deleteCircuitFiles($circuitImg);
 	include('postCircuitUpdate.php');
 	postCircuitDelete('arenes', $cID);
 	if (hasRight('moderator'))
