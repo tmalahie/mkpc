@@ -101,6 +101,7 @@ body {
 #editor {
 	position: relative;
 	display: inline-block;
+	text-align: left;
 	image-rendering: optimizeSpeed;
 	image-rendering: -moz-crisp-edges;
 	image-rendering: -o-crisp-edges;
@@ -1335,8 +1336,14 @@ window.onload = function() {
 		</div>
 		</div>
 		<br />
-		<div id="editor">
-			<img src="<?php echo $circuitUrl; ?>" alt="Circuit" />
+		<div id="editor"<?php
+		if (isset($overrideImgUrl) && isset($clCircuit['img_data'])) {
+			// Zones can be anywhere on the base image, even where a smaller override image doesn't reach
+			$baseImg = json_decode($clCircuit['img_data']);
+			echo ' style="min-width:'.intval($baseImg->w).'px;min-height:'.intval($baseImg->h).'px"';
+		}
+		?>>
+			<img src="<?php echo isset($overrideImgUrl) ? htmlspecialchars($overrideImgUrl) : $circuitUrl; ?>" alt="Circuit" />
 			<svg id="editor-svg"></svg>
 		</div>
 		<div id="apply">
