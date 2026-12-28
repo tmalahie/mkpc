@@ -128,6 +128,54 @@ for (const mode of ['race', 'battle'] as Mode[]) {
       expect(await elements()).toEqual(drawn);
     });
 
+    test('shows the height of a wall when it is hovered', async ({ page }) => {
+      await open({ collision: saved, collisionProps: { 1: { z: 2 } } });
+      await editor.tool('walls');
+      const label = page.locator('#editor > text').nth(1);
+      await expect(label).toBeHidden();
+      await editor.move(230, 115);
+      await expect(label).toBeVisible();
+      page.once('dialog', (d) => d.accept('5'));
+      await editor.menu(230, 115, 'Wall height...');
+      await expect(label).toHaveText('5');
+      await editor.move(500, 350);
+      await expect(label).toBeHidden();
+    });
+
+    test('what is on screen only depends on the state of the tool', async ({ page }) => {
+      await open({ collision: saved, collisionProps: { 0: { z: 3 }, 1: { z: 2 } } });
+      await editor.tool('walls');
+      const labels = page.locator('#editor > text');
+
+      // While a wall is dragged it moves on screen, without its label, but not in the data
+      await editor.menu(110, 110, 'Move');
+      await editor.click(110, 110);
+      await editor.move(130, 115);
+      expect(await elements()).toEqual([['rect', '120', '105', '51', '31'], ...drawn.slice(1)]);
+      expect((await editor.data('walls'))[0]).toEqual({ ...shapes[0], z: 3 });
+      await expect(labels.first()).toHaveCSS('visibility', 'hidden');
+      await editor.drop(130, 115);
+      await expect(labels.first()).toHaveCSS('visibility', 'visible');
+      const moved = { ...shapes[0], x: 120, y: 105, z: 3 };
+      expect((await editor.data('walls'))[0]).toEqual(moved);
+
+      // Changing the state is enough: one wall removed, one moved, one added
+      await page.evaluate(() => {
+        const { editorTools, renderShapes } = window as any;
+        const { walls } = editorTools;
+        walls.data.splice(1, 1);
+        Object.assign(walls.data[0], { x: 10, z: 4 });
+        walls.data.push({ type: 'rectangle', x: 400, y: 50, w: 20, h: 10 });
+        renderShapes(walls);
+      });
+      const screen = [['rect', '10', '105', '51', '31'], drawn[2], ['rect', '400', '50', '21', '11']];
+      expect(await elements()).toEqual(screen);
+      await expect(labels).toHaveText(['4', '', '']);
+      await page.evaluate(() => (window as any).selectMode('walls'));
+      expect(await elements()).toEqual(screen);
+      await expect(labels).toHaveText(['4', '', '']);
+    });
+
     test('quirk: zooming makes the outline of a polygon thicker', async ({ page }) => {
       await open({ collision: saved });
       await editor.tool('walls');
