@@ -39,6 +39,8 @@ foreach ($maps as $map) {
 				$data['main']['bgimg'] = $i;
 		}
 		$data['aipoints'] = $map->aipoints;
+		if (isset($map->airoutesmeta))
+			$data['airoutesmeta'] = $map->airoutesmeta;
 		if (isset($data['aipoints']) && isset($data['aipoints'][0]) && isset($data['aipoints'][0][0]) && !is_array($data['aipoints'][0][0]))
 			$data['aipoints'] = array($data['aipoints']);
 		while (count($data['main']['aiclosed']) < count($data['aipoints']))

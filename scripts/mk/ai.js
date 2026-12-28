@@ -1,5 +1,5 @@
-function distToAiPoints(x,y, aipoints) {
-	var d2 = Infinity;
+function closestAiSegment(x,y, aipoints) {
+	var d2 = Infinity, next = -1;
 	for (var i=0;i<aipoints.length;i++) {
 		var inc = (i+1)%aipoints.length;
 		var x1 = aipoints[i][0], y1 = aipoints[i][1], x2 = aipoints[inc][0], y2 = aipoints[inc][1];
@@ -7,9 +7,13 @@ function distToAiPoints(x,y, aipoints) {
 		if (l < 0) l = 0;
 		if (l > 1) l = 1;
 		var xL = x1 + (x2-x1)*l, yL = y1 + (y2-y1)*l;
-		d2 = Math.min(d2,(xL-x)*(xL-x)+(yL-y)*(yL-y));
+		var distance2 = (xL-x)*(xL-x)+(yL-y)*(yL-y);
+		if (distance2 < d2) {
+			d2 = distance2;
+			next = inc;
+		}
 	}
-	return d2;
+	return {distance2: d2, next: next};
 }
 
 function distToNextShortcut(oKart) {
@@ -471,8 +475,8 @@ function ai(oKart) {
 			if (minDecor) {
 				var aimX1 = minDecor.box[0], aimY1 = minDecor.box[1];
 				var aimX2 = minDecor.box[0]+minDecor.box[2], aimY2 = minDecor.box[1]+minDecor.box[3];
-				var d1 = distToAiPoints(aimX1,aimY1, oKart.aipoints);
-				var d2 = distToAiPoints(aimX2,aimY2, oKart.aipoints);
+				var d1 = closestAiSegment(aimX1,aimY1, oKart.aipoints).distance2;
+				var d2 = closestAiSegment(aimX2,aimY2, oKart.aipoints).distance2;
 				aimX1 -= minDecor.box[2]/1.5;
 				aimY1 -= minDecor.box[3]/1.5;
 				aimX2 += minDecor.box[2]/1.5;
@@ -738,6 +742,44 @@ function isConditionalAiOverride(lMap) {
 	if (lMap.parentOverrideId === undefined) return false;
 	var lapOverride = getCurrentLMap(lMap.parentOverrideId);
 	return (lapOverride.aipoints !== lMap.aipoints);
+}
+// The Bullet Bill group follows the CPU routes and can overlap the shell group.
+// Older tracks have no shell count and use the CPU routes for both shells.
+function getShellRouteStart(lMap) {
+	return lMap.aipoints.length - (lMap.airoutesmeta?.shell || 0);
+}
+function getBillRouteEnd(lMap) {
+	var meta = lMap.airoutesmeta;
+	return meta?.bill == null ? getShellRouteStart(lMap) : meta.cpu + meta.bill;
+}
+function getBillRoutes(lMap) {
+	var end = getBillRouteEnd(lMap);
+	var start = lMap.airoutesmeta.cpu < end ? lMap.airoutesmeta.cpu : 0;
+	return lMap.aipoints.slice(start, end);
+}
+function isUsableShellPath(points) {
+	return points.some(function(pt) {
+		return pt[0] !== points[0][0] || pt[1] !== points[0][1];
+	});
+}
+// A legacy shell count without shellTypes applies to both colors.
+// Keep absolute indices for item sync, even when the colors are interleaved.
+function getShellRouteIndices(lMap, color) {
+	var start = getShellRouteStart(lMap);
+	var types = lMap.airoutesmeta.shellTypes;
+	var indices = [];
+	for (var i=start;i<lMap.aipoints.length;i++) {
+		var type = types?.[i - start];
+		if ((!type || type === "both" || type === color) && isUsableShellPath(lMap.aipoints[i]))
+			indices.push(i);
+	}
+	if (!indices.length) {
+		for (var i=0;i<lMap.airoutesmeta.cpu;i++) {
+			if (!lMap.airoutesmeta.shell || isUsableShellPath(lMap.aipoints[i]))
+				indices.push(i);
+		}
+	}
+	return indices;
 }
 function initAiPoints(lMap, oKart, inc) {
 	var iPt = inc%lMap.airoutesmeta.cpu;
