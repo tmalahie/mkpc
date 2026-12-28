@@ -1474,9 +1474,7 @@ function move(getId, triggered) {
 				iLocalY = 0;
 			}
 
-			var aBillPoints = lMap.aipoints;
-			if (lMap.airoutesmeta.cpu < aBillPoints.length)
-				aBillPoints = aBillPoints.slice(lMap.airoutesmeta.cpu);
+			var aBillPoints = getBillRoutes(lMap);
 			dance: for (var i=0;i<aBillPoints.length;i++) {
 				var aipoints = aBillPoints[i];
 				for (var j=0;j<aipoints.length;j++) {
@@ -1522,7 +1520,7 @@ function move(getId, triggered) {
 		if (oKart.billjump ? ((oKart.billjump < 4) && (oKart.billball < cptJumpCheck)) : (oKart.billball < cptJumpRevert)) {
 			var fMoveX = oKart.speed*direction(0, oKart.rotation);
 			var fMoveY = oKart.speed*direction(1, oKart.rotation);
-			var customBillRoute = !oKart.cpu && (lMap.airoutesmeta.cpu < lMap.aipoints.length);
+			var customBillRoute = !oKart.cpu && (lMap.airoutesmeta.cpu < getBillRouteEnd(lMap));
 			if (sauts(oKart.x,oKart.y, fMoveX,fMoveY) || ((oKart.billball < cptJumpCheck) && (tombe(oKart.x,oKart.y) || tombe(oKart.x+fMoveX,oKart.y+fMoveY) || (customBillRoute && offroadExtendsBill(oKart.x,oKart.y))))) {
 				if (!oKart.cannon) {
 					oKart.billball0 = Math.floor(oKart.billball0*cptJumpRevert/oKart.billball);

@@ -1873,7 +1873,7 @@ function initRouteSelector($traject,nbRoutes) {
 	for (var i=0;i<nbRoutes;i++) {
 		var $trajectOption = document.createElement("option");
 		$trajectOption.value = i;
-		$trajectOption.innerHTML = getRouteLabel(i);
+		$trajectOption.innerHTML = getRouteName() + " " + (i+1);
 		$traject.appendChild($trajectOption);
 	}
 	var $trajectOption = document.createElement("option");
@@ -1883,6 +1883,9 @@ function initRouteSelector($traject,nbRoutes) {
 	$traject.appendChild($trajectOption);
 	$traject.selectedIndex = 0;
 }
+function routeFlags(route) {
+	return {bill: !!route.bill, redShell: !!route.redShell, blueShell: !!route.blueShell};
+}
 function initRouteBuilder(self,data,traject) {
 	self.state.point = createCircle({x:-1,y:-1,r:0.5});
 	self.state.point.classList.add("noclick");
@@ -1891,8 +1894,8 @@ function initRouteBuilder(self,data,traject) {
 	data[traject] = {points:[],closed:false};
 	self.state.data = data[traject];
 	if (oldData) {
-		if (oldData.bill)
-			data[traject].bill = true;
+		if (self === editorTools.aipoints)
+			Object.assign(data[traject], routeFlags(oldData));
 		for (var i=0;i<oldData.points.length;i++)
 			self.click(self,oldData.points[i],{});
 		if (oldData.closed)
@@ -2732,6 +2735,11 @@ function getTrajectSelector(key) {
 			return document.getElementById("items-traject");
 	}
 }
+function isLastCpuRoute(routes, index) {
+	return routeGroup(routes[index]) === 0 && !routes.some(function(route, i) {
+		return i !== index && routeGroup(route) === 0;
+	});
+}
 function showTrajectOptions(key) {
 	var $trajectOptions = document.getElementById("traject-options");
 	document.body.removeChild($trajectOptions);
@@ -2759,9 +2767,11 @@ function showTrajectOptions(key) {
 	initTrajectOptions();
 	var minTrajects = 1;
 	if (key === 'items') minTrajects = 0;
-	var $links = $trajectOptions.querySelectorAll("#traject-menu a");
-	$links[1].style.display = (maxCp>1) ? "block":"none";
-	$links[2].style.display = (maxCp>minTrajects) ? "block":"none";
+	document.getElementById("traject-btn-copy").style.display = (maxCp>1) ? "block":"none";
+	document.getElementById("traject-btn-remove").style.display = (maxCp>minTrajects) ? "block":"none";
+	var $editType = document.getElementById("traject-edit-type");
+	if ($editType)
+		$editType.style.display = key === "aipoints" && !isLastCpuRoute(trajectData, editorTool.state.traject) ? "block" : "none";
 	getTrajectSelector(key).selectedIndex = editorTool.state.traject;
 }
 function closeTrajectOptions() {
@@ -2771,7 +2781,7 @@ function closeTrajectOptions() {
 		$mask.close();
 }
 var pendingTrajectCallback = null;
-function showTrajectAdd() {
+function showTrajectAdd(editType) {
 	var key = document.getElementById("traject-options").dataset.key;
 	document.getElementById("traject-menu").style.display = "none";
 	document.getElementById("traject-more").style.display = "block";
@@ -2795,59 +2805,69 @@ function showTrajectAdd() {
 		return;
 	}
 	if (!isBattle) {
-		switch (key) {
-		case "aipoints":
+		var isAi = key === "aipoints";
+		var current = isAi && allCp[editorTool.state.traject] || {};
+		document.getElementById("traject-source").hidden = !!editType;
+		document.getElementById("traject-add-title").hidden = !!editType;
+		document.getElementById("traject-edit-title").hidden = !editType;
+		document.getElementById("traject-advanced-options").style.display = isAi ? "" : "none";
+		document.getElementById("traject-bill").checked = !!current.bill;
+		document.getElementById("traject-red-shell").checked = current.redShell;
+		document.getElementById("traject-blue-shell").checked = current.blueShell;
+		if (isAi)
 			$trajectList.selectedIndex = editorTool.state.traject+1;
-			document.getElementById("traject-advanced-options").style.display = "";
-			document.getElementById("traject-bill").checked = !!allCp[editorTool.state.traject].bill;
-			break;
-		default:
-			document.getElementById("traject-advanced-options").style.display = "none";
-			document.getElementById("traject-bill").checked = false;
-		}
 	}
+}
+// Keep the Bullet Bill and shell groups contiguous, with shared routes in their overlap.
+function routeGroup(route) {
+	var hasShell = route.redShell || route.blueShell;
+	if (route.bill) return hasShell ? 2 : 1;
+	return hasShell ? 3 : 0;
 }
 function addTraject() {
 	var key = document.getElementById("traject-options").dataset.key;
-	var $trajectList = document.getElementById("traject-more-list");
-	var trajectVal = +$trajectList.value;
 	var editorTool = editorTools[currentMode];
 	var trajectData = getTrajectData(editorTool,key);
-	var maxCp = trajectData.length;
-	var $trajectBill = document.getElementById("traject-bill");
-	var isBb = $trajectBill && $trajectBill.checked;
+	var isAi = key === "aipoints" && !isBattle;
+	var editType = isAi && document.getElementById("traject-source").hidden;
+	var source = +document.getElementById("traject-more-list").value;
+	var flags = isAi && {
+		bill: document.getElementById("traject-bill").checked,
+		redShell: document.getElementById("traject-red-shell").checked,
+		blueShell: document.getElementById("traject-blue-shell").checked
+	};
 	var newTraject;
-	if (trajectVal != -1)
-		newTraject = deepCopy(trajectData[trajectVal]);
+	if (editType) {
+		var current = trajectData[editorTool.state.traject];
+		if (current.bill === flags.bill && current.redShell === flags.redShell && current.blueShell === flags.blueShell) {
+			closeTrajectOptions();
+			return;
+		}
+		newTraject = trajectData.splice(editorTool.state.traject,1)[0];
+	}
+	else if (source !== -1)
+		newTraject = deepCopy(trajectData[source]);
 	else
 		newTraject = { points:[], closed:false };
-	var newTrajectIndex, routeId;
-	if (isBb) {
-		newTraject.bill = true;
-		newTrajectIndex = trajectData.length;
-		routeId = trajectData.filter(function(traject) {
-			return traject.bill;
-		}).length;
-	}
-	else {
-		delete newTraject.bill;
-		newTrajectIndex = trajectData.findLastIndex(function(traject) {
-			return !traject.bill;
+
+	var newTrajectIndex = trajectData.length;
+	if (isAi) {
+		Object.assign(newTraject, flags);
+		newTrajectIndex = trajectData.findIndex(function(route) {
+			return routeGroup(route) > routeGroup(newTraject);
 		});
 		if (newTrajectIndex === -1)
 			newTrajectIndex = trajectData.length;
-		else
-			newTrajectIndex++;
-		routeId = newTrajectIndex;
 	}
 	trajectData.splice(newTrajectIndex,0,newTraject);
 	var $trajectSelector = getTrajectSelector(key);
-	var $trajectOption = document.createElement("option");
-	$trajectOption.value = newTrajectIndex;
-	$trajectOption.innerHTML = getRouteLabel(routeId, { isBb });
-	for (var i=newTrajectIndex;i<maxCp;i++)
-		$trajectSelector.childNodes[i].value = i+1;
-	$trajectSelector.insertBefore($trajectOption, $trajectSelector.childNodes[newTrajectIndex]);
+	if (!editType)
+		$trajectSelector.insertBefore(document.createElement("option"), $trajectSelector.lastChild);
+	var routeLabels = getRouteLabels(trajectData);
+	for (var i=0;i<routeLabels.length;i++) {
+		$trajectSelector.options[i].value = i;
+		$trajectSelector.options[i].textContent = routeLabels[i];
+	}
 	$trajectSelector.selectedIndex = newTrajectIndex;
 	if (pendingTrajectCallback) {
 		var cb = pendingTrajectCallback;
@@ -2891,9 +2911,10 @@ function copyTraject() {
 		var key = document.getElementById("traject-options").dataset.key;
 		var editorTool = editorTools[currentMode];
 		var trajectData = getTrajectData(editorTool,key);
-		var isBb = trajectData[m2].bill;
+		var destination = trajectData[m2];
 		trajectData[m2] = deepCopy(trajectData[m1]);
-		trajectData[m2].bill = isBb;
+		if (key === "aipoints")
+			Object.assign(trajectData[m2], routeFlags(destination));
 		selectMode(currentMode);
 		changes = true;
 	}
@@ -2912,9 +2933,12 @@ function showTrajectRemove() {
 		var $iTraject = document.createElement("option");
 		$iTraject.value = i;
 		$iTraject.innerHTML = routeLabels[i];
+		$iTraject.disabled = key === "aipoints" && isLastCpuRoute(allCp, i);
 		$trajectList.appendChild($iTraject);
 	}
 	$trajectList.selectedIndex = editorTool.state.traject;
+	if ($trajectList.selectedIndex >= 0 && $trajectList.options[$trajectList.selectedIndex].disabled)
+		$trajectList.selectedIndex = 1;
 }
 function removeTraject() {
 	var key = document.getElementById("traject-options").dataset.key;
@@ -2923,6 +2947,7 @@ function removeTraject() {
 	var editorTool = editorTools[currentMode];
 	var trajectData = getTrajectData(editorTool,key);
 	var maxCp = trajectData.length;
+	if (key === "aipoints" && isLastCpuRoute(trajectData, trajectVal)) return;
 	trajectData.splice(trajectVal,1);
 	switch (key) {
 	case "bus":
@@ -2968,25 +2993,27 @@ function removeTraject() {
 	closeTrajectOptions();
 	changes = true;
 }
-function getRouteLabel(i, opts) {
-	opts = opts || {};
-	if (opts.isBb)
-		return (language ? 'Bill':'Bill') +' '+ (i+1);
+function getRouteName(route) {
+	if (!route || (!route.bill && !route.redShell && !route.blueShell))
+		return language ? 'Route' : 'Trajet';
+	if (!route.redShell && !route.blueShell) return 'Bill';
+
+	var shell;
+	if (route.redShell && route.blueShell)
+		shell = language ? 'Shell' : 'Carapace';
+	else if (route.redShell)
+		shell = language ? 'Red' : 'Rouge';
 	else
-		return (language ? 'Route':'Trajet') +' '+ (i+1);
+		shell = language ? 'Blue' : 'Bleue';
+	return route.bill ? 'Bill + ' + shell : shell;
 }
 function getRouteLabels(aTrajects) {
-	var isBb = false, routeId = 0;
-	var routeLabels = [];
-	for (var i=0;i<aTrajects.length;i++) {
-		if (!isBb && aTrajects[i].bill) {
-			isBb = true;
-			routeId = 0;
-		}
-		routeLabels.push(getRouteLabel(routeId, { isBb }));
-		routeId++;
-	}
-	return routeLabels;
+	var counts = {};
+	return aTrajects.map(function(route) {
+		var name = getRouteName(route);
+		counts[name] = (counts[name] || 0) + 1;
+		return name + ' ' + counts[name];
+	});
 }
 function getLapOverrideLabel(lapId) {
 	var lapOverride = lapOverrides[lapId];
@@ -5219,8 +5246,10 @@ function selectHelpTab(mode) {
 function closeHelp() {
 	document.getElementById("mask-help").close();
 }
-function showBillBallHelp() {
-	alert(language ? "If checked, this route is specific to bullet bills. When a player uses a bullet bill item, it will follow this routes instead of the default ones" : "Si coché, ce trajet s'applique uniquement aux Bill Balls : Lorsqu'un joueur utilise un Bill Ball, il suivra ce trajet au lieu des trajets par défaut");
+function showItemRouteHelp(item, itemFr) {
+	alert(language
+		? "By default, " + item + " follow CPU routes. If you check this box on one or more routes, " + item + " follow only those routes."
+		: "Par défaut, " + itemFr + " suivent les trajets des ordis. Si vous cochez cette case pour un ou plusieurs trajets, " + itemFr + " suivent uniquement ces trajets.");
 }
 function showOffroadBillBoostHelp() {
 	alert(language ? "If checked, a Bullet Bill about to expire over this off-road has its duration extended, preventing the player from being affected by the off-road when the transformation ends." : "Si activé, un Bill Ball sur le point de terminer sur l'hors-piste prolonge sa durée, évitant ainsi au joueur de subir l'effet du hors-piste à la fin de la transformation.");
