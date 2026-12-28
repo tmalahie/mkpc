@@ -6557,8 +6557,7 @@ var commonTools = {
 					var arrowCtxMenu = [{
 						text: (language ? "Move":"Déplacer"),
 						click: function() {
-							var center = {x:data.x+data.w/2,y:data.y+data.h/2};
-							moveArrow(arrow,center,data.dir);
+							moveArrow(arrow,shape.getCenter(data),data.dir);
 						}
 					}, {
 						text: (language ? "Delete":"Supprimer"),
