@@ -319,7 +319,7 @@ function resizeRectangle(rectangle,data,options) {
 									nData.theta = data.theta;
 							}
 							absolutizeData(nData, options);
-							setRectangleBounds(rectangle,nData);
+							previewShape("rectangle", rectangle,nData, options);
 							if (options.cp)
 								rectangle.reposition(nData);
 						}
@@ -382,6 +382,14 @@ function movePolygon(polygon,data,options) {
 function moveCircle(circle,data,options) {
 	moveShape("circle", circle,data,options);
 }
+// Shows a shape as it would be if the current gesture ended now. By default its element is
+// updated. The tools that are drawn from their state define on_drag instead, and need no element.
+function previewShape(type, elt,nData, options) {
+	if (options.on_drag)
+		options.on_drag(nData);
+	else
+		drawShape(type, elt,nData);
+}
 function moveShape(type, elt,data,options) {
 	options = options||{};
 	var shapeType = shapeTypes[type];
@@ -404,13 +412,13 @@ function moveShape(type, elt,data,options) {
 		var aX = e.pageX, aY = e.pageY;
 		var moved, nData;
 		mask.classList.remove("mask-dark");
-		// Until the shape is dropped only its SVG element moves, data is left as it was
+		// Until the shape is dropped data is left as it was
 		function drag(e) {
 			var diffX = Math.round((e.pageX-aX)/zoomLevel);
 			var diffY = Math.round((e.pageY-aY)/zoomLevel);
 			moved = shapeType.translate(data,diffX,diffY,imgSize,options);
 			nData = Object.assign({}, data, moved);
-			drawShape(type, elt,nData);
+			previewShape(type, elt,nData, options);
 			if (options.cp)
 				elt.reposition(nData);
 		}
@@ -570,6 +578,9 @@ function moveNode(node,data,lines) {
 }
 function editPolygon(polygon,data,options) {
 	options = options||{};
+	function drawPoints(nPoints) {
+		previewShape("polygon", polygon,{type:"polygon",points:nPoints}, options);
+	}
 	var mask = createMask();
 	mask.classList.add("mask-dark");
 	var fakeSvg = document.createElementNS(SVG, "svg");
@@ -596,13 +607,13 @@ function editPolygon(polygon,data,options) {
 				var aPoint = getEditorCoordsRounded({x:aX,y:aY});
 				var nPoints = deepCopy(data.points);
 				nPoints.splice(i+1,0, aPoint);
-				setPolygonPoints(polygon,nPoints,true);
+				drawPoints(nPoints);
 				setNodePos(editorTool.state.point,aPoint);
 				function movePoint(e) {
 					var nX = e.pageX, nY = e.pageY;
 					var nPoint = getEditorCoordsRounded({x:nX,y:nY});
 					applyObject(aPoint,nPoint);
-					setPolygonPoints(polygon,nPoints,true);
+					drawPoints(nPoints);
 					setNodePos(editorTool.state.point,nPoint);
 				}
 				function stopMovePoint(e) {
@@ -643,13 +654,13 @@ function editPolygon(polygon,data,options) {
 				var aPoint = getEditorCoordsRounded({x:aX,y:aY});
 				var nPoints = deepCopy(data.points);
 				nPoints[i] = aPoint;
-				setPolygonPoints(polygon,nPoints,true);
+				drawPoints(nPoints);
 				setNodePos(editorTool.state.point,aPoint);
 				function movePoint(e) {
 					var nX = e.pageX, nY = e.pageY;
 					var nPoint = getEditorCoordsRounded({x:nX,y:nY});
 					applyObject(aPoint,nPoint);
-					setPolygonPoints(polygon,nPoints,true);
+					drawPoints(nPoints);
 					setNodePos(editorTool.state.point,nPoint);
 				}
 				function stopMovePoint(e) {
@@ -687,11 +698,11 @@ function editPolygon(polygon,data,options) {
 						var nPoints = deepCopy(data.points);
 						nPoints.splice(i,1);
 						var apply;
+						drawPoints(nPoints);
 						if (options.on_apply)
 							apply = options.on_apply(Object.assign({}, data, { points: nPoints }));
 						if (false !== apply)
 							data.points = nPoints;
-						setPolygonPoints(polygon,nPoints,true);
 						mask.defaultClose();
 					},
 					disabled: (data.points.length <= 3)
@@ -1840,13 +1851,131 @@ function appendCircleBuilder(self,point) {
 	delete self.state.options;
 	options.on_apply(circle,data,point);
 }
-// For the tools made of rectangles and polygons. They define:
-// - get_shapes(self): the array that contains the shapes on screen
-// - setup_shape(self,elt,data,extra): adds the menu and the decorations of a shape just drawn
+// Tools drawn from their state (walls, off-road). An action never touches the elements of the
+// shapes: it changes the state below, then calls renderShapes(), which updates what is on screen.
+// - get_shapes(self): the shapes on screen. It is the part of self.data that is being edited
+// - self.state.preview: {shape, geometry, dragged}, the shape being moved, resized or edited,
+//   and where it would be if it was dropped now
+// - self.state.views: what renderShapes() has drawn. Only used by renderShapes()
+// These tools can also define:
+// - get_label(shape): a text shown at the center of the shape when it is hovered
+// - get_menu(self,shape): items added to the menu of the shape
+function renderShapes(self) {
+	var shapes = self.get_shapes(self);
+	var preview = self.state.preview;
+	var lastViews = self.state.views || new Map();
+	var views = new Map();
+	for (var i=0;i<shapes.length;i++) {
+		var shape = shapes[i];
+		var view = lastViews.get(shape) || createShapeView(self,shape);
+		renderShapeView(self,view, (preview && preview.shape === shape) ? preview : null);
+		views.set(shape,view);
+	}
+	lastViews.forEach(function(view,shape) {
+		if (!views.has(shape))
+			removeShapeView(view);
+	});
+	self.state.views = views;
+}
+function createShapeView(self,shape) {
+	var view = {shape: shape, elt: createShape(shape)};
+	view.elt.oncontextmenu = function(e) {
+		return showContextOnElt(e,view.elt, getShapeMenu(self,shape));
+	};
+	if (self.get_label) {
+		view.label = createShapeLabel();
+		view.elt.onmouseover = function() {
+			view.label.style.display = "";
+		};
+		view.elt.onmouseout = function() {
+			view.label.style.display = "none";
+		};
+	}
+	return view;
+}
+function renderShapeView(self,view,preview) {
+	var shape = view.shape;
+	setAttributes(view.elt, shapeTypes[shape.type].attributes(preview ? preview.geometry : shape));
+	if (view.label) {
+		var center = shapeTypes[shape.type].center(shape);
+		setAttributes(view.label, {x:center.x,y:center.y+2});
+		var text = String(self.get_label(shape));
+		if (view.label.textContent !== text)
+			view.label.textContent = text;
+		view.label.style.visibility = (preview && preview.dragged) ? "hidden" : "";
+	}
+}
+function removeShapeView(view) {
+	$editor.removeChild(view.elt);
+	if (view.label)
+		$editor.removeChild(view.label);
+}
+function createShapeLabel() {
+	var label = document.createElementNS(SVG, "text");
+	label.setAttribute("class", "dark noclick");
+	label.setAttribute("font-size", 15);
+	label.setAttribute("text-anchor", "middle");
+	label.setAttribute("dominant-baseline", "middle");
+	label.style.display = "none";
+	$editor.appendChild(label);
+	return label;
+}
+function getShapeMenu(self,shape) {
+	var isPolygon = (shape.type === "polygon");
+	var gestureOptions = getShapeGestureOptions(self,shape);
+	return [{
+		text: isPolygon ? (language ? "Edit":"Modifier") : (language ? "Resize":"Redimensionner"),
+		click: function() {
+			if (isPolygon)
+				editPolygon(null,shape, gestureOptions);
+			else
+				resizeRectangle(null,shape, gestureOptions);
+		}
+	}, {
+		text: (language ? "Move":"Déplacer"),
+		click: function() {
+			moveShape(shape.type, null,shape, gestureOptions);
+		}
+	}, {
+		text: (language ? "Copy":"Copier"),
+		click: function() {
+			copyShape(shape);
+		}
+	}].concat(self.get_menu ? self.get_menu(self,shape) : [], {
+		text: (language ? "Delete":"Supprimer"),
+		click: function() {
+			storeHistoryData(self.data);
+			removeFromArray(self.get_shapes(self),shape);
+			renderShapes(self);
+		}
+	});
+}
+// Makes moveShape(), resizeRectangle() and editPolygon() work on the state
+function getShapeGestureOptions(self,shape) {
+	return {
+		on_start_move: function() {
+			self.state.preview = {shape:shape,geometry:shape,dragged:true};
+			renderShapes(self);
+		},
+		on_drag: function(nData) {
+			var dragged = !!self.state.preview && self.state.preview.dragged;
+			self.state.preview = {shape:shape,geometry:nData,dragged:dragged};
+			renderShapes(self);
+		},
+		on_apply: function(nData) {
+			Object.assign(shape, shapeTypes[shape.type].geometry(nData));
+			delete self.state.preview;
+			renderShapes(self);
+			return false;
+		}
+	};
+}
 function clickShapeBuilder(self,point,extra) {
-	function addShape(elt,data) {
+	// The outline that was being drawn makes way for the shape
+	function addShape(outline,data) {
+		$editor.removeChild(outline);
 		self.get_shapes(self).push(data);
-		self.setup_shape(self,elt,data,extra);
+		renderShapes(self);
 	}
 	switch (self.state.shape) {
 	case "rectangle":
@@ -1860,9 +1989,8 @@ function clickShapeBuilder(self,point,extra) {
 			appendPolygonBuilder(self,point);
 		else if (!extra.oob) {
 			startPolygonBuilder(self,point, {
-				on_apply: function(polygon,points) {
-					polygon.setAttribute("stroke-width", 1);
-					addShape(polygon,{type:"polygon",points:points});
+				on_apply: function(outline,points) {
+					addShape(outline,{type:"polygon",points:points});
 				}
 			});
 		}
@@ -1879,24 +2007,29 @@ function moveShapeBuilder(self,point) {
 		break;
 	}
 }
-// Draws existing shapes and adds them to get_shapes(). Each one is a step in the history, as if
+// Adds existing shapes to get_shapes() and draws them. Each one is a step in the history, as if
 // it had just been drawn: undoing right after opening a tool removes its last shape.
-function resumeShapes(self,shapes,onResume) {
+// on_resume(shape,iData) restores the fields that are not part of the geometry
+function resumeShapes(self,shapes,on_resume) {
+	var pasted;
 	for (var i=0;i<shapes.length;i++) {
 		var iData = shapes[i];
 		self.state.shape = iData.type;
 		var extra = getExtraForResume(iData);
 		if (!canDrawShape(iData)) continue;
 		storeHistoryData(self.data);
-		var data = shapeTypes[iData.type].geometry(iData);
-		self.get_shapes(self).push(data);
-		var elt = createShape(data);
-		self.setup_shape(self,elt,data,extra);
+		var shape = shapeTypes[iData.type].geometry(iData);
+		self.get_shapes(self).push(shape);
+		if (on_resume)
+			on_resume(shape,iData);
+		if (extra.pastedFrom)
+			pasted = {shape:shape,extra:extra};
 		// Hidden if another shape was being drawn
 		$toolbox.classList.remove("hiddenbox");
-		if (onResume)
-			onResume(elt,iData);
 	}
+	renderShapes(self);
+	if (pasted)
+		handlePaste(null,pasted.shape,pasted.extra, getShapeGestureOptions(self,pasted.shape));
 }
 function canDrawShape(data) {
 	return (data.type === "rectangle") || (data.type === "polygon" && data.points.length >= 3);
@@ -1911,39 +2044,6 @@ function createShape(data) {
 		elt = createRectangle(data);
 	drawShape(data.type, elt,data);
 	return elt;
-}
-function addShapeMenu(self,elt,data,options) {
-	options = options || {};
-	var moveOptions = options.move_options;
-	var isPolygon = (data.type === "polygon");
-	addContextMenuEvent(elt,[{
-		text: isPolygon ? (language ? "Edit":"Modifier") : (language ? "Resize":"Redimensionner"),
-		click: function() {
-			if (isPolygon)
-				editPolygon(elt,data, moveOptions);
-			else
-				resizeRectangle(elt,data, moveOptions);
-		}
-	}, {
-		text: (language ? "Move":"Déplacer"),
-		click: function() {
-			moveShape(data.type, elt,data, moveOptions);
-		}
-	}, {
-		text: (language ? "Copy":"Copier"),
-		click: function() {
-			copyShape(data);
-		}
-	}].concat(options.items || [], {
-		text: (language ? "Delete":"Supprimer"),
-		click: function() {
-			$editor.removeChild(elt);
-			if (options.on_delete)
-				options.on_delete();
-			storeHistoryData(self.data);
-			removeFromArray(self.get_shapes(self),data);
-		}
-	}));
 }
 function getRectDataCp(origin,point) {
 	var point2 = deepCopy(point);
@@ -2020,9 +2120,14 @@ function setPolygonPoints(polygon,data,closed) {
 	polygon.setAttribute("points", getPolylinePoints(data,closed));
 }
 function drawShape(type, elt,data) {
-	var attributes = shapeTypes[type].attributes(data);
-	for (var name in attributes)
-		elt.setAttribute(name, attributes[name]);
+	setAttributes(elt, shapeTypes[type].attributes(data));
+}
+function setAttributes(elt,attributes) {
+	for (var name in attributes) {
+		var value = String(attributes[name]);
+		if (elt.getAttribute(name) !== value)
+			elt.setAttribute(name, value);
+	}
 }
 function createPolyline(self,points, options) {
 	options = options || {};
@@ -5548,9 +5653,9 @@ var commonTools = {
 			self.state.shape = "rectangle";
 			var data = self.data;
 			self.data = [];
-			resumeShapes(self,data, function(shape,iData) {
+			resumeShapes(self,data, function(wall,iData) {
 				if (iData.z !== undefined)
-					shape.reheight(iData.z);
+					self._set_height(self,wall,iData.z);
 			});
 			replaceNodeType(self);
 			document.getElementById("walls-shape").setValue(self.state.shape);
@@ -5558,73 +5663,36 @@ var commonTools = {
 		"get_shapes" : function(self) {
 			return self.data;
 		},
-		"setup_shape" : function(self,shape,data,extra) {
-			setupShapeHeight(shape, data);
-			var moveOptions = {on_apply:shape.reposition,on_start_move:shape.text.hide,on_end_move:shape.text.show};
-			handlePaste(shape,data,extra,moveOptions);
-			addShapeMenu(self,shape,data, {
-				move_options: moveOptions,
-				items: [{
-					text: (language ? "Wall height...":"Hauteur mur..."),
-					click: function() {
-						shape.promptHeight();
-					}
-				}],
-				on_delete: shape.text.remove
-			});
-			function setupShapeHeight(shape, data) {
-				var hText = document.createElementNS(SVG, "text");
-				hText.setAttribute("class", "dark noclick");
-				hText.setAttribute("font-size", 15);
-				hText.setAttribute("text-anchor", "middle");
-				hText.setAttribute("dominant-baseline", "middle");
-				hText.style.display = "none";
-				shape.onmouseover = function() {
-					hText.style.display = "";
-				};
-				shape.onmouseout = function() {
-					hText.style.display = "none";
-				};
-				$editor.appendChild(hText);
-				hText.remove = function() {
-					$editor.removeChild(hText);
-				};
-				hText.show = function() {
-					hText.style.visibility = "";
-				};
-				hText.hide = function() {
-					hText.style.visibility = "hidden";
-				};
-				shape.text = hText;
-				shape.reheight = function(z) {
-					storeHistoryData(self.data);
-					if (z === "") {
-						delete data.z;
-						shape.reposition(data);
-					}
-					else {
-						data.z = z;
-						shape.reposition(data);
-					}
-				};
-				shape.reposition = function(data) {
-					var center = shapeTypes[data.type].center(data);
-					hText.setAttribute("x", center.x);
-					hText.setAttribute("y", center.y+2);
-					hText.innerHTML = data.z == null ? "" : data.z;
-				};
-				shape.promptHeight = function() {
-					var defaultVal = 1;
-					var enteredVal = prompt(language ? "Enter value...":"Entrer une valeur...", data.z || defaultVal);
-					if (enteredVal == null) return;
-					if (enteredVal !== "") {
-						enteredVal = +enteredVal;
-						if (enteredVal === defaultVal)
-							enteredVal = "";
-					}
-					if (enteredVal >= 0)
-						shape.reheight(enteredVal);
+		"get_label" : function(wall) {
+			return wall.z == null ? "" : wall.z;
+		},
+		"get_menu" : function(self,wall) {
+			return [{
+				text: (language ? "Wall height...":"Hauteur mur..."),
+				click: function() {
+					self._prompt_height(self,wall);
 				}
+			}];
+		},
+		"_set_height" : function(self,wall,z) {
+			storeHistoryData(self.data);
+			if (z === "")
+				delete wall.z;
+			else
+				wall.z = z;
+		},
+		"_prompt_height" : function(self,wall) {
+			var defaultVal = 1;
+			var enteredVal = prompt(language ? "Enter value...":"Entrer une valeur...", wall.z || defaultVal);
+			if (enteredVal == null) return;
+			if (enteredVal !== "") {
+				enteredVal = +enteredVal;
+				if (enteredVal === defaultVal)
+					enteredVal = "";
+			}
+			if (enteredVal >= 0) {
+				self._set_height(self,wall,enteredVal);
+				renderShapes(self);
 			}
 		},
 		"click" : clickShapeBuilder,
@@ -5689,10 +5757,6 @@ var commonTools = {
 		},
 		"get_shapes" : function(self) {
 			return self.state.data;
-		},
-		"setup_shape" : function(self,shape,data,extra) {
-			handlePaste(shape,data,extra);
-			addShapeMenu(self,shape,data);
 		},
 		"click" : clickShapeBuilder,
 		"move" : moveShapeBuilder,
