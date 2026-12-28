@@ -223,19 +223,13 @@ $placeholderPath = 'images/pages/pixel.png';
 			return false;
 		}
 		$shouldShowAds = isset($identifiants) || !hasEuLegislation();
+		require_once('../includes/utils-ads.php');
+		$homeBanner = getHomeBanner($myIdentifiants);
 		if ($shouldShowAds) {
 			?>
 			<div class="pub_section">
 				<script async src="//pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
-				<!-- Mario Kart PC -->
-				<ins class="adsbygoogle"
-					 style="display:inline-block;width:728px;height:90px"
-					 data-ad-client="ca-pub-1340724283777764"
-					 data-ad-slot="4919860724"
-					 ></ins>
-				<script>
-				(adsbygoogle = window.adsbygoogle || []).push({});
-				</script>
+				<?php showHomeBanner($homeBanner); ?>
 			</div>
 			<?php
 		}
@@ -284,15 +278,7 @@ $placeholderPath = 'images/pages/pixel.png';
 		if ($shouldShowAds) {
 			?>
 		<div class="pub_section">
-			<!-- Mario Kart PC -->
-			<ins class="adsbygoogle"
-					style="display:inline-block;width:728px;height:90px"
-					data-ad-client="ca-pub-1340724283777764"
-					data-ad-slot="4919860724"
-					></ins>
-			<script>
-			(adsbygoogle = window.adsbygoogle || []).push({});
-			</script>
+			<?php showHomeBanner($homeBanner); ?>
 		</div>
 			<?php
 		}
