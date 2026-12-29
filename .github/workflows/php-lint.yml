@@ -1,9 +1,9 @@
 name: PHP lint
 on:
   push:
-    branches: [master, development]
+    branches: [master, development, feat/overrides]
   pull_request:
-    branches: [master, development]
+    branches: [master, development, feat/overrides]
 jobs:
   php_lint:
     timeout-minutes: 60
