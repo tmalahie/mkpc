@@ -1158,15 +1158,12 @@ test('the full standings carry every column but the two the staff struck out', a
 	await page.locator('.lounge-lb-split .lounge-lb-card').first().locator('.lounge-lb-viewall').click();
 	await expect(page.locator('#lounge-lb-bar')).toHaveText('Season standings');
 
-	const headers = await page.locator('.lounge-lb-stats th').allTextContents();
-	expect(headers).toEqual([
+	const headers = page.locator('.lounge-lb-stats th');
+	await expect(headers).toHaveText([
 		'Ranking', 'Name', 'Rating', 'Tier', 'Matches Played', 'Wins', 'Losses', 'Win Ratio',
 		'Best Ranking', 'Worst Ranking', 'Max Rating', 'Min Rating', 'Max Rating Gain',
 		'Max Rating Loss', 'Top Score', 'Avg Score', 'Last Played', '‹›',
 	]);
-	// the two they asked us to drop
-	expect(headers).not.toContain('Avg Rating Gain');
-	expect(headers).not.toContain('Total Points');
 
 	// shown a page at a time beside the player's own columns, rather than one wide table with
 	// a scrollbar at its foot
@@ -1253,8 +1250,8 @@ test('a mogi has a page of its own, saying what each rating moved from and to', 
 	const title = 'Match #' + await matchNumber(staged.matchId);
 	await expect(page.locator('.lounge-profile-name')).toHaveText(title);
 	// nothing recorded per race for this one, so the table stays as it was
-	expect(await page.locator('.lounge-results-table th').allTextContents())
-		.toEqual(['Place', 'Player', 'Score', 'Races']);
+	await expect(page.locator('.lounge-results-table th'))
+		.toHaveText(['Place', 'Player', 'Score', 'Races']);
 	const standings = page.locator('.lounge-results-row');
 	await expect(standings).toHaveCount(4);
 	await expect(standings.first().locator('.lounge-results-place')).toHaveText('1');
@@ -1319,8 +1316,8 @@ test('a mogi with its races recorded shows what each run of four was worth', asy
 	await login(page);
 	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard&match=' + staged.matchId);
 
-	expect(await page.locator('.lounge-results-table th').allTextContents())
-		.toEqual(['Place', 'Player', 'GP1', 'GP2', 'GP3', 'Score', 'Races']);
+	await expect(page.locator('.lounge-results-table th'))
+		.toHaveText(['Place', 'Player', 'GP1', 'GP2', 'GP3', 'Score', 'Races']);
 	const bands = page.locator('.lounge-results-row').first().locator('.lounge-results-band');
 	await expect(bands).toHaveCount(3);
 	// four races at two points each, three times over, and the score they add up to
