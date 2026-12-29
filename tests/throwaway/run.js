@@ -7,6 +7,7 @@
 const { spawn, spawnSync } = require('child_process');
 const { createHash, randomBytes } = require('crypto');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const ROOT = fs.realpathSync(path.join(__dirname, '..', '..'));
@@ -18,8 +19,7 @@ const args = process.argv.slice(2);
 const keep = takeFlag('--keep');
 const downOnly = takeFlag('--down');
 
-const KEPT_RUN = 'mkpc-e2e-' + sha(ROOT);
-const run = keep ? KEPT_RUN : 'mkpc-e2e-' + randomBytes(4).toString('hex');
+const run = 'mkpc-e2e-' + randomBytes(4).toString('hex');
 
 let interrupted = 0;
 let starting = null;
@@ -94,7 +94,7 @@ function listRuns() {
 	const runs = new Map();
 	for (const line of [...list('network', 'ls'), ...list('ps', '-a')]) {
 		const [name, pid, started, worktree, kept] = line.split('\t');
-		runs.set(name, { name, worktree, kept: kept === '1' && running.has(name), alive: isAlive(Number(pid), Number(started)) });
+		runs.set(name, { name, worktree, keep: kept === '1', running: running.has(name), alive: isAlive(Number(pid), Number(started)) });
 	}
 	return [...runs.values()];
 }
@@ -117,13 +117,17 @@ function isAlive(pid, started) {
 	return !(Math.abs(startTime(pid) - started) > 60000);
 }
 
-// What a run killed before its end could not remove, and the network of a --keep that reached its time limit
+function isKeptHere(other) {
+	return other.keep && other.worktree === ROOT;
+}
+
+// What a run killed before its end could not remove, and the network of a --keep that reached its
+// time limit. A --keep run also takes the place of the one before it in this checkout.
 async function removeAbandoned() {
 	for (const other of listRuns()) {
-		if (!other.alive && !other.kept) {
-			console.log('Removing ' + other.name + ', left by an earlier run');
-			await remove(other.name);
-		}
+		if (other.alive || (other.keep && other.running && !(keep && isKeptHere(other)))) continue;
+		console.log('Removing ' + other.name + ', left by an earlier run');
+		await remove(other.name);
 	}
 }
 
@@ -169,12 +173,14 @@ function publishedPort(service, port) {
 	return docker(['port', containerId(service), String(port)]).split('\n')[0].split(':').pop();
 }
 
-// Playwright empties its output folder when it starts, which would break another run of this checkout
+// Playwright empties its output folder a while after it starts, with all that another run of this
+// checkout could have written there
 function outputOptions() {
 	const others = listRuns().some((r) => r.name !== run && r.alive && r.worktree === ROOT);
 	if (!others) return { args: [], env: {} };
-	const folder = path.join(ROOT, 'test-results', run);
-	return { args: ['--output', folder], env: { PLAYWRIGHT_HTML_OUTPUT_DIR: folder + '-report' } };
+	const folder = path.join(os.tmpdir(), run);
+	console.log('Another run is using the output folders of this checkout, the results go to ' + folder);
+	return { args: ['--output', path.join(folder, 'results')], env: { PLAYWRIGHT_HTML_OUTPUT_DIR: path.join(folder, 'report') } };
 }
 
 async function runTests() {
@@ -204,13 +210,10 @@ async function runTests() {
 
 async function main() {
 	if (downOnly) {
-		await remove(KEPT_RUN);
+		for (const other of listRuns().filter(isKeptHere)) await remove(other.name);
 		return 0;
 	}
-	if (keep && listRuns().some((r) => r.name === run && r.alive))
-		throw new Error('a --keep run is already in progress in this checkout');
 	await removeAbandoned();
-	if (keep) await remove(run);
 	let ready = false;
 	try {
 		if (!await start()) return interrupted || 1;
