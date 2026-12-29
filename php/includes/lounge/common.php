@@ -1419,10 +1419,6 @@ function lounge_draft_assign($queueId, $playerId, $side) {
 	// A completed draft is left standing for a moment before the room opens, so everyone gets
 	// to see the teams they are about to play rather than being thrown straight into the game.
 	// lounge_tick() launches it once that has elapsed.
-	if (!count($state['available'])) {
-		require_once(__DIR__ .'/discord.php');
-		lounge_discord_announce_teams($queueId);
-	}
 	return true;
 }
 
@@ -1499,8 +1495,6 @@ function lounge_close_vote($queueId) {
 	// The recap screen: the lineup is told what it settled on, and the room opens from there.
 	// A draft reaches it by its last pick instead, having been on it all along.
 	lounge_assign_random_teams($queueId, $mode);
-	require_once(__DIR__ .'/discord.php');
-	lounge_discord_announce_teams($queueId);
 }
 
 function lounge_start_voting($queueId) {
@@ -1523,7 +1517,7 @@ function lounge_start_voting($queueId) {
 	if (count(lounge_allowed_modes($lineup)) < 2)
 		lounge_close_vote($queueId);
 	// Every mogi leaves the lock this way and only once, whether it then votes, skips the vote or
-	// drafts. A skipped vote is always FFA, so no teams message can come before this one.
+	// drafts. The match announcement waits for the room, so it always comes after this one.
 	require_once(__DIR__ .'/discord.php');
 	lounge_discord_announce($queueId, '**This mogi has started** -- '. $lineup .' player'. (($lineup === 1) ? '' : 's'));
 }
@@ -1603,6 +1597,8 @@ function lounge_launch_match($queueId, $mode = null) {
 		'owner' => intval($owner), 'lineup' => array_map('intval', array_column($members, 'id')),
 		'teams' => $fixedTeams
 	));
+	require_once(__DIR__ .'/discord.php');
+	lounge_discord_announce_match($queueId);
 
 	return array('mode' => $mode, 'key' => $key, 'multicup_id' => lounge_get_season_multicup());
 }
