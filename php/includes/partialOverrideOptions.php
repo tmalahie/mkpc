@@ -9,7 +9,7 @@
 	<div id="partial-changes">
 		<div id="partial-counts">
 			<div id="partial-count-none"><?php echo $language ? 'No changes yet' : 'Aucune modification'; ?></div>
-			<div id="partial-count-added"><span></span> <?php echo $language ? 'added' : 'ajout'; ?></div>
+			<div id="partial-count-added"><span></span> <?php echo $language ? 'added' : 'ajout.'; ?></div>
 			<div id="partial-count-edited"><span></span> <?php echo $language ? 'edited' : 'modif.'; ?></div>
 			<div id="partial-count-removed"><span></span> <?php echo $language ? 'deleted' : 'suppr.'; ?></div>
 		</div>
