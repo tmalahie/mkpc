@@ -310,7 +310,8 @@ test.describe('order of the overrides', () => {
   test('a lap override changed to a zone goes after the other lap overrides', async ({ page, baseURL }) => {
     const editor = await CompleteEditor.create(page, 'race', baseURL!);
     const lap2 = { main: {}, meta: { lap: 2, modes: [] } };
-    await editor.seed({ ...trackPayload('race'), lapOverrides: [lap, lap2] });
+    const lapWithInteractions = { main: {}, meta: { ...lap.meta, interactions: [2] } };
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [lapWithInteractions, lap2] });
     await editor.open();
     await editor.tool('options');
     await page.locator('#lapoverride-opener button').click();
@@ -323,6 +324,25 @@ test.describe('order of the overrides', () => {
     const { lapOverrides } = await editor.save();
     expect(lapOverrides.map((o: any) => o.meta.lap)).toEqual([2, undefined]);
     expect(lapOverrides[1].meta.zone).toEqual([[20, 30, 40, 50]]);
+    expect(lapOverrides[1].meta.interactions).toEqual([1]);
+  });
+
+  test('a new override interacts with the ones that were checked, even if it goes before them', async ({ page, baseURL }) => {
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [time(2), time(5)] });
+    await editor.open();
+    await page.evaluate(() => {
+      const w = window as any;
+      w.showLapOverrideAdd();
+      w.setOverrideTrigger('lap');
+    });
+    await page.locator('#lapoverride-laps-list').selectOption('1');
+    await page.evaluate(() => {
+      (document.getElementById('lapoverride-interactions-check') as HTMLInputElement).checked = true;
+      (document.querySelector('#lapoverride-interactions-list input[value="2"]') as HTMLInputElement).checked = true;
+      (window as any).addLapOverride();
+    });
+    expect((await editor.save()).lapOverrides).toEqual([{ main: {}, meta: { lap: 1, modes: [], interactions: [3] } }, time(2), time(5)]);
   });
 });
 

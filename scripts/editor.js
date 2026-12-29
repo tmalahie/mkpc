@@ -3982,7 +3982,9 @@ function editLapOverride() {
 	closeLapOverrideOptions();
 	changes = true;
 }
+// The checkboxes hold positions in lapOverrides: read them before the list changes
 function assignLapOverrideOpts(opts) {
+	opts.interactions = getCheckedLapInteractions();
 	var $select = document.getElementById("lapoverride-laps-list");
 	var $checkbox = document.getElementById("lapoverride-checkpoints-check");
 	var $select2 = document.getElementById("lapoverride-checkpoints-list");
@@ -4135,17 +4137,20 @@ function copyLapOverride() {
 function assignLapOverrideSettings(lapId, opts) {
 	var lapOverride = lapOverrides[lapId];
 	lapOverride.requiredOverrides = opts.requiredOverrides;
-	var $checkbox = document.getElementById("lapoverride-interactions-check");
-	if (!$checkbox.checked) {
+	if (opts.interactions)
+		lapOverride.interactions = opts.interactions;
+	else
 		delete lapOverride.interactions;
-		return;
-	}
-	lapOverride.interactions = [];
+}
+function getCheckedLapInteractions() {
+	if (!document.getElementById("lapoverride-interactions-check").checked) return;
+	var interactions = [];
 	var $checkboxes = document.querySelectorAll('#lapoverride-interactions-list input[type="checkbox"]');
 	for (var i=0;i<$checkboxes.length;i++) {
 		if ($checkboxes[i].checked)
-			lapOverride.interactions.push(lapOverrides[$checkboxes[i].value]);
+			interactions.push(lapOverrides[$checkboxes[i].value]);
 	}
+	return interactions;
 }
 function removeLapOverride() {
 	var $select = document.getElementById("lapoverride-less-list");
