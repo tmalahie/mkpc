@@ -61,6 +61,16 @@ async function passRecap(page, queueId: number) {
 	await tick(page);
 }
 
+async function matchAnnouncement() {
+	const log: any = await sql(`SELECT content FROM mklounge_discord_log WHERE action = 'post' ORDER BY id`);
+	return log.map((r: any) => r.content).find((c: string) => /^\*\*(Teams|Players) — /.test(c));
+}
+
+async function expectWatchLink(announcement: string, queueId: number) {
+	const [queue]: any = await sql(`SELECT privgame_key FROM mklounge_queues WHERE id = ?`, [queueId]);
+	expect(announcement).toMatch(new RegExp(`\\[Watch\\]\\(https://mkpc\\.malahieude\\.net/online\\.php\\?mid=\\d+&ranked&key=${queue.privgame_key}\\)$`));
+}
+
 async function enableDiscord() {
 	await sql(
 		`INSERT INTO mklounge_settings (name, value) VALUES ('discord_enabled', 1), ('discord_dry_run', 1)
@@ -3778,16 +3788,19 @@ test('the draft snakes 1-2-1 and launches with the teams already set', async ({ 
 	);
 	expect(teams.map((t: any) => Number(t.n))).toEqual([3, 3]);
 
-	// a settled draft is recapped to the tier channel the same way a drawn lineup is
-	const log: any = await sql(`SELECT content FROM mklounge_discord_log ORDER BY id`);
-	const recap = log.map((r: any) => r.content).find((c: string) => c.includes('**Teams'));
-	expect(recap).toContain('**Teams — 3v3**');
-	expect(recap).toContain('`Team 2`:');
-	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
+	// the tier channel hears of the teams with the room, once there is a room to watch
+	expect(await matchAnnouncement()).toBeUndefined();
 
 	await passRecap(page, queueId);
 	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.status).toBe('launched');
+
+	// a settled draft is announced the same way a drawn lineup is
+	const announcement = await matchAnnouncement();
+	expect(announcement).toContain('**Teams — 3v3**');
+	expect(announcement).toContain('`Team 2`:');
+	await expectWatchLink(announcement, queueId);
+	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
 
 	const rules = await rulesFor(queueId);
 	expect(rules.nbTeams).toBe(2);
@@ -3801,7 +3814,9 @@ test('the draft snakes 1-2-1 and launches with the teams already set', async ({ 
 // Every settled lineup gets the recap, not just the ones with sides to read: an FFA lineup is
 // told it is playing FFA. It is also where the "your mogi is starting" alert now lands.
 test('an FFA lineup gets a recap of its own before the room opens', async ({ page }) => {
-	const { queueId } = await stageDraftLineup(page, 'ffarecap', 5, 'FFA');
+	const { queueId, bots } = await stageDraftLineup(page, 'ffarecap', 5, 'FFA', true);
+	// the last to join is the strongest, so the announcement cannot just be the join order
+	await sql(`UPDATE mklounge_players SET mmr = 2500 WHERE player = ? AND season = 1`, [bots[4]]);
 
 	const [held]: any = await sql(`SELECT status, mode FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(held.status).toBe('drafting');
@@ -3816,6 +3831,16 @@ test('an FFA lineup gets a recap of its own before the room opens', async ({ pag
 	await passRecap(page, queueId);
 	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.status).toBe('launched');
+
+	// the tier channel gets the whole lineup in one list, strongest first, and a link to watch
+	const announcement = await matchAnnouncement();
+	expect(announcement).toContain('**Players — FFA**');
+	const rows = announcement.split('\n').filter((l: string) => /^`\d+\.` /.test(l));
+	expect(rows.map((l: string) => l.match(/^`\d+\.` \[([^\]]+)\]/)![1])).toEqual(
+		[5, 1, 2, 3, 4].map(i => loungeBotName('ffarecap', i)));
+	expect(rows[0]).toContain('(MMR: 2500)');
+	await expectWatchLink(announcement, queueId);
+	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
 
 	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [queueId]);
 });
@@ -3898,17 +3923,31 @@ test('a 2v2 of four is drawn at random rather than drafted', async ({ page }) =>
 	expect(teams.map((t: any) => Number(t.team))).toEqual([0, 1]);
 	expect(teams.map((t: any) => Number(t.n))).toEqual([2, 2]);
 
-	// and the tier channel is told who is with whom, for anyone not watching the site
-	const log: any = await sql(`SELECT content FROM mklounge_discord_log ORDER BY id`);
-	const recap = log.map((r: any) => r.content).find((c: string) => c.includes('**Teams'));
-	expect(recap).toContain('**Teams — 2v2**');
-	expect(recap).toMatch(/`Team 1`: \[.+\]\(.+\), \[.+\]\(.+\) \(MMR: \d+\)/);
-	expect(recap).toContain('`Team 2`:');
-
 	// the room opens once the lineup has had its look
 	await passRecap(page, queueId);
 	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.status).toBe('launched');
+
+	// and the tier channel is told who is with whom, strongest side first and strongest
+	// player first within it, with a link to watch them
+	const announcement = await matchAnnouncement();
+	expect(announcement).toContain('**Teams — 2v2**');
+	const teamLines = announcement.split('\n').filter((l: string) => l.startsWith('`Team '));
+	expect(teamLines).toHaveLength(2);
+	for (const line of teamLines)
+		expect(line).toMatch(/^`Team [12]`: \[.+\]\(.+\), \[.+\]\(.+\) \(MMR: \d+\)$/);
+	const averages = teamLines.map((l: string) => Number(l.match(/\(MMR: (\d+)\)$/)![1]));
+	expect(averages[0]).toBeGreaterThanOrEqual(averages[1]);
+	const mmrs = new Map<string, number>((await sql(
+		`SELECT j.nom, p.mmr FROM mklounge_queue_members m
+		 INNER JOIN mkjoueurs j ON j.id = m.player
+		 INNER JOIN mklounge_players p ON p.player = m.player AND p.season = 1
+		 WHERE m.queue = ?`, [queueId]) as any[]).map((r: any) => [r.nom, Number(r.mmr)]));
+	for (const line of teamLines) {
+		const names = [...line.matchAll(/\[([^\]]+)\]/g)].map(m => m[1]);
+		expect(mmrs.get(names[0])!).toBeGreaterThan(mmrs.get(names[1])!);
+	}
+	await expectWatchLink(announcement, queueId);
 
 	// the sides were settled before it did, so nobody picks one in-game
 	const rules = await rulesFor(queueId);
