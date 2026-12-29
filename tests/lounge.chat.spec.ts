@@ -4,8 +4,7 @@ import {
 	cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, serializeLoungeSpec,
 	LOUNGE_BOT_PASSWORD, LOUNGE_KEY_MIN
 } from './helpers/lounge';
-
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+import { BASE_URL } from './helpers/environment';
 
 // The lineup's chat, from its queue to the results of its mogi.
 test.describe.configure({ mode: 'serial' });

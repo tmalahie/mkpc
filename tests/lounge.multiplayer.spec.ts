@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
 import { cleanupLoungeQueues, createLoungeBots, serializeLoungeSpec, loungeBotName, recordAlerts, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
-
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+import { BASE_URL } from './helpers/environment';
 
 // Real mogis, raced by one browser per member on the official tracks. Nobody drives:
 // mkDev.finishLap() (scripts/mk-dev.js) ends each player's laps, and each vote is cast with

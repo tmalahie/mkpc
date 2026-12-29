@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
-
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+import { BASE_URL } from './helpers/environment';
 
 // Entering ranked while logged out should land on the online page, which logs the visitor
 // in without navigating away, rather than bouncing them to the forum.

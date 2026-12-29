@@ -213,27 +213,6 @@ export function serializeLoungeSpec() {
 const SEASON_STAND_IN = 'e2e-season-multicup';
 const MIN_VS_POINTS = 10000;
 
-// The Discord config is never committed - it holds the bot token - and with none the module
-// records nothing at all, so the specs asserting on what it would send need one. The stand-in
-// has made-up channel ids and no token, so even outside dry run nothing could be sent. It is
-// only written where there is no config, and only a file carrying the marker is removed.
-const DISCORD_CONFIG = join(__dirname, '..', '..', 'docker', 'php', 'config', 'discord.php');
-const DISCORD_STAND_IN_MARKER = '// e2e stand-in: no token, made-up channels';
-const DISCORD_STAND_IN = `<?php
-${DISCORD_STAND_IN_MARKER}
-$loungeDiscordMlluChannel = '100000000000000009';
-$loungeDiscordTierChannels = array(
-  'all' => '100000000000000001',
-  'B' => '100000000000000003',
-  'A' => '100000000000000004',
-  'X' => '100000000000000005',
-);
-`;
-
-function isDiscordStandIn() {
-  return existsSync(DISCORD_CONFIG) && readFileSync(DISCORD_CONFIG, 'utf8').includes(DISCORD_STAND_IN_MARKER);
-}
-
 export async function ensureLoungeBasics() {
   const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
   if (season) {
@@ -250,14 +229,10 @@ export async function ensureLoungeBasics() {
   }
   await sql(`UPDATE mkjoueurs SET pts_vs = GREATEST(pts_vs, ?) WHERE nom = ?`,
     [MIN_VS_POINTS, SEEDED_ACCOUNT]);
-  if (!existsSync(DISCORD_CONFIG))
-    writeFileSync(DISCORD_CONFIG, DISCORD_STAND_IN);
 }
 
 export async function removeLoungeBasics() {
   await sql(`DELETE m, t FROM mkmcups m LEFT JOIN mkmcups_tracks t ON t.mcup = m.id WHERE m.nom = ?`, [SEASON_STAND_IN]);
-  if (isDiscordStandIn())
-    unlinkSync(DISCORD_CONFIG);
 }
 
 // Entry to ranked needs online VS points, an account past a minimum age and a one-off

@@ -1,8 +1,7 @@
 import { test, expect, request as apiRequest, APIRequestContext } from '@playwright/test';
 import { sql, holdLock } from './helpers/db';
 import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, serializeLoungeSpec, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
-
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+import { BASE_URL } from './helpers/environment';
 
 // Waiting in several tiers at once, until one of them gathers. Serial because the cases share the
 // tiers' open queues.

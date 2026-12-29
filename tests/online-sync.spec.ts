@@ -2,8 +2,8 @@ import { test, expect, Browser, Page, APIRequestContext } from '@playwright/test
 import { sql } from './helpers/db';
 import { loginAs } from './helpers/challenges';
 import { LOUNGE_BOT_HASH } from './helpers/lounge';
+import { BASE_URL } from './helpers/environment';
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 const PASSWORD = 'aaaa';
 const SESSION = 0x100000;
 

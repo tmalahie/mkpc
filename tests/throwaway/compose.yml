@@ -1,0 +1,60 @@
+# The site and database of one test run. Started and removed by run.js, which sets the variables.
+services:
+    web:
+        image: ${MKPC_E2E_IMAGE:-mkpc-e2e-web}
+        pull_policy: never
+        build:
+            context: ../../docker/php
+        environment:
+            MKPC_E2E_RUN: ${MKPC_E2E_RUN:-}
+        # The time limit removes the containers even if run.js is killed and never runs again
+        command: ["timeout", "--kill-after=10", "${MKPC_E2E_TIME_LIMIT:-2h}", "sh", "/var/www/html/tests/throwaway/web-start.sh"]
+        volumes:
+            - ../..:/var/www/html
+        # What the site writes, and its configuration, stay in the container
+        tmpfs:
+            - /var/www/html/images/avatars
+            - /var/www/html/images/uploads
+            - /var/www/html/images/sprites/uploads
+            - /var/www/html/images/creation_icons
+            - /var/www/html/php/includes/config
+        ports:
+            - "127.0.0.1::80"
+        labels: &labels
+            net.mkpc.e2e.pid: "${MKPC_E2E_PID:-}"
+            net.mkpc.e2e.started: "${MKPC_E2E_STARTED:-}"
+            net.mkpc.e2e.worktree: "${MKPC_E2E_WORKTREE:-}"
+            net.mkpc.e2e.keep: "${MKPC_E2E_KEEP:-}"
+        healthcheck:
+            test: ["CMD", "curl", "-fsS", "http://127.0.0.1/mkpc-e2e-run"]
+            interval: 1s
+            timeout: 5s
+            retries: 60
+    db:
+        image: mariadb:10.5
+        # The tests only accept a server that bears the name of their run (tests/helpers/environment.ts)
+        hostname: ${MKPC_E2E_RUN:-mkpc-e2e}
+        entrypoint: ["timeout", "--kill-after=10", "${MKPC_E2E_TIME_LIMIT:-2h}", "docker-entrypoint.sh"]
+        # The data is in memory: a small log saves 80 MB
+        command: ["mysqld", "--innodb-log-file-size=16M"]
+        environment:
+            MYSQL_DATABASE: 'mkpc'
+            MYSQL_USER: 'mkpc_user'
+            MYSQL_PASSWORD: 'mkpc_pwd'
+            MYSQL_ROOT_PASSWORD: 'root'
+        volumes:
+            - ../../docker/php/scripts/setup.sql:/docker-entrypoint-initdb.d/setup.sql:ro
+        tmpfs:
+            - /var/lib/mysql
+        ports:
+            - "127.0.0.1::3306"
+        labels: *labels
+        # Over TCP: the server that imports setup.sql only listens on its socket
+        healthcheck:
+            test: ["CMD", "mysql", "mkpc", "-h", "127.0.0.1", "-u", "mkpc_user", "--password=mkpc_pwd", "-e", "SELECT 1"]
+            interval: 1s
+            timeout: 5s
+            retries: 120
+networks:
+    default:
+        labels: *labels

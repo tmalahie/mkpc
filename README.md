@@ -119,40 +119,35 @@ ssh ovh /var/www/malahieude.net/mkpc/deploy.sh
 
 # Tests
 
-A small test suite is provided with the project.
+End-to-end tests, written with [Playwright](https://playwright.dev), live in `tests/`. They need Docker, Node, and once per checkout `npm install` and `npx playwright install chromium`.
 
 ```
-npx playwright test
+npm test
   Runs the end-to-end tests.
 
-npx playwright test --ui
-  Starts the interactive UI mode.
+npm test -- --workers=1
+  Runs them one at a time, as the CI does. Slower, but some lounge tests fail when others run beside them.
 
-npx playwright test --project=chromium
-  Runs the tests only on Desktop Chrome.
+npm test -- example
+  Runs the tests in a specific file. Any other argument of `playwright test` works the same way.
 
-npx playwright test example
-  Runs the tests in a specific file.
+npm test -- --keep --ui
+  Starts the interactive UI mode, and leaves the site and database up at the end.
 
-npx playwright test --debug
-  Runs the tests in debug mode.
+npm test -- --down
+  Removes the site and database left by --keep.
 
-npx playwright codegen
-  Auto generate tests with Codegen.
+npx playwright show-report
+  Opens the report of the last run.
 ```
 
-The tests create real data (tracks, cups, forum topics) and delete it again afterwards,
-which needs a direct connection to the database as well as to the site. Both default to
-the addresses `docker-compose.yml` publishes, and are overridable:
+`npm test` starts a site that serves your checkout and a database built from `docker/php/scripts/setup.sql`, runs Playwright on them, then removes both, even after a failure or Ctrl-C. They are not the ones of `docker-compose.yml`, so your own data and uploads are never touched, and several runs can go on at the same time, even in the same checkout. The first run builds the image of the web server, which takes a few minutes.
 
-```
-BASE_URL          site under test        (default http://127.0.0.1:8080)
-MKPC_DB_HOST      database host          (default 127.0.0.1)
-MKPC_DB_PORT      database port          (default 8306)
-MKPC_DB_USER      database user          (default mkpc_user)
-MKPC_DB_PASSWORD  database password      (default mkpc_pwd)
-MKPC_DB_NAME      database name          (default mkpc)
-```
+With `--keep`, the addresses of the site and of the database are printed at the start, to look at what a test left. The next `--keep` run starts from a new database.
+
+The containers also stop and remove themselves two hours after their start, kept or not, in case nothing else did. For a longer session: `MKPC_E2E_TIME_LIMIT=8h npm test -- --keep --ui`.
+
+The tests refuse to run on any other site or database, so `npx playwright test` alone does not work: use `npm test`. The code is in `tests/throwaway/`.
 
 Cleanup runs once before the suite and once after it (`tests/global-cleanup.ts`), and
 removes everything in scope from previous runs as well as the current one, so a run that
