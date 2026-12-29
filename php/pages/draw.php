@@ -91,8 +91,8 @@ if (isset($_GET['i'])) {
 		<?php
 		include('../includes/o_xhr.php');
 		?>
-		<script type="text/javascript" src="scripts/editor-shapes.js"></script>
-		<script type="text/javascript" src="scripts/editor.js"></script>
+		<script type="text/javascript" src="scripts/editor-shapes.js?reload=1"></script>
+		<script type="text/javascript" src="scripts/editor.js?reload=1"></script>
 		<script type="text/javascript" src="scripts/draw.js?reload=2"></script>
 		<?php include('../includes/editorUndoStats.php'); ?>
 		<?php include('../includes/lounge/widget.php'); ?>
