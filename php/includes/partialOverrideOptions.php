@@ -2,7 +2,7 @@
 <div id="partial-options">
 	<div id="partial-how">
 		<strong id="partial-title"></strong>
-		<button type="button" id="partial-edit-button" onclick="showModeOverrideOptions()" title="<?php echo $language ? 'Change how this override works' : 'Changer le fonctionnement du modificateur'; ?>">
+		<button type="button" id="partial-edit-button" onclick="showModeOverrideOptions()" title="<?php echo $language ? 'Change the override type' : 'Changer le type de modificateur'; ?>">
 			<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z M13 7l4 4"/></svg>
 		</button>
 	</div>

@@ -600,7 +600,7 @@ if (isset($_GET['i'])) {
 			<div id="modeoverride-more">
 				<h1>
 					<span class="modeoverride-when-enabling"><?php echo $language ? 'Enable override for':'Modificateur pour'; ?></span>
-					<span class="modeoverride-when-changing"><?php echo $language ? 'Change override for':'Changer le modificateur pour'; ?></span>
+					<span class="modeoverride-when-changing"><?php echo $language ? 'Change override for':'Modificateur pour'; ?></span>
 					<strong id="modeoverride-label"></strong>
 				</h1>
 				<div>
