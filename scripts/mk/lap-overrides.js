@@ -194,10 +194,11 @@ function checkItemLap(fSprite, opts) {
 	if (parentLapId === undefined) parentLapId = lapId;
 	else nextOverride = oMap.lapOverrides[parentLapId];
 	var currentOverride = oMap.lapOverrides[parentLapId-1];
-	var currentOverrideLap = (currentOverride && currentOverride.lap) || 0;
-	if (!(tours > currentOverrideLap))
+	if (!tours) {
+		var currentOverrideLap = (currentOverride && currentOverride.lap) || 0;
 		tours = currentOverrideLap+1;
-	demitours = (currentOverride && currentOverride.cp) || 0;
+	}
+	demitours = (currentOverride && currentOverride.lap === tours-1 && currentOverride.cp) || 0;
 	for (var i=0;i<oMap.conditionOverrides.length;i++) {
 		var oOverride = oMap.conditionOverrides[i];
 		var aX = opts.aPos[0], aY = opts.aPos[1];
@@ -222,7 +223,11 @@ function checkItemLap(fSprite, opts) {
 			var nLapId = getCurrentLapId({ tours: tours, demitours: demitours, conditionOverrides: conditionOverrides, conditionOverridesHash: conditionOverridesHash });
 			if (nLapId !== lapId) {
 				setItemLap(lMap, fSprite, nLapId);
-				return;
+				// Go on with the new override: a checkpoint can be crossed on the same frame
+				lMap = getCurrentLMap(nLapId);
+				parentLapId = (lMap.parentOverrideId === undefined) ? nLapId : lMap.parentOverrideId;
+				nextOverride = oMap.lapOverrides[parentLapId];
+				break;
 			}
 		}
 	}
@@ -260,6 +265,9 @@ function routeCrossesCheckpoint(aipoints, oBox) {
 	});
 }
 function incItemLap(lMap,fSprite,nextOverride) {
+	// The end of the previous lap can be missed (see ailapc)
+	if (fSprite.ailapt === nextOverride.lap)
+		fSprite.ailapt++;
 	var conditionOverrides = lMap.conditionOverrideIds;
 	if (conditionOverrides) {
 		updateItemLap(lMap,fSprite, function() {

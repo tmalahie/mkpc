@@ -39,9 +39,9 @@ async function startRace(page: Page, route: Route, extra: { checkpoints?: any[],
 }
 
 // Lists the lap/checkpoint override the shell moves to, and the checkpoint it is at.
-// The game time jumps to 2000 once the shell has reached the last of these overrides.
-function followShell(page: Page, type: string): Promise<number[][]> {
-  return page.evaluate((type) => (window as any).mkDevEval(`(() => {
+// The game time jumps to 2000 once timeCondition is true, by default on the last of these overrides.
+function followShell(page: Page, type: string, timeCondition = 'lapOverride() === 3'): Promise<number[][]> {
+  return page.evaluate(({ type, timeCondition }) => (window as any).mkDevEval(`(() => {
     let time = 0;
     getActualGameTimeMS = () => time;
     for (const kart of aKarts) {
@@ -63,10 +63,10 @@ function followShell(page: Page, type: string): Promise<number[][]> {
         const distances = oMap.checkpointCoords.map(cp => Math.hypot(cp.O[0]-shell.x, cp.O[1]-shell.y));
         transitions.push([lapOverride(), distances.indexOf(Math.min(...distances))]);
       }
-      if (lapOverride() === 3) time = Math.max(time+20, 2000);
+      if (${timeCondition}) time = Math.max(time+20, 2000);
     }
     return transitions;
-  })()`), type);
+  })()`), { type, timeCondition });
 }
 
 for (const type of ['carapace-rouge', 'carapace-bleue']) {
@@ -85,5 +85,18 @@ for (const type of ['carapace-rouge', 'carapace-bleue']) {
     const unused = Array.from({ length: 6 }, (_, i) => [10, 20 + 20*i, 20, 1]);
     await startRace(page, midLap, { checkpoints: unused, overrides: [{ time: 1000 }] });
     expect(await followShell(page, type)).toEqual([[1, 1], [2, 2], [3, 1]]);
+  });
+
+  test(`a ${type} doesn't skip overrides when a time override starts early in a lap`, async ({ page }) => {
+    await startRace(page, midLap, { overrides: [{ time: 1000 }] });
+    expect(await followShell(page, type, 'shell.ailapt === 2')).toEqual([[1, 1], [2, 2]]);
+  });
+
+  test(`a ${type} sees a checkpoint at the edge of an override zone`, async ({ page }) => {
+    // The route leaves by the bottom, so it only crosses checkpoint 2 once:
+    // a shell that missed it would still be on override 1 there.
+    const route = [...midLap.slice(0, -1), [450, 400], [150, 400]];
+    await startRace(page, route, { overrides: [{ zone: [[400, 250, 100, 60]], endOnExit: true }] });
+    expect(await followShell(page, type, 'shell.y > 390')).toEqual([[1, 1], [2, 2]]);
   });
 }
