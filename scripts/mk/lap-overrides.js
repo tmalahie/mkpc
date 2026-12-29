@@ -233,7 +233,7 @@ function checkItemLap(fSprite, opts) {
 	}
 	if (!nextOverride) return;
 	var nextCp = getNextCp({ tours: tours });
-	if (!fSprite.ailapc && !(fSprite.aipoint < lMap.checkpoint.length/2))
+	if (!fSprite.ailapc && !isAtRouteStart(fSprite, lMap))
 		fSprite.ailapc = 1;
 	if (fSprite.ailapc && enteredCheckpoint(lMap.checkpointCoords[nextCp], fSprite, opts) && !isItemMidLap(fSprite, lMap, nextOverride, tours)) {
 		tours++;
@@ -248,6 +248,12 @@ function checkItemLap(fSprite, opts) {
 	if (!nextOverride.cp) return;
 	if (enteredCheckpoint(lMap.checkpointCoords[nextOverride.cp], fSprite, opts))
 		incItemLap(lMap,fSprite,nextOverride);
+}
+// After a route change, crossing the finish line only ends the lap once the item has left the
+// beginning of its new route
+function isAtRouteStart(fSprite, lMap) {
+	var route = (lMap.aipoints && lMap.aipoints[fSprite.aimap]) || [];
+	return fSprite.aipoint < route.length/4;
 }
 // The finish line can also be crossed in the middle of a lap (e.g. a figure-8 track).
 // The lap isn't over while a checkpoint override of this lap is still to come, unless
