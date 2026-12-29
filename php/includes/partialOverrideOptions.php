@@ -17,7 +17,7 @@
 			<div id="partial-count-edited"><span></span> <?php echo $language ? 'edited' : 'modif.'; ?></div>
 			<div id="partial-count-removed"><span></span> <?php echo $language ? 'deleted' : 'suppr.'; ?></div>
 		</div>
-		<label><input type="checkbox" id="partial-preview" onchange="previewPartialResult(this.checked)" /> <?php echo $language ? 'Preview result' : 'Voir le résultat'; ?></label>
+		<label><input type="checkbox" id="partial-preview" onchange="previewPartialResult(this.checked)" /> <?php echo $language ? 'Preview result' : 'Prévisualiser'; ?></label>
 		<div id="partial-hidden-base"><?php echo $language
 			? 'A previous lap replaces everything here: only what you add will apply.'
 			: 'Un tour précédent remplace tout ici : seuls vos ajouts s\'appliqueront.'; ?></div>

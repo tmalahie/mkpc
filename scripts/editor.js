@@ -2016,7 +2016,7 @@ function getShapeGestureOptions(self,item) {
 // The ids only exist in the editor: positions are saved, see getShapePatches().
 // The tools that support it define partial:
 // - get_lists(data): the lists of shapes in data. Off-road has one per type
-// - labels: {some, all, change, replace}, texts to describe what the override does
+// - labels: {change, replace}, texts to describe what the override does
 var lastShapeId = 0;
 function getShapeId(shape) {
 	if (!shape.id)
@@ -2314,7 +2314,7 @@ function renderPartialOptions() {
 	previewPartialResult(false);
 	if (!isShown) return;
 	var labels = self.partial.labels;
-	document.getElementById("partial-title").innerText = isPartial ? labels.some : labels.all;
+	document.getElementById("partial-title").innerText = isPartial ? (language ? "Partial override" : "Modificateur partiel") : (language ? "Full replacement" : "Remplacement total");
 	setPartialChoice(document.getElementById("partial-choice-change"), labels.change, isPartial);
 	setPartialChoice(document.getElementById("partial-choice-replace"), labels.replace, !isPartial);
 	document.getElementById("partial-hidden-base").style.display = (isPartial && isReplacedByPreviousLap(currentMode)) ? "block" : "none";
@@ -3711,8 +3711,8 @@ function initModeOverrideOptions() {
 	var partial = editorTools[currentMode].partial;
 	document.getElementById("modeoverride-how").style.display = partial ? "block" : "none";
 	if (partial) {
-		document.getElementById("modeoverride-change-label").innerText = partial.labels.change;
-		document.getElementById("modeoverride-replace-label").innerText = partial.labels.replace;
+		document.getElementById("modeoverride-change-label").innerText = (language ? "Partial":"Partiel") + " - "+ partial.labels.change;
+		document.getElementById("modeoverride-replace-label").innerText = (language ? "Full":"Total") + " - "+ partial.labels.replace;
 	}
 	selectModeOverrideHow(partial ? "change" : "replace");
 	document.getElementById("modeoverride-submit").focus();
@@ -6126,8 +6126,6 @@ var commonTools = {
 				return [data];
 			},
 			labels: {
-				some: language ? "Changing some walls":"Modifie certains murs",
-				all: language ? "Replacing all walls":"Remplace tous les murs",
 				change: language ? "Change some walls":"Modifier certains murs",
 				replace: language ? "Replace all walls":"Remplacer tous les murs"
 			}
@@ -6236,8 +6234,6 @@ var commonTools = {
 				return data;
 			},
 			labels: {
-				some: language ? "Changing some off-road":"Modifie certains hors-piste",
-				all: language ? "Replacing all off-road":"Remplace tous les hors-piste",
 				change: language ? "Change some off-road":"Modifier certains hors-piste",
 				replace: language ? "Replace all off-road":"Remplacer tous les hors-piste"
 			}

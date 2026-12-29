@@ -288,7 +288,7 @@ test.describe('in the editor', () => {
     await open(page, baseURL!, 'race', zone(['walls'], { collisionPatch: { remove: [0], edit: { 1: [200, 150, 40, 30] }, add: [[400, 100, 20, 30]], addProps: { 0: { z: 3 } } } }));
     await select(page, 1);
     await editor.tool('walls');
-    await expect(page.locator('#partial-title')).toHaveText('Changing some walls');
+    await expect(page.locator('#partial-title')).toHaveText('Partial override');
     await page.locator('#partial-preview').check();
     await expect(page.locator('#editor .partial-removed')).toBeHidden();
     await expect(page.locator('#editor .partial-ghost')).toBeHidden();
@@ -296,7 +296,7 @@ test.describe('in the editor', () => {
     await expect(page.locator('#editor .partial-removed')).toBeVisible();
 
     await choose(page, 'replace');
-    await expect(page.locator('#partial-title')).toHaveText('Replacing all walls');
+    await expect(page.locator('#partial-title')).toHaveText('Full replacement');
     expect(await statuses(page)).toEqual([]);
     const { collision, collisionProps, ...rest } = (await editor.save()).lapOverrides[0];
     expect(collision).toEqual([[200, 150, 40, 30], walls[2], [400, 100, 20, 30]]);
