@@ -2201,10 +2201,11 @@ function confirmLostChanges(key,ids) {
 	});
 	return confirmLostChangesIf(key, function(id) {
 		return lostIds[id];
-	}, language
-		? "If you delete it, these changes will be removed too. Continue?"
-		: "Si vous le supprimez, ces modifications seront supprimées aussi. Continuer ?"
-	);
+	}, function(overrides) {
+		return language
+			? "This element is changed in "+ overrides +". Deleting it will also discard these changes. Continue?"
+			: "Cet élément est modifié dans "+ overrides +". Le supprimer annulera aussi ces modifications. Continuer ?";
+	});
 }
 // To call before saving: undoing can also delete shapes of the base track, without any warning
 function confirmObsoleteChanges() {
@@ -2218,14 +2219,28 @@ function confirmObsoleteChanges() {
 		});
 		if (!confirmLostChangesIf(key, function(id) {
 			return !baseIds[id] && !acceptedLostIds[id];
-		}, language
-			? "It is no longer in the base track: these changes will not be saved. Continue?"
-			: "Il n'est plus dans le circuit de base : ces modifications ne seront pas sauvegardées. Continuer ?"
-		)) return false;
+		}, function(overrides) {
+			return language
+				? "An element changed in "+ overrides +" is no longer in the base track. These changes will not be saved. Continue?"
+				: "Un élément modifié dans "+ overrides +" n'existe plus dans le circuit de base. Ces modifications ne seront pas sauvegardées. Continuer ?";
+		})) return false;
 	}
 	return true;
 }
-function confirmLostChangesIf(key,isLost,question) {
+// Names up to 3 overrides, or the first 2 and how many others there are
+function listOverrides(labels) {
+	var names = labels.map(function(label) {
+		return '"'+ label +'"';
+	});
+	if (names.length === 1) return names[0];
+	var last = names.pop();
+	if (names.length > 2) {
+		last = (names.length - 1) + (language ? " other overrides":" autres modificateurs");
+		names = names.slice(0,2);
+	}
+	return names.join(", ") + (language ? " and ":" et ") + last;
+}
+function confirmLostChangesIf(key,isLost,getMessage) {
 	var labels = [], lostIds = [];
 	for (var lapKey=1;lapKey<lapOverrides.length;lapKey++) {
 		var modeData = lapOverrides[lapKey].modesData[key];
@@ -2238,10 +2253,7 @@ function confirmLostChangesIf(key,isLost,question) {
 		labels.push($label.textContent);
 	}
 	if (!labels.length) return true;
-	if (!confirm((language
-		? "An element of the base track is changed by these overrides: "
-		: "Un élément du circuit de base est modifié par ces modificateurs : "
-	) + labels.join(", ") +".\n"+ question)) return false;
+	if (!confirm(getMessage(listOverrides(labels)))) return false;
 	lostIds.forEach(function(id) {
 		acceptedLostIds[id] = true;
 	});

@@ -256,6 +256,36 @@ test.describe('in the editor', () => {
     expect(messages).toHaveLength(2);
   });
 
+  for (const [language, count, list] of [
+    ['en', 1, '"Zone 1"'],
+    ['en', 3, '"Zone 1", "Zone 2" and "Zone 3"'],
+    ['en', 4, '"Zone 1", "Zone 2" and 2 other overrides'],
+    ['fr', 2, '"Zone 1" et "Zone 2"'],
+    ['fr', 3, '"Zone 1", "Zone 2" et "Zone 3"'],
+    ['fr', 5, '"Zone 1", "Zone 2" et 3 autres modificateurs'],
+  ] as const) {
+    test(`${language}: the warnings name the overrides that lose changes, out of ${count}`, async ({ page, baseURL }) => {
+      const patch = { edit: { 0: [100, 100, 50, 60], 2: [[300, 100], [360, 100], [330, 180]] } };
+      await open(page, baseURL!, 'race', ...Array.from({ length: count }, () => zone(['walls'], { collisionPatch: patch })));
+      if (language === 'fr') {
+        await page.context().addCookies([{ name: 'language', value: '0', url: baseURL! }]);
+        await editor.reopen();
+      }
+      await editor.tool('walls');
+      // Undoing right after opening a tool removes its last shape
+      await editor.undo();
+      await editor.save();
+      await editor.menu(110, 110, language === 'fr' ? 'Supprimer' : 'Delete');
+      expect(messages).toEqual(language === 'fr' ? [
+        `Un élément modifié dans ${list} n'existe plus dans le circuit de base. Ces modifications ne seront pas sauvegardées. Continuer ?`,
+        `Cet élément est modifié dans ${list}. Le supprimer annulera aussi ces modifications. Continuer ?`,
+      ] : [
+        `An element changed in ${list} is no longer in the base track. These changes will not be saved. Continue?`,
+        `This element is changed in ${list}. Deleting it will also discard these changes. Continue?`,
+      ]);
+    });
+  }
+
   test('an override that is reset starts again from nothing', async ({ page, baseURL }) => {
     await open(page, baseURL!, 'race', zone(['walls'], { collisionPatch: { remove: [0], add: [[400, 100, 20, 30]] } }));
     await select(page, 1);
@@ -511,7 +541,7 @@ test.describe('in the editor', () => {
     };
     expect((await copy(1, 2)).lapOverrides.map((o: any) => o.collisionPatch)).toEqual([patch, patch]);
     const saved = await copy(1, 0);
-    expect(messages).toEqual([expect.stringContaining('Zone 1, Zone 2')]);
+    expect(messages).toEqual([expect.stringContaining('"Zone 1" and "Zone 2"')]);
     expect(saved.collision).toEqual([walls[1], walls[2], [400, 100, 20, 30]]);
     expect(saved.lapOverrides.map((o: any) => o.collisionPatch)).toEqual([{ add: patch.add }, { add: patch.add }]);
   });
