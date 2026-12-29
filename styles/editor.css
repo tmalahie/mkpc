@@ -531,44 +531,15 @@ body.theme-dark {
 	margin-bottom: 4px;
 }
 #partial-how {
-	position: relative;
 	font-size: 0.75em;
 }
-#partial-menu-button {
+#partial-edit-button {
 	background: none;
 	border: none;
 	padding: 0;
 	color: #049;
 	cursor: pointer;
 	vertical-align: middle;
-}
-#partial-menu {
-	display: none;
-	position: absolute;
-	z-index: 3;
-	left: 0;
-	right: 0;
-	background-color: white;
-	border: solid 1px black;
-}
-#partial-menu button {
-	display: block;
-	width: 100%;
-	padding: 5px 5px 5px 20px;
-	position: relative;
-	background-color: white;
-	border: none;
-	color: black;
-	text-align: left;
-	cursor: pointer;
-}
-#partial-menu button:hover {
-	background-color: #ccc;
-}
-#partial-menu button[aria-checked="true"]:before {
-	content: '✓';
-	position: absolute;
-	left: 5px;
 }
 #partial-counts {
 	font-size: 0.65em;
@@ -1432,6 +1403,12 @@ embed,#ytplayer {
 }
 #modeoverride-options h1 strong {
 	color: #5b8;
+}
+#modeoverride-options.modeoverride-mode-change .modeoverride-when-enabling {
+	display: none;
+}
+#modeoverride-options:not(.modeoverride-mode-change) .modeoverride-when-changing {
+	display: none;
 }
 #modeoverride-how label {
 	display: flex;

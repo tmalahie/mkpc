@@ -87,10 +87,23 @@ test.describe('in the editor', () => {
     (await page.locator('#partial-counts > div:visible').allInnerTexts()).map((t) => t.trim()).join(', ');
   const statuses = (page: Page) => page.locator('#editor').evaluate((e) =>
     [...e.children].flatMap((c) => [...c.classList].filter((n) => /^partial-(?!ghost)/.test(n)).map((n) => n.slice(8))));
-  const choose = async (page: Page, choice: 'change' | 'replace') => {
-    await page.locator('#partial-menu-button').click();
-    await page.locator('#partial-choice-' + choice).click();
+  // The dialog that the pencil opens
+  const options = (page: Page) => page.locator('#modeoverride-lap-list option').allInnerTexts();
+  const edit = async (page: Page, choice?: 'change' | 'replace', from?: string) => {
+    await page.locator('#partial-edit-button').click();
+    await expect(page.locator('#modeoverride-options h1')).toHaveText(/Change override for/, { useInnerText: true });
+    if (choice) await page.locator('#modeoverride-' + choice).check();
+    if (from !== undefined) await page.locator('#modeoverride-lap-list').selectOption({ label: from });
   };
+  const submit = async (page: Page) => {
+    await page.locator('#modeoverride-submit').click();
+    await expect(page.locator('#modeoverride-options')).toBeHidden();
+  };
+  const choose = async (page: Page, choice: 'change' | 'replace', from?: string) => {
+    await edit(page, choice, from);
+    await submit(page);
+  };
+  const isModified = (page: Page) => page.evaluate(() => (window as any).changes);
 
   for (const mode of MODES) {
     test(`${mode}: only the changes are saved, and they can be reverted after reopening`, async ({ page, baseURL }) => {
@@ -308,6 +321,159 @@ test.describe('in the editor', () => {
     expect(messages).toEqual([expect.stringContaining('(3)')]);
     expect(await statuses(page)).toEqual(['base', 'base', 'base']);
     expect((await editor.save()).lapOverrides[0].collisionPatch).toEqual({});
+  });
+
+  for (const mode of MODES) {
+    for (const tool of ['walls', 'offroad'] as const) {
+      test(`${mode}: the pencil changes how the ${tool} override works and what it contains`, async ({ page, baseURL }) => {
+        // The same content for both tools: the first list of off-road is the one of the walls
+        const [a, b, added, other] = [[100, 100, 50, 30], [200, 100, 40, 30], [400, 100, 20, 30], [450, 200, 20, 20]];
+        const patch = (p: object) => tool === 'walls' ? { collisionPatch: p } : { horspistesPatch: Object.keys(p).length ? { herbe: p } : {} };
+        const full = (shapes: number[][]) => tool === 'walls' ? { collision: shapes } : { horspistes: shapes.length ? { herbe: shapes } : {} };
+        const changes = { remove: [0], add: [added] };
+        editor = await CompleteEditor.create(page, mode, baseURL!);
+        await editor.seed({ ...payload(mode, zone([tool], patch(changes)), zone([tool], patch({ edit: { 1: other } })), zone([tool], full([other]))), collision: [a, b], collisionProps: undefined, horspistes: { herbe: [a, b] } });
+        await editor.open();
+        let accept = true;
+        page.on('dialog', (d) => { messages.push(d.message()); return accept ? d.accept() : d.dismiss(); });
+        const saved = async () => { const { main, meta, ...data } = (await editor.save()).lapOverrides[0]; return data; };
+        await select(page, 1);
+        await editor.tool(tool);
+
+        // Nothing changed, or cancelled
+        await editor.save();
+        await edit(page);
+        await expect(page.locator('#modeoverride-change')).toBeChecked();
+        await expect(page.locator('#modeoverride-lap-list')).toHaveValue('current');
+        const labels = await options(page);
+        expect(labels.slice(0, 2)).toEqual(['Current state', 'No changes']);
+        expect(labels).toHaveLength(3);
+        await submit(page);
+        await edit(page, 'replace', 'Nothing');
+        await page.locator('#modeoverride-options button', { hasText: 'Back' }).click();
+        await edit(page, 'change', 'No changes');
+        await page.locator('#modeoverride-options .close').click();
+        expect(await isModified(page)).toBe(false);
+        expect(messages).toEqual([]);
+        expect(await saved()).toEqual(patch(changes));
+
+        // Refused: the dialog stays open, with the choice that was made
+        accept = false;
+        await edit(page, 'change', 'No changes');
+        await page.locator('#modeoverride-submit').click();
+        expect(messages.splice(0)).toEqual([expect.stringContaining('(2)')]);
+        await expect(page.locator('#modeoverride-options')).toBeVisible();
+        await expect(page.locator('#modeoverride-lap-list')).toHaveValue('');
+        expect(await isModified(page)).toBe(false);
+        await page.locator('#modeoverride-options .close').click();
+        expect(await saved()).toEqual(patch(changes));
+        accept = true;
+
+        // Partial, from the changes of another override: a copy, that has a life of its own
+        await choose(page, 'change', labels[2]);
+        expect(messages.splice(0)).toHaveLength(1);
+        await editor.menu(460, 210, 'Delete');
+        const lapOverrides = (await editor.save()).lapOverrides;
+        expect(lapOverrides[0]).toMatchObject(patch({ remove: [1] }));
+        expect(lapOverrides[1]).toMatchObject(patch({ edit: { 1: other } }));
+
+        // Full, from the current state: nothing is lost
+        await choose(page, 'replace');
+        expect(messages).toEqual([]);
+        expect(await isModified(page)).toBe(true);
+        expect(await saved()).toEqual(full([a]));
+        await edit(page);
+        await expect(page.locator('#modeoverride-replace')).toBeChecked();
+        await expect(page.locator('#modeoverride-lap-list')).toHaveValue('current');
+        expect((await options(page)).slice(0, 2)).toEqual(['Current state', 'Nothing']);
+        await submit(page);
+        expect(await isModified(page)).toBe(false);
+
+        // Full, from the base track, nothing, then a partial override
+        await edit(page, 'replace');
+        await page.locator('#modeoverride-lap-list').selectOption('0');
+        await submit(page);
+        expect(messages.splice(0)).toEqual([expect.stringContaining('(1)')]);
+        expect(await saved()).toEqual(full([a, b]));
+        await choose(page, 'replace', 'Nothing');
+        expect(messages.splice(0)).toEqual([expect.stringContaining('(2)')]);
+        expect(await saved()).toEqual(full([]));
+        await choose(page, 'replace', labels[2]);
+        expect(messages).toEqual([]);
+        expect(await saved()).toEqual(full([a, other]));
+
+        // Back to partial: the current state can't be kept
+        await edit(page, 'change');
+        expect(await options(page)).toEqual(['No changes', labels[2]]);
+        await submit(page);
+        expect(messages.splice(0)).toEqual([expect.stringContaining('(2)')]);
+        expect(await saved()).toEqual(patch({}));
+        await choose(page, 'change', labels[2]);
+        expect(messages).toEqual([]);
+        const last = await editor.save();
+        expect(last.lapOverrides[0]).toMatchObject(patch({ edit: { 1: other } }));
+        await editor.reopen();
+        await select(page, 1);
+        await editor.tool(tool);
+        expect(await statuses(page)).toEqual(['base', 'edited']);
+        expect(await editor.save()).toEqual(last);
+      });
+    }
+  }
+
+  test('the source of a partial override is only asked if there is a choice', async ({ page, baseURL }) => {
+    await open(page, baseURL!, 'race', zone(['walls'], { collisionPatch: {} }), zone([]), zone(['walls'], { collision: [] }));
+    const list = page.locator('#modeoverride-lap-list');
+    await select(page, 1);
+    await editor.tool('walls', 'rectangle');
+    await edit(page);
+    await expect(list).toBeHidden();
+    await submit(page);
+    await editor.clicks([400, 100], [420, 130]);
+    await edit(page);
+    expect(await options(page)).toEqual(['Current state', 'No changes']);
+    await page.locator('#modeoverride-options .close').click();
+
+    // When enabling an override there is no current state, and nothing is copied by default
+    await select(page, 2);
+    await page.locator('.mode-override-activate').click();
+    await expect(page.locator('#modeoverride-options h1')).toHaveText('Enable override for Walls', { useInnerText: true });
+    await expect(list).toBeVisible();
+    await expect(list).toHaveValue('');
+    expect(await options(page)).toEqual(['No changes', expect.stringContaining('Zone 1')]);
+    await page.locator('#modeoverride-replace').check();
+    expect((await options(page))[0]).toBe('Nothing');
+    await list.selectOption('0');
+    await page.locator('#modeoverride-options .close').click();
+    // The last source is proposed again, but not to an override that has content
+    await page.locator('.mode-override-activate').click();
+    await page.locator('#modeoverride-replace').check();
+    await expect(list).toHaveValue('0');
+    await page.locator('#modeoverride-change').check();
+    await list.selectOption('1');
+    await submit(page);
+    expect((await editor.save()).lapOverrides[1].collisionPatch).toEqual({ add: [[400, 100, 20, 30]] });
+    await edit(page, 'replace');
+    await expect(list).toHaveValue('current');
+    expect(messages).toEqual([]);
+  });
+
+  test('custom off-road types are kept when switching to a full replacement', async ({ page, baseURL }) => {
+    await page.route(/getOffroadProfile\.php/, (r) => r.fulfill({ json: { id: 7, name: 'Mud', profile: { strength: 0.3 } } }));
+    editor = await CompleteEditor.create(page, 'race', baseURL!);
+    const seeded: any = payload('race', zone(['offroad'], { horspistesPatch: { 'custom-7': { add: [[60, 220, 30, 20]] } } }), zone([]));
+    seeded.horspistes['custom-7'] = [[20, 200, 30, 20]];
+    await editor.seed(seeded);
+    await editor.open();
+    await select(page, 1);
+    await editor.tool('offroad');
+    await choose(page, 'replace');
+    const expected = { ...seeded.horspistes, 'custom-7': [[20, 200, 30, 20], [60, 220, 30, 20]] };
+    expect((await editor.save()).lapOverrides[0].horspistes).toEqual(expected);
+    page.on('dialog', (d) => { messages.push(d.message()); return d.accept(); });
+    await choose(page, 'change');
+    expect(messages).toEqual([expect.stringContaining('(4)')]);
+    expect((await editor.save()).lapOverrides[0].horspistesPatch).toEqual({});
   });
 
   test('changes off-road by type, and transfers it', async ({ page, baseURL }) => {

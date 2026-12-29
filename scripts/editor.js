@@ -1090,7 +1090,7 @@ function handleClick(e) {
 				return;
 			}
 			if (confirm(language ? "Override is disabled for this mode, do you want to enable it?" : "Le modificateur est désactivé pour ce mode, voulez-vous l'activer ?"))
-				enableLapOverride();
+				showModeOverrideOptions();
 			return;
 		}
 		var pointerCoords = getPointerPos(e);
@@ -2309,19 +2309,11 @@ function renderPartialOptions() {
 	var isShown = !!self.partial && !!selectedLapOverride && lapOverrides[selectedLapOverride].modesData[currentMode].isSet;
 	$options.style.display = isShown ? "block" : "none";
 	document.getElementById("partial-changes").style.display = isPartial ? "block" : "none";
-	closePartialMenu();
 	document.getElementById("partial-preview").checked = false;
 	previewPartialResult(false);
 	if (!isShown) return;
-	var labels = self.partial.labels;
 	document.getElementById("partial-title").innerText = isPartial ? (language ? "Partial override" : "Modificateur partiel") : (language ? "Full replacement" : "Remplacement total");
-	setPartialChoice(document.getElementById("partial-choice-change"), labels.change, isPartial);
-	setPartialChoice(document.getElementById("partial-choice-replace"), labels.replace, !isPartial);
 	document.getElementById("partial-hidden-base").style.display = (isPartial && isReplacedByPreviousLap(currentMode)) ? "block" : "none";
-}
-function setPartialChoice($choice,label,isSelected) {
-	$choice.innerText = label;
-	$choice.setAttribute("aria-checked", isSelected);
 }
 // The overrides of the previous laps are still active: if one of them replaces all the shapes,
 // the ones of the base track are not there to be changed
@@ -2334,43 +2326,54 @@ function isReplacedByPreviousLap(key) {
 	}
 	return false;
 }
-function togglePartialMenu() {
-	var $menu = document.getElementById("partial-menu");
-	var isOpen = ($menu.style.display === "block");
-	$menu.style.display = isOpen ? "none" : "block";
-	document.getElementById("partial-menu-button").setAttribute("aria-expanded", !isOpen);
-}
-function closePartialMenu() {
-	document.getElementById("partial-menu").style.display = "none";
-	document.getElementById("partial-menu-button").setAttribute("aria-expanded", false);
-}
 function previewPartialResult(checked) {
 	$editor.classList[checked ? "add" : "remove"]("partial-preview");
 }
-function setPartialMode(isPartial) {
-	closePartialMenu();
-	if (isPartial === isPartialMode()) return;
-	var self = editorTools[currentMode];
-	storeCurrentLapOverride();
-	var modesData = lapOverrides[selectedLapOverride].modesData;
-	if (isPartial) {
-		var count = 0;
-		self.partial.get_lists(self.data).forEach(function(shapes) {
-			count += shapes.length;
+// The changes that an override makes, to use in another one
+function getChangesCopy(lapKey,key) {
+	var data = deepCopy(lapOverrides[lapKey].modesData[key].data);
+	editorTools[key].partial.get_lists(data).forEach(function(shapes) {
+		shapes.forEach(function(shape) {
+			delete shape.id;
 		});
-		if (count && !confirm(language
-			? "This override will start again from the base track, with no changes.\nWhat it contains for this tool will be discarded ("+ count +"). Continue?"
-			: "Ce modificateur repartira du circuit de base, sans modification.\nCe qu'il contient pour cet outil sera supprimé ("+ count +"). Continuer ?"
-		)) return;
-		initEditorTool(currentMode, selectedLapOverride, { isSet: true });
-		modesData[currentMode].isPartial = true;
-	}
-	else {
-		self.data = getFullData(selectedLapOverride, currentMode);
-		modesData[currentMode] = { data: self.data, isSet: true };
-	}
+	});
+	return data;
+}
+// To compare what overrides contain. The ids of the shapes don't matter
+function getShapesContent(lists) {
+	var content = [];
+	lists.forEach(function(shapes,i) {
+		shapes.forEach(function(shape) {
+			content.push([i, shape.baseId, (shape.type === "removed") ? null : shapeToData(shape), getShapeProps(shape)]);
+		});
+	});
+	return content;
+}
+// Returns false if the user prefers to keep what the override contains
+function changeModeOverride(isPartial,source) {
+	var self = editorTools[currentMode];
+	var get_lists = self.partial.get_lists;
+	var isCurrent = (source === "current");
+	var lapKey = isCurrent ? selectedLapOverride : +source;
+	var data;
+	if (source !== "")
+		data = isPartial ? getChangesCopy(lapKey,currentMode) : getFullData(lapKey,currentMode);
+	var oldContent = getShapesContent(get_lists(self.data));
+	var newContent = data ? getShapesContent(get_lists(data)) : [];
+	if (isPartial === isPartialMode() && JSON.stringify(oldContent) === JSON.stringify(newContent)) return true;
+	if (!isCurrent && oldContent.length && !confirm(language
+		? "What this override contains for this tool will be discarded ("+ oldContent.length +"). Continue?"
+		: "Ce que ce modificateur contient pour cet outil sera supprimé ("+ oldContent.length +"). Continuer ?"
+	)) return false;
+	initEditorTool(currentMode, selectedLapOverride, { isSet: true });
+	var modeData = lapOverrides[selectedLapOverride].modesData[currentMode];
+	if (isPartial)
+		modeData.isPartial = true;
+	if (data)
+		self.data = modeData.data = data;
 	selectMode(currentMode);
 	changes = true;
+	return true;
 }
 function clickShapeBuilder(self,point,extra) {
 	// The outline that was being drawn makes way for the shape
@@ -3679,33 +3682,9 @@ function initLapOverrideOptions() {
 	document.getElementById("lapoverride-btn-remove").style.display = (lapOverrides.length > 1) ? "block" : "none";
 }
 function initModeOverrideOptions() {
-	var lapOverrideOptions = [{
-		label: language ? "Nothing":"Rien",
-		value: ""
-	}];
-	for (var lapKey=0;lapKey<lapOverrides.length;lapKey++) {
-		if (lapKey == selectedLapOverride) continue;
-		if (!lapOverrides[lapKey].modesData[currentMode].isSet) continue;
-		lapOverrideOptions.push({
-			label: getLapOverrideLabel(lapKey),
-			value: lapKey
-		});
-	}
-	var $lapList = document.getElementById("modeoverride-lap-list");
-	var lastValue = $lapList.value;
-	var isLastValue = false;
-	$lapList.innerHTML = "";
-	for (var i=0;i<lapOverrideOptions.length;i++) {
-		var $option = document.createElement("option");
-		$option.value = lapOverrideOptions[i].value;
-		if ($option.value === lastValue)
-			isLastValue = true;
-		$option.innerHTML = lapOverrideOptions[i].label;
-		$lapList.appendChild($option);
-	}
-	if (isLastValue)
-		$lapList.value = lastValue;
-
+	storeCurrentLapOverride();
+	var isChanging = isModeOverrideSet();
+	document.getElementById("modeoverride-options").classList[isChanging ? "add" : "remove"]("modeoverride-mode-change");
 	var $mode = document.getElementById('mode');
 	document.getElementById("modeoverride-label").innerText = $mode.options[$mode.selectedIndex].text;
 	var partial = editorTools[currentMode].partial;
@@ -3714,32 +3693,99 @@ function initModeOverrideOptions() {
 		document.getElementById("modeoverride-change-label").innerText = (language ? "Partial":"Partiel") + " - "+ partial.labels.change;
 		document.getElementById("modeoverride-replace-label").innerText = (language ? "Full":"Total") + " - "+ partial.labels.replace;
 	}
-	selectModeOverrideHow(partial ? "change" : "replace");
+	var isPartial = isChanging ? isPartialMode() : !!partial;
+	selectModeOverrideHow(isPartial ? "change" : "replace");
 	document.getElementById("modeoverride-submit").focus();
+}
+function isModeOverrideSet() {
+	return lapOverrides[selectedLapOverride].modesData[currentMode].isSet;
+}
+// What the override can contain at first: "current", "" for nothing, or the key of another override
+function getModeOverrideSources(isPartial) {
+	var sources = [];
+	function hasChanges(lapKey) {
+		return getShapesContent(editorTools[currentMode].partial.get_lists(lapOverrides[lapKey].modesData[currentMode].data)).length > 0;
+	}
+	// The content of a full replacement can't be turned into changes
+	var hasCurrent = isModeOverrideSet() && (!isPartial || isPartialMode());
+	if (hasCurrent) {
+		sources.push({
+			label: language ? "Current state":"État actuel",
+			value: "current"
+		});
+	}
+	if (!isPartial) {
+		sources.push({
+			label: language ? "Nothing":"Rien",
+			value: ""
+		});
+	}
+	else if (!hasCurrent || hasChanges(selectedLapOverride)) {
+		sources.push({
+			label: language ? "No changes":"Aucune modification",
+			value: ""
+		});
+	}
+	for (var lapKey=0;lapKey<lapOverrides.length;lapKey++) {
+		if (lapKey == selectedLapOverride) continue;
+		var modeData = lapOverrides[lapKey].modesData[currentMode];
+		if (!modeData.isSet) continue;
+		if (isPartial && !(modeData.isPartial && hasChanges(lapKey))) continue;
+		sources.push({
+			label: getLapOverrideLabel(lapKey),
+			value: String(lapKey)
+		});
+	}
+	return sources;
+}
+// Proposed again the next time an override is enabled
+var lastModeOverrideSource = "";
+function selectModeOverrideSource(value) {
+	if (!isModeOverrideSet() && document.getElementById("modeoverride-replace").checked)
+		lastModeOverrideSource = value;
 }
 function selectModeOverrideHow(value) {
 	document.getElementById("modeoverride-"+value).checked = true;
-	document.getElementById("modeoverride-from").style.display = (value === "replace") ? "block" : "none";
+	var isPartial = (value === "change");
+	var sources = getModeOverrideSources(isPartial);
+	var $lapList = document.getElementById("modeoverride-lap-list");
+	$lapList.innerHTML = "";
+	sources.forEach(function(source) {
+		var $option = document.createElement("option");
+		$option.value = source.value;
+		$option.innerHTML = source.label;
+		if (!isPartial && !isModeOverrideSet() && source.value === lastModeOverrideSource)
+			$option.selected = true;
+		$lapList.appendChild($option);
+	});
+	document.getElementById("modeoverride-from").style.display = (!isPartial || sources.length > 1) ? "block" : "none";
 }
-function addModeOverride() {
-	var copyFrom = document.getElementById("modeoverride-lap-list").value;
+function submitModeOverride() {
+	var isPartial = document.getElementById("modeoverride-change").checked;
+	var source = document.getElementById("modeoverride-lap-list").value;
+	if (!isModeOverrideSet())
+		addModeOverride(isPartial,source);
+	else if (!changeModeOverride(isPartial,source))
+		return;
+	closeModeOverrideOptions();
+}
+function addModeOverride(isPartial,copyFrom) {
 	var selectedModeData = lapOverrides[selectedLapOverride].modesData[currentMode];
 	selectedModeData.isSet = true;
-	if (document.getElementById("modeoverride-change").checked)
+	if (isPartial)
 		selectedModeData.isPartial = true;
-	else if (copyFrom) {
+	if (copyFrom) {
 		copyFrom = +copyFrom;
 		var editorTool = editorTools[currentMode];
 		if (editorTool.prerestore)
 			editorTool.prerestore(editorTool);
-		editorTool.data = getFullData(copyFrom, currentMode);
+		editorTool.data = isPartial ? getChangesCopy(copyFrom,currentMode) : getFullData(copyFrom,currentMode);
 		if (editorTool.postcopy)
 			editorTool.postcopy(editorTool, copyFrom);
 		if (editorTool.postrestore)
 			editorTool.postrestore(editorTool);
 	}
 	selectMode(currentMode);
-	closeModeOverrideOptions();
 	changes = true;
 }
 function closeModeOverrideOptions() {
@@ -4624,7 +4670,7 @@ function removeLapOverride() {
 	closeLapOverrideOptions();
 	changes = true;
 }
-function enableLapOverride() {
+function showModeOverrideOptions() {
 	var $modeOverrideOptions = document.getElementById("modeoverride-options");
 	document.body.removeChild($modeOverrideOptions);
 	var $mask = createMask();

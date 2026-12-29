@@ -2,13 +2,9 @@
 <div id="partial-options">
 	<div id="partial-how">
 		<strong id="partial-title"></strong>
-		<button type="button" id="partial-menu-button" onclick="togglePartialMenu()" aria-haspopup="menu" aria-expanded="false" title="<?php echo $language ? 'Change how this override works' : 'Changer le fonctionnement du modificateur'; ?>">
+		<button type="button" id="partial-edit-button" onclick="showModeOverrideOptions()" title="<?php echo $language ? 'Change how this override works' : 'Changer le fonctionnement du modificateur'; ?>">
 			<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M4 20l1-5L16 4l4 4L9 19z M13 7l4 4"/></svg>
 		</button>
-		<div id="partial-menu" role="menu">
-			<button type="button" role="menuitemradio" id="partial-choice-change" onclick="setPartialMode(true)"></button>
-			<button type="button" role="menuitemradio" id="partial-choice-replace" onclick="setPartialMode(false)"></button>
-		</div>
 	</div>
 	<div id="partial-changes">
 		<div id="partial-counts">
