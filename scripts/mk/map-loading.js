@@ -348,7 +348,8 @@ function initMap() {
 			}
 			if (lapOverride.lap !== undefined) {
 				var prevId = lMaps.length-1;
-				lMaps.push(Object.assign({}, lMaps[prevId], lapOverride));
+				// `cp` is where this override starts, it isn't inherited like the content of the track
+				lMaps.push(Object.assign({}, lMaps[prevId], { cp: undefined }, lapOverride));
 				pMaps.push(Object.assign({}, lapOverride));
 				lapOverrides.push(lapOverride);
 			}
