@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { CompleteEditor, IMAGE, Mode } from './helpers/complete-editor';
+import { sql } from './helpers/db';
 import { trackPayload } from './helpers/complete-payloads';
 
 // Characterizes the overrides of complete-mode tracks as they are saved, edited and played today:
@@ -256,6 +257,72 @@ test.describe('zone popup of an override', () => {
     const popup = await openZones(page, 'start');
     expect(await popup.locator('#editor img').getAttribute('src')).toBe(src);
     await expect(popup.locator('#injected')).toHaveCount(0);
+  });
+});
+
+test.describe('order of the overrides', () => {
+  const time = (seconds: number, meta = {}) => ({ main: {}, meta: { time: seconds * 1000, modes: [], ...meta } });
+  const zone = (meta = {}) => ({ main: {}, meta: { zone: [[20, 30, 40, 50]], endOnExit: true, modes: [], ...meta } });
+  const lap = { main: {}, meta: { lap: 1, modes: [] } };
+
+  test('the order set by the creator is kept, and so is what refers to it', async ({ page, baseURL }) => {
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [lap, time(2), time(5), zone({ requiredOverrides: [3], interactions: [3] })] });
+    await editor.open();
+    await page.evaluate(() => {
+      const { lapOverrides } = window as any;
+      const src = lapOverrides[0].imgData.src;
+      lapOverrides[3].imgData = { src, data: { url: 'five.png', local: 0 } };
+      lapOverrides[4].imgData = { src, data: { overrideKey: 3, overrideRef: lapOverrides[3] } };
+    });
+    await editor.tool('options');
+    await page.locator('#lapoverride-opener button').click();
+    await page.locator('#lapoverride-btn-reorder').click();
+    const items = page.locator('#lapoverride-reorder-list li');
+    await items.nth(1).dragTo(items.nth(0));
+    await page.locator('button[onclick="applyLapOverrideReorder()"]').click();
+
+    const reordered = [lap, time(5), time(2), zone({ requiredOverrides: [2], interactions: [2] })];
+    const request = page.waitForRequest((r) => r.url().includes('/api/saveMap.php'));
+    expect((await editor.save()).lapOverrides).toEqual(reordered);
+    const { imgOverrides } = (await request).postDataJSON();
+    expect(imgOverrides[4]).toEqual({ local: 0, override: 2 });
+
+    const imgData = { ext: 'png', local: 0, w: IMAGE.w, h: IMAGE.h };
+    await sql(`UPDATE circuits SET img_data=JSON_SET(img_data, '$.lapOverrides', JSON_EXTRACT(?, '$')) WHERE id=?`,
+      [JSON.stringify({ 2: { ...imgData, url: 'five.png' }, 4: { local: 0, override: 2 } }), editor.id]);
+    await editor.reopen();
+    expect(await page.evaluate(() => {
+      const { lapOverrides } = window as any;
+      return lapOverrides.indexOf(lapOverrides[4].imgData.data.overrideRef);
+    })).toBe(2);
+    expect((await editor.save()).lapOverrides).toEqual(reordered);
+    expect(editor.errors).toEqual([]);
+  });
+
+  test('lap overrides saved after another one come first again', async ({ page, baseURL }) => {
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [zone(), lap, time(2, { requiredOverrides: [2] })] });
+    await editor.open();
+    expect((await editor.save()).lapOverrides).toEqual([lap, zone(), time(2, { requiredOverrides: [1] })]);
+  });
+
+  test('a lap override changed to a zone goes after the other lap overrides', async ({ page, baseURL }) => {
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    const lap2 = { main: {}, meta: { lap: 2, modes: [] } };
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [lap, lap2] });
+    await editor.open();
+    await editor.tool('options');
+    await page.locator('#lapoverride-opener button').click();
+    await page.locator('#lapoverride-btn-edit').click();
+    await page.locator('#lapoverride-less-list').selectOption('1');
+    await page.locator('button.lapoverride-less-edit').click();
+    await page.locator('.lapoverride-trigger[data-value=zone]').click();
+    await page.evaluate(() => (window as any).storeZoneData([[20, 30, 40, 50]], {}, 'zones', 'override_start'));
+    await page.locator('button.lapoverride-more-edit').click();
+    const { lapOverrides } = await editor.save();
+    expect(lapOverrides.map((o: any) => o.meta.lap)).toEqual([2, undefined]);
+    expect(lapOverrides[1].meta.zone).toEqual([[20, 30, 40, 50]]);
   });
 });
 

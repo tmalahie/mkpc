@@ -3969,7 +3969,7 @@ function editLapOverride() {
 		return;
 	}
 	lapOverrides.splice(oldLapOverride, 1);
-	var newLapOverride = initLapOverride(opts, oldLapOverride);
+	var newLapOverride = initLapOverride(opts, (opts.time === undefined) ? oldLapOverride : undefined);
 	if (oldLapOverride === selectedLapOverride)
 		selectedLapOverride = newLapOverride;
 	else if (newLapOverride > selectedLapOverride && oldLapOverride < selectedLapOverride)
@@ -4290,7 +4290,9 @@ function restoreLapOverride(newLapOverride) {
 		editorTool.data = nextSelectedData[key].data;
 	}
 }
-function initLapOverride(meta, oldLapOverride) {
+// Lap overrides always come first, sorted by lap. `position` is where to put any other one in the
+// list: without it, a time override is sorted by time and the others go last.
+function initLapOverride(meta, position) {
 	var newLapOverride = 0;
 	if (meta.lap !== undefined) {
 		while (newLapOverride < lapOverrides.length) {
@@ -4302,6 +4304,10 @@ function initLapOverride(meta, oldLapOverride) {
 			newLapOverride++;
 		}
 	}
+	else if (position !== undefined) {
+		var nbLapOverrides = lapOverrides.filter(function(lapOverride) { return lapOverride.lap !== undefined; }).length;
+		newLapOverride = Math.max(position, nbLapOverrides);
+	}
 	else if (meta.time !== undefined) {
 		while (newLapOverride < lapOverrides.length) {
 			var lapOverride = lapOverrides[newLapOverride];
@@ -4310,10 +4316,8 @@ function initLapOverride(meta, oldLapOverride) {
 			newLapOverride++;
 		}
 	}
-	else if (meta.zone !== undefined)
-		newLapOverride = (oldLapOverride === undefined) ? lapOverrides.length : oldLapOverride;
-	else if (meta.challenge !== undefined)
-		newLapOverride = (oldLapOverride === undefined) ? lapOverrides.length : oldLapOverride;
+	else
+		newLapOverride = lapOverrides.length;
 	lapOverrides.splice(newLapOverride, 0, {
 		lap: meta.lap,
 		checkpoint: meta.cp,
@@ -5535,15 +5539,16 @@ function restoreData(payload) {
 	if (!payload) return;
 	if (payload.lapOverrides) {
 		storeCurrentLapOverride();
-		var lapKeys = [];
+		// Indexed like the saved references: 0 is the base track, the overrides start at 1
+		var savedOverrides = [lapOverrides[0]];
 		for (var i=0;i<payload.lapOverrides.length;i++) {
 			var lapOverride = payload.lapOverrides[i];
 			var lapModes = lapOverride.meta.modes;
 			var lapOpts = Object.assign({
 				imgData: imgData.lapOverrides && imgData.lapOverrides[i+1],
 			}, lapOverride.meta);
-			var lapKey = initLapOverride(lapOpts);
-			lapKeys[i] = lapKey;
+			var lapKey = initLapOverride(lapOpts, lapOverrides.length);
+			savedOverrides.push(lapOverrides[lapKey]);
 			var lapModesData = lapOverrides[lapKey].modesData;
 			for (var j=0;j<lapModes.length;j++) {
 				var key = lapModes[j];
@@ -5564,28 +5569,27 @@ function restoreData(payload) {
 				var lapInteractionsData = [];
 				for (var j=0;j<lapInteractions.length;j++) {
 					var interactionId = lapInteractions[j];
-					lapInteractionsData.push(lapOverrides[interactionId]);
+					lapInteractionsData.push(savedOverrides[interactionId]);
 				}
-				var lapKey = lapKeys[i];
-				lapOverrides[lapKey].interactions = lapInteractionsData;
+				savedOverrides[i+1].interactions = lapInteractionsData;
 			}
 			var lapRequiredOverrides = lapOverride.meta.requiredOverrides;
 			if (lapRequiredOverrides) {
 				var lapRequiredOverridesData = [];
 				for (var j=0;j<lapRequiredOverrides.length;j++) {
 					var requiredOverrideId = lapRequiredOverrides[j];
-					lapRequiredOverridesData.push(lapOverrides[requiredOverrideId]);
+					lapRequiredOverridesData.push(savedOverrides[requiredOverrideId]);
 				}
-				var lapKey = lapKeys[i];
-				lapOverrides[lapKey].requiredOverrides = lapRequiredOverridesData;
+				savedOverrides[i+1].requiredOverrides = lapRequiredOverridesData;
 			}
 		}
 		for (var i=0;i<lapOverrides.length;i++) {
 			var imgOverride = lapOverrides[i].imgData;
 			if (imgOverride && imgOverride.data && (imgOverride.data.override != null)) {
+				var overrideRef = savedOverrides[imgOverride.data.override];
 				imgOverride.data = {
-					overrideKey: imgOverride.data.override,
-					overrideRef: lapOverrides[imgOverride.data.override]
+					overrideKey: lapOverrides.indexOf(overrideRef),
+					overrideRef: overrideRef
 				}
 			}
 		}
