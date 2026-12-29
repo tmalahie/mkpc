@@ -2374,8 +2374,8 @@ function changeModeOverride(isPartial,source) {
 	var newContent = data ? getShapesContent(get_lists(data)) : [];
 	if (isPartial === isPartialMode() && JSON.stringify(oldContent) === JSON.stringify(newContent)) return true;
 	if (!isCurrent && oldContent.length && !confirm(language
-		? "The current changes of this override will be discarded ("+ oldContent.length +"). Continue?"
-		: "Les changements en cours pour ce modificateur seront supprimés ("+ oldContent.length +"). Continuer ?"
+		? "The current changes in this override ("+ oldContent.length +") will be discarded. Continue?"
+		: "Les changements en cours pour ce modificateur ("+ oldContent.length +") seront supprimés. Continuer ?"
 	)) return false;
 	initEditorTool(currentMode, selectedLapOverride, { isSet: true });
 	var modeData = lapOverrides[selectedLapOverride].modesData[currentMode];
@@ -6292,8 +6292,8 @@ var commonTools = {
 				return data;
 			},
 			labels: {
-				change: language ? "Change some off-road":"Modifier certains hors-piste",
-				replace: language ? "Replace all off-road":"Remplacer tous les hors-piste"
+				change: language ? "Change some off-road areas":"Modifier certains hors-piste",
+				replace: language ? "Replace all off-road areas":"Remplacer tous les hors-piste"
 			}
 		},
 		"init" : function(self) {
