@@ -9,148 +9,142 @@ test('the route editor saves, reloads and edits shell paths independently of Bul
   });
   const id = new URL(upload.headers().location, page.url()).searchParams.get('i');
   expect(id).toBeTruthy();
-  try {
-    const url = '/draw.php?i=' + id;
-    await page.goto(url);
-    await page.selectOption('#mode', 'aipoints');
-    const selector = page.locator('#traject');
-    const points = [[50, 50], [160, 50], [160, 160]];
-    await page.evaluate((points) => {
-      const tool = (window as any).editorTools.aipoints;
-      for (const [x, y] of points) tool.click(tool, { x, y }, {});
-    }, points);
-    const add = async () => {
-      await selector.selectOption('-1');
-      await page.locator('a[href="javascript:showTrajectAdd()"]').click();
-    };
-    const submit = () => page.locator('#traject-more button').last().click();
-    await add();
-    const red = page.locator('#traject-red-shell');
-    const blue = page.locator('#traject-blue-shell');
-    await expect(red).not.toBeChecked();
-    await expect(blue).not.toBeChecked();
-    await expect(page.locator('#traject-more-list')).toHaveValue('0');
-    for (const [index, item] of ['Bullet Bills', 'red shells', 'blue shells'].entries()) {
-      const help = page.waitForEvent('dialog').then(async dialog => {
-        const message = dialog.message();
-        await dialog.dismiss();
-        return message;
-      });
-      await page.locator('#traject-advanced-options a').nth(index).click();
-      expect(await help).toBe(
-        'By default, ' + item + ' follow CPU routes. If you check this box on one or more routes, ' + item + ' follow only those routes.'
-      );
-    }
-    await red.check();
-    await page.locator('#traject-options').screenshot({ path: testInfo.outputPath('shell-path.png') });
-    await submit();
-    await add();
-    await expect(red).toBeChecked();
-    await red.uncheck();
-    await blue.check();
-    await submit();
-    await add();
-    await expect(blue).toBeChecked();
-    const bill = page.locator('#traject-bill');
-    await bill.check();
-    await expect(blue).toBeChecked();
-    await blue.uncheck();
-    await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red 1', 'Blue 1', 'More...']);
-    await page.locator('#save-buttons button').click();
-    await expect(page.locator('.save-success')).toBeVisible();
-    await page.reload();
-    await page.selectOption('#mode', 'aipoints');
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red 1', 'Blue 1', 'More...']);
-    const fits = await selector.evaluate(el => {
-      const row = el.parentElement!.getBoundingClientRect();
-      const bounds = el.getBoundingClientRect();
-      return bounds.left >= row.left && bounds.right <= row.right;
+  const url = '/draw.php?i=' + id;
+  await page.goto(url);
+  await page.selectOption('#mode', 'aipoints');
+  const selector = page.locator('#traject');
+  const points = [[50, 50], [160, 50], [160, 160]];
+  await page.evaluate((points) => {
+    const tool = (window as any).editorTools.aipoints;
+    for (const [x, y] of points) tool.click(tool, { x, y }, {});
+  }, points);
+  const add = async () => {
+    await selector.selectOption('-1');
+    await page.locator('a[href="javascript:showTrajectAdd()"]').click();
+  };
+  const submit = () => page.locator('#traject-more button').last().click();
+  await add();
+  const red = page.locator('#traject-red-shell');
+  const blue = page.locator('#traject-blue-shell');
+  await expect(red).not.toBeChecked();
+  await expect(blue).not.toBeChecked();
+  await expect(page.locator('#traject-more-list')).toHaveValue('0');
+  for (const [index, item] of ['Bullet Bills', 'red shells', 'blue shells'].entries()) {
+    const help = page.waitForEvent('dialog').then(async dialog => {
+      const message = dialog.message();
+      await dialog.dismiss();
+      return message;
     });
-    expect(fits).toBe(true);
-    const saved = await page.evaluate(() => (window as any).circuitData);
-    expect(saved.airoutesmeta).toEqual({ cpu: 1, bill: 1, shell: 2, shellTypes: ['red', 'blue'] });
-    expect(saved.aipoints).toEqual([points, points, points, points]);
-    await selector.selectOption('2');
-    await selector.selectOption('-1');
-    await page.locator('#traject-edit-type').click();
-    await expect(red).toBeChecked();
-    await expect(blue).not.toBeChecked();
-    await bill.check();
-    await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Bill + Red 1', 'Blue 1', 'More...']);
-    await page.locator('#save-buttons button').click();
-    await expect(page.locator('.save-success')).toBeVisible();
-    await page.reload();
-    await page.selectOption('#mode', 'aipoints');
-    const mixed = await page.evaluate(() => (window as any).circuitData);
-    expect(mixed.airoutesmeta).toEqual({ cpu: 1, bill: 2, shell: 2, shellTypes: ['red', 'blue'] });
-    expect(mixed.aipoints).toEqual([points, points, points, points]);
-    await selector.selectOption('2');
-    await selector.selectOption('-1');
-    await page.locator('#traject-edit-type').click();
-    await expect(bill).toBeChecked();
-    await expect(red).toBeChecked();
-    await expect(blue).not.toBeChecked();
-    const flags = await page.evaluate(() => (window as any).editorTools.aipoints.data[2]);
-    expect(flags).toMatchObject({ bill: true, redShell: true, blueShell: false });
-    expect(flags).not.toHaveProperty('shell');
-    await blue.check();
-    await expect(bill).toBeChecked();
-    await expect(red).toBeChecked();
-    await page.locator('#traject-options').screenshot({ path: testInfo.outputPath('combined-routes.png') });
-    await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Bill + Shell 1', 'Blue 1', 'More...']);
-    await selector.selectOption('-1');
-    await page.locator('#traject-edit-type').click();
-    await expect(red).toBeChecked();
-    await expect(blue).toBeChecked();
-    await bill.uncheck();
-    await red.uncheck();
-    await blue.uncheck();
-    await submit();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'Route 2', 'Bill 1', 'Blue 1', 'More...']);
-    await selector.selectOption('-1');
-    await page.locator('a[href="javascript:showTrajectRemove()"]').click();
-    await page.locator('#traject-less button').last().click();
-    await selector.selectOption('-1');
-    await page.locator('a[href="javascript:showTrajectRemove()"]').click();
-    await expect(page.locator('#traject-less-list option').first()).toBeDisabled();
-    await page.locator('#traject-less button').last().click();
-    await selector.selectOption('-1');
-    await page.locator('a[href="javascript:showTrajectRemove()"]').click();
-    await page.locator('#traject-less button').last().click();
-    await expect(selector.locator('option')).toHaveText(['Route 1', 'More...']);
-    const combinedLabels = await page.evaluate(() => (window as any).getRouteLabels([
-      { bill: true, redShell: true },
-      { bill: true, redShell: true, blueShell: true },
-      { bill: true, blueShell: true },
-      { bill: true, redShell: true },
-      { redShell: true, blueShell: true },
-    ]));
-    expect(combinedLabels).toEqual(['Bill + Red 1', 'Bill + Shell 1', 'Bill + Blue 1', 'Bill + Red 2', 'Shell 1']);
-    const legacy = await page.evaluate((points) => {
-      const tool = (window as any).editorTools.aipoints;
-      tool.restore(tool, { main: { aiclosed: [1] }, aipoints: points });
-      const payload = { main: {} };
-      tool.save(tool, payload);
-      return payload;
-    }, points);
-    expect(legacy).toEqual({ main: { aiclosed: [1] }, aipoints: [points] });
-    const shared = await page.evaluate((points) => {
-      const tool = (window as any).editorTools.aipoints;
-      tool.restore(tool, { main: { aiclosed: [1, 1] }, aipoints: [points, points], airoutesmeta: { cpu: 1, bill: 0, shell: 1 } });
-      const payload = { main: {} };
-      tool.save(tool, payload);
-      return [tool.data[1], payload.airoutesmeta];
-    }, points);
-    expect(shared[0]).toMatchObject({ bill: false, redShell: true, blueShell: true });
-    expect(shared[1]).toEqual({ cpu: 1, bill: 0, shell: 1 });
-  } finally {
-    await page.goto('/draw.php');
-    const token = await page.evaluate(() => (window as any).csrf);
-    await page.request.get('/suppr.php?i=' + id + '&token=' + token);
+    await page.locator('#traject-advanced-options a').nth(index).click();
+    expect(await help).toBe(
+      'By default, ' + item + ' follow CPU routes. If you check this box on one or more routes, ' + item + ' follow only those routes.'
+    );
   }
+  await red.check();
+  await page.locator('#traject-options').screenshot({ path: testInfo.outputPath('shell-path.png') });
+  await submit();
+  await add();
+  await expect(red).toBeChecked();
+  await red.uncheck();
+  await blue.check();
+  await submit();
+  await add();
+  await expect(blue).toBeChecked();
+  const bill = page.locator('#traject-bill');
+  await bill.check();
+  await expect(blue).toBeChecked();
+  await blue.uncheck();
+  await submit();
+  await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red 1', 'Blue 1', 'More...']);
+  await page.locator('#save-buttons button').click();
+  await expect(page.locator('.save-success')).toBeVisible();
+  await page.reload();
+  await page.selectOption('#mode', 'aipoints');
+  await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Red 1', 'Blue 1', 'More...']);
+  const fits = await selector.evaluate(el => {
+    const row = el.parentElement!.getBoundingClientRect();
+    const bounds = el.getBoundingClientRect();
+    return bounds.left >= row.left && bounds.right <= row.right;
+  });
+  expect(fits).toBe(true);
+  const saved = await page.evaluate(() => (window as any).circuitData);
+  expect(saved.airoutesmeta).toEqual({ cpu: 1, bill: 1, shell: 2, shellTypes: ['red', 'blue'] });
+  expect(saved.aipoints).toEqual([points, points, points, points]);
+  await selector.selectOption('2');
+  await selector.selectOption('-1');
+  await page.locator('#traject-edit-type').click();
+  await expect(red).toBeChecked();
+  await expect(blue).not.toBeChecked();
+  await bill.check();
+  await submit();
+  await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Bill + Red 1', 'Blue 1', 'More...']);
+  await page.locator('#save-buttons button').click();
+  await expect(page.locator('.save-success')).toBeVisible();
+  await page.reload();
+  await page.selectOption('#mode', 'aipoints');
+  const mixed = await page.evaluate(() => (window as any).circuitData);
+  expect(mixed.airoutesmeta).toEqual({ cpu: 1, bill: 2, shell: 2, shellTypes: ['red', 'blue'] });
+  expect(mixed.aipoints).toEqual([points, points, points, points]);
+  await selector.selectOption('2');
+  await selector.selectOption('-1');
+  await page.locator('#traject-edit-type').click();
+  await expect(bill).toBeChecked();
+  await expect(red).toBeChecked();
+  await expect(blue).not.toBeChecked();
+  const flags = await page.evaluate(() => (window as any).editorTools.aipoints.data[2]);
+  expect(flags).toMatchObject({ bill: true, redShell: true, blueShell: false });
+  expect(flags).not.toHaveProperty('shell');
+  await blue.check();
+  await expect(bill).toBeChecked();
+  await expect(red).toBeChecked();
+  await page.locator('#traject-options').screenshot({ path: testInfo.outputPath('combined-routes.png') });
+  await submit();
+  await expect(selector.locator('option')).toHaveText(['Route 1', 'Bill 1', 'Bill + Shell 1', 'Blue 1', 'More...']);
+  await selector.selectOption('-1');
+  await page.locator('#traject-edit-type').click();
+  await expect(red).toBeChecked();
+  await expect(blue).toBeChecked();
+  await bill.uncheck();
+  await red.uncheck();
+  await blue.uncheck();
+  await submit();
+  await expect(selector.locator('option')).toHaveText(['Route 1', 'Route 2', 'Bill 1', 'Blue 1', 'More...']);
+  await selector.selectOption('-1');
+  await page.locator('a[href="javascript:showTrajectRemove()"]').click();
+  await page.locator('#traject-less button').last().click();
+  await selector.selectOption('-1');
+  await page.locator('a[href="javascript:showTrajectRemove()"]').click();
+  await expect(page.locator('#traject-less-list option').first()).toBeDisabled();
+  await page.locator('#traject-less button').last().click();
+  await selector.selectOption('-1');
+  await page.locator('a[href="javascript:showTrajectRemove()"]').click();
+  await page.locator('#traject-less button').last().click();
+  await expect(selector.locator('option')).toHaveText(['Route 1', 'More...']);
+  const combinedLabels = await page.evaluate(() => (window as any).getRouteLabels([
+    { bill: true, redShell: true },
+    { bill: true, redShell: true, blueShell: true },
+    { bill: true, blueShell: true },
+    { bill: true, redShell: true },
+    { redShell: true, blueShell: true },
+  ]));
+  expect(combinedLabels).toEqual(['Bill + Red 1', 'Bill + Shell 1', 'Bill + Blue 1', 'Bill + Red 2', 'Shell 1']);
+  const legacy = await page.evaluate((points) => {
+    const tool = (window as any).editorTools.aipoints;
+    tool.restore(tool, { main: { aiclosed: [1] }, aipoints: points });
+    const payload = { main: {} };
+    tool.save(tool, payload);
+    return payload;
+  }, points);
+  expect(legacy).toEqual({ main: { aiclosed: [1] }, aipoints: [points] });
+  const shared = await page.evaluate((points) => {
+    const tool = (window as any).editorTools.aipoints;
+    tool.restore(tool, { main: { aiclosed: [1, 1] }, aipoints: [points, points], airoutesmeta: { cpu: 1, bill: 0, shell: 1 } });
+    const payload = { main: {} };
+    tool.save(tool, payload);
+    return [tool.data[1], payload.airoutesmeta];
+  }, points);
+  expect(shared[0]).toMatchObject({ bill: false, redShell: true, blueShell: true });
+  expect(shared[1]).toEqual({ cpu: 1, bill: 0, shell: 1 });
 });
 
 test('both shells follow dedicated paths, with legacy CPU fallback and no CPU access to special paths', async ({ page }) => {

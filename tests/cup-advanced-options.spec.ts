@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { login, createCircuits } from './helpers/mkpc';
 
-// Tags this file's creations so tests/global-cleanup.ts sweeps them up afterwards.
 const OWNER = 'e2e-cup-bot';
 
 test('simple cup editor shows Advanced Options with per-CPU rows', async ({ page }) => {

@@ -14,10 +14,6 @@ test.beforeEach(async () => {
 	await sql(`DELETE FROM mklounge_settings WHERE name IN (?)`, [SETTINGS]);
 });
 
-test.afterEach(async () => {
-	await sql(`DELETE FROM mklounge_settings WHERE name IN (?)`, [SETTINGS]);
-});
-
 async function setSetting(name: string, value: number) {
 	await sql(`INSERT INTO mklounge_settings (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = ?`, [name, value, value]);
 }

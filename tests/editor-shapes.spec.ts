@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-const { shapeTypes, ...shapes } = require('../scripts/editor-shapes.js?reload=1');
+const { shapeTypes, ...shapes } = require('../scripts/editor-shapes');
 
 // What the shape functions of the complete-mode editor returned before they were gathered in
 // scripts/editor-shapes.js, recorded by running the editor.js of a0d0f8cb on a stub DOM. The

@@ -730,8 +730,6 @@ test('editing a table recalculates every mogi played since', async ({ page }) =>
 		'LoungeMatchDelete ' + first, 'LoungeMatchDelete ' + second]) {
 		const [logged]: any = await sql(`SELECT id FROM mklogs WHERE log = ?`, [log]);
 		expect(logged).toBeTruthy();
-		await sql(`DELETE FROM mklogsnapshots WHERE log = ?`, [logged.id]);
-		await sql(`DELETE FROM mklogs WHERE id = ?`, [logged.id]);
 	}
 
 	// and it is only theirs to do
@@ -1648,7 +1646,6 @@ test('staff add and lift strikes by hand', async ({ page }) => {
 	expect((await strikes()).map((r: any) => r.cleared_reason)).toEqual(['staff', 'staff']);
 	const logs: any[] = await sql(`SELECT log FROM mklogs WHERE log LIKE ? ORDER BY id`, [`LoungeStrikes ${player} %`]);
 	expect(logs.map(r => r.log)).toEqual([`LoungeStrikes ${player} 2`, `LoungeStrikes ${player} 1`, `LoungeStrikes ${player} 0`]);
-	await sql(`DELETE FROM mklogs WHERE log LIKE ?`, [`LoungeStrikes ${player} %`]);
 });
 
 // A lineup left waiting in the room for players who never come used to stay on "waiting for

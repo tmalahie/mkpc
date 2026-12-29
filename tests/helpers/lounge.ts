@@ -1,8 +1,5 @@
 import { test } from '@playwright/test';
 import { sql, holdLock } from './db';
-import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
 
 // The lounge tests queue up as the seeded account, and a queue that reached
 // "locked" or beyond cannot be released through leave.php - which is exactly the
@@ -22,9 +19,6 @@ export function loungeBotPattern(tag: string): string {
 // Private-game keys are normally random, so the specs that stage a finished match
 // take them from a reserved range. Cleanup sweeps the range rather than a list of
 // keys the specs would have to keep in sync with it.
-// What docker/php/scripts/setup.sql seeds every tier with, and what the specs stage against.
-export const SEEDED_MIN_PLAYERS = 4;
-
 export const LOUNGE_KEY_MIN = 990000;
 export const LOUNGE_KEY_MAX = 999999;
 
@@ -34,19 +28,17 @@ export const LOUNGE_KEY_MAX = 999999;
 export const LOUNGE_BOT_PASSWORD = 'aaaa';
 export const LOUNGE_BOT_HASH = '$2y$10$DHPgMFxb56xU.ohu3ildtuhfHcFUcqwz0HilUn6p9UMnSM/tqGwnO';
 
-// Also used mid-test, to release a queue that has passed the point where leave.php
-// will let a player out.
+// Puts the lounge back to rest: the settings and the Discord log are global, and a lineup left
+// open takes in whoever joins its tier next. Called before a test rather than after it, so a
+// failed one cannot affect the next; also used mid-test, to release a queue that has passed the
+// point where leave.php will let a player out.
 //
-// mklounge_players is deliberately spared for the real accounts: those rows are a
-// player's season record (rating, mogis played), and the same account is used for
-// manual testing. The throwaway players have no such history, so they go entirely.
-// namePattern is a LIKE pattern, so a bare name matches only itself.
-export async function cleanupLoungeQueues(namePattern: string = SEEDED_ACCOUNT) {
+// namePattern is a LIKE pattern, to only release the lineups of some players.
+export async function cleanupLoungeQueues(namePattern: string = '%') {
   await sql(`DELETE FROM mklounge_discord_log`);
   await sql(`DELETE FROM mklounge_state`);
   // Staff overrides are global, so one spec retuning a timer would silently change what
-  // every other spec is testing. Nothing seeds this table, so clearing it is a no-op
-  // outside the run that wrote to it.
+  // every other spec is testing.
   await sql(`DELETE FROM mklounge_settings`);
   await sql(
     `UPDATE mklounge_queues q
@@ -65,8 +57,7 @@ export async function cleanupLoungeQueues(namePattern: string = SEEDED_ACCOUNT) 
   );
   // Specs that stage a match never actually play it, so the join window expires and the
   // lineup collects a no_show strike. Three of those ban the account for an hour, which
-  // wedges every later run - and unlike rating and mogis played, strikes and the ban are
-  // an artefact of the run rather than a record worth keeping.
+  // wedges every later test.
   await sql(
     `UPDATE mklounge_players p
      JOIN mkjoueurs j ON j.id = p.player
@@ -80,42 +71,6 @@ export async function cleanupLoungeQueues(namePattern: string = SEEDED_ACCOUNT) 
      WHERE j.nom LIKE ?`,
     [namePattern]
   );
-}
-
-// cleanupLoungeQueues clears mklounge_settings before every case, which also throws away
-// whatever the developer had tuned for their own manual testing - a 10-second lock window
-// and a two-race mogi, say. The snapshot is taken before the suite's first sweep and put
-// back after the last one.
-//
-// Held in a file rather than in memory because globalSetup and globalTeardown do not share
-// one. A killed run leaves the snapshot behind, and the next run keeps it rather than
-// snapshotting the emptied table, so the tuning survives that too.
-// Per-tier minimums are tuned the same way and for the same reason - a lineup of one is the
-// only way to test a mogi single-handed - so they travel with the settings.
-const SETTINGS_SNAPSHOT = join(tmpdir(), 'mkpc-lounge-settings.json');
-
-export async function stashLoungeSettings() {
-  if (existsSync(SETTINGS_SNAPSHOT)) return;
-  const settings: any = await sql('SELECT name, value FROM mklounge_settings');
-  const tiers: any = await sql('SELECT code, min_players FROM mklounge_tiers');
-  // a season announced for later keeps ranked closed; the specs play in an open one
-  const [season]: any = await sql(`SELECT DATE_FORMAT(started_at, '%Y-%m-%d %H:%i:%s') AS started_at FROM mklounge_seasons WHERE id = 1`);
-  writeFileSync(SETTINGS_SNAPSHOT, JSON.stringify({ settings, tiers, seasonStart: season ? season.started_at : null }));
-  await sql('UPDATE mklounge_tiers SET min_players = ?', [SEEDED_MIN_PLAYERS]);
-  await sql('UPDATE mklounge_seasons SET started_at = LEAST(started_at, NOW() - INTERVAL 1 DAY) WHERE id = 1');
-}
-
-export async function restoreLoungeSettings() {
-  if (!existsSync(SETTINGS_SNAPSHOT)) return;
-  const saved = JSON.parse(readFileSync(SETTINGS_SNAPSHOT, 'utf8'));
-  await sql('DELETE FROM mklounge_settings');
-  for (const row of saved.settings)
-    await sql('INSERT INTO mklounge_settings (name, value) VALUES (?, ?)', [row.name, row.value]);
-  for (const row of saved.tiers)
-    await sql('UPDATE mklounge_tiers SET min_players = ? WHERE code = ?', [row.min_players, row.code]);
-  if (saved.seasonStart)
-    await sql('UPDATE mklounge_seasons SET started_at = ? WHERE id = 1', [saved.seasonStart]);
-  unlinkSync(SETTINGS_SNAPSHOT);
 }
 
 // Every row a throwaway player leaves behind. createLoungeBots calls it too, so a spec that
@@ -144,8 +99,7 @@ async function deleteLoungeBots(where: string, params: any[]) {
   }
 }
 
-// Scoped by the bot prefix and the reserved key range rather than by what this run
-// created, so an interrupted run is repaired by the next one.
+// Scoped by the bot prefix and the reserved key range, whichever lounge spec created them.
 export async function cleanupLoungeFixtures() {
   await deleteLoungeBots('nom LIKE ?', [LOUNGE_BOT_PREFIX + '%']);
   const range = [LOUNGE_KEY_MIN, LOUNGE_KEY_MAX];
@@ -172,10 +126,9 @@ export async function cleanupLoungeFixtures() {
 
 // The lounge specs cannot be isolated from one another: join.php puts every player in the
 // tier's one open queue, the settings, the ladder state and the Discord log are global, and
-// the cleanups close every open lineup. So two of them running at once - in two workers, or
-// in two checkouts sharing the MariaDB container - stand in each other's lineups and wipe
-// each other's fixtures. Each lounge spec file holds this lock from its first case to its
-// last; GET_LOCK is server-wide, and a worker that dies drops its connection and the lock.
+// the cleanups close every open lineup. So two of them running at once, in two workers, stand
+// in each other's lineups and wipe each other's fixtures. Each lounge spec file holds this lock
+// from its first case to its last; a worker that dies drops its connection, and the lock with it.
 export const LOUNGE_SPEC_LOCK = 'mkpc-e2e-lounge';
 // Longer than every other lounge spec put together, since the last one in line waits for them all.
 const LOUNGE_SPEC_LOCK_WAIT_SECONDS = 30 * 60;
@@ -204,60 +157,28 @@ export function serializeLoungeSpec() {
   });
 }
 
-// A fresh database - the one CI builds - is short of two things every lounge spec takes for
-// granted. setup.sql seeds no multicup at all, so the season points at one that does not
-// exist and ranked.php rightly refuses to send anyone there; and it gives the seeded account
-// fewer VS points than ranked asks for (LOUNGE_MIN_VS_POINTS). A dev database usually has both
-// already, so each is only filled in where it is missing, and the stand-in multicup is taken
-// back out by the teardown.
+// A fresh database is short of three things the lounge specs take for granted. setup.sql seeds
+// no multicup at all, so the season points at one that does not exist and ranked.php rightly
+// refuses to send anyone there; the season starts with the run, after the mogis staged in the
+// past; and the seeded account has fewer VS points than ranked asks for (LOUNGE_MIN_VS_POINTS).
 const SEASON_STAND_IN = 'e2e-season-multicup';
 const MIN_VS_POINTS = 10000;
 
-// The Discord config is never committed - it holds the bot token - and with none the module
-// records nothing at all, so the specs asserting on what it would send need one. The stand-in
-// has made-up channel ids and no token, so even outside dry run nothing could be sent. It is
-// only written where there is no config, and only a file carrying the marker is removed.
-const DISCORD_CONFIG = join(__dirname, '..', '..', 'docker', 'php', 'config', 'discord.php');
-const DISCORD_STAND_IN_MARKER = '// e2e stand-in: no token, made-up channels';
-const DISCORD_STAND_IN = `<?php
-${DISCORD_STAND_IN_MARKER}
-$loungeDiscordMlluChannel = '100000000000000009';
-$loungeDiscordTierChannels = array(
-  'all' => '100000000000000001',
-  'B' => '100000000000000003',
-  'A' => '100000000000000004',
-  'X' => '100000000000000005',
-);
-`;
-
-function isDiscordStandIn() {
-  return existsSync(DISCORD_CONFIG) && readFileSync(DISCORD_CONFIG, 'utf8').includes(DISCORD_STAND_IN_MARKER);
-}
-
 export async function ensureLoungeBasics() {
+  await sql(`UPDATE mklounge_seasons SET started_at = NOW() - INTERVAL 1 DAY WHERE id = 1`);
   const [season]: any = await sql(`SELECT multicup_id FROM mklounge_seasons WHERE id = 1`);
-  if (season) {
-    await sql(
-      `INSERT IGNORE INTO mkmcups
-         (id, identifiant, identifiant2, identifiant3, identifiant4, nbnotes, nbcomments, mode, nom, auteur)
-       VALUES (?, 0, 0, 0, 0, 0, 0, 0, ?, '')`,
-      [season.multicup_id, SEASON_STAND_IN]
-    );
-    // Deleting any track on the site also deletes the multicups left without cups, and specs
-    // do delete tracks: this cup does not exist, but keeps the stand-in out of that sweep
-    await sql(`INSERT IGNORE INTO mkmcups_tracks (mcup, ordering, cup) SELECT id, 0, 0 FROM mkmcups WHERE nom = ?`,
-      [SEASON_STAND_IN]);
-  }
+  await sql(
+    `INSERT IGNORE INTO mkmcups
+       (id, identifiant, identifiant2, identifiant3, identifiant4, nbnotes, nbcomments, mode, nom, auteur)
+     VALUES (?, 0, 0, 0, 0, 0, 0, 0, ?, '')`,
+    [season.multicup_id, SEASON_STAND_IN]
+  );
+  // Deleting any track on the site also deletes the multicups left without cups, and specs
+  // do delete tracks: this cup does not exist, but keeps the stand-in out of that sweep
+  await sql(`INSERT IGNORE INTO mkmcups_tracks (mcup, ordering, cup) SELECT id, 0, 0 FROM mkmcups WHERE nom = ?`,
+    [SEASON_STAND_IN]);
   await sql(`UPDATE mkjoueurs SET pts_vs = GREATEST(pts_vs, ?) WHERE nom = ?`,
     [MIN_VS_POINTS, SEEDED_ACCOUNT]);
-  if (!existsSync(DISCORD_CONFIG))
-    writeFileSync(DISCORD_CONFIG, DISCORD_STAND_IN);
-}
-
-export async function removeLoungeBasics() {
-  await sql(`DELETE m, t FROM mkmcups m LEFT JOIN mkmcups_tracks t ON t.mcup = m.id WHERE m.nom = ?`, [SEASON_STAND_IN]);
-  if (isDiscordStandIn())
-    unlinkSync(DISCORD_CONFIG);
 }
 
 // Entry to ranked needs online VS points, an account past a minimum age and a one-off

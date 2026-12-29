@@ -12,8 +12,6 @@ export const CHALLENGER = {
 };
 const CHALLENGER_PASSWORD_HASH = '$2y$12$Ik5XDTjWPh/EBGo2KDPzDuMw9stPtSHorM0lINUwdOKLG1DYIOtvO';
 
-const CHALLENGE_REWARDS = [1, 2, 5, 10, 20];
-
 export async function ensureChallenger(): Promise<number> {
   await sql(
     `INSERT IGNORE INTO mkjoueurs (course, nom, code, joueur, choice_map, choice_rand, pts_vs, pts_battle, pts_challenge, online, banned, deleted)
@@ -89,57 +87,4 @@ export async function finishRaceOn(page: Page, url: string) {
   const succeeded = page.waitForResponse((res) => res.url().includes('/api/challengeSucceeded.php'));
   await page.evaluate(() => (window as any).mkDev.finishRace());
   expect((await succeeded).ok()).toBe(true);
-}
-
-// Removes the challenges of e2e tracks and of the e2e account, with everything they
-// leave behind: wins (and the points activation gave for them), attempts,
-// moderation records and logs, publishers and notifications. Runs before the
-// creation sweep, which deletes the tracks and would orphan active challenges.
-export async function cleanupChallenges() {
-  const lists: any = await sql(
-    `SELECT r.id FROM mkclrace r
-     LEFT JOIN mkcircuits c ON r.type = "mkcircuits" AND r.circuit = c.id
-     WHERE c.auteur LIKE "e2e-%" OR r.identifiant = ?`,
-    [CHALLENGER.identifiant]
-  );
-  const listIds = lists.map((r: any) => r.id);
-  const challengerRows: any = await sql('SELECT id FROM mkjoueurs WHERE nom = ?', [CHALLENGER.name]);
-  const challengerId = challengerRows[0]?.id;
-
-  if (listIds.length) {
-    const challenges: any = await sql('SELECT id FROM mkchallenges WHERE clist IN (?)', [listIds]);
-    const ids = challenges.map((c: any) => c.id);
-    if (ids.length) {
-      await sql(
-        `UPDATE mkjoueurs j
-         JOIN (SELECT w.player, SUM(ELT(c.difficulty + 1, ?)) AS pts
-               FROM mkclwin w INNER JOIN mkchallenges c ON c.id = w.challenge
-               WHERE c.id IN (?) AND c.status = "active" GROUP BY w.player) x ON x.player = j.id
-         SET j.pts_challenge = GREATEST(j.pts_challenge - x.pts, 0)`,
-        [CHALLENGE_REWARDS, ids]
-      );
-      for (const table of ['mkclwin', 'mkcltry', 'mkclvalidations', 'mkclorder'])
-        await sql('DELETE FROM `' + table + '` WHERE challenge IN (?)', [ids]);
-      await sql('DELETE FROM mkpublishers WHERE type = "mkchallenges" AND creation_id IN (?)', [ids]);
-      await sql('DELETE FROM mknotifs WHERE type IN ("challenge_moderated", "follower_challenge") AND link IN (?)', [ids.map(String)]);
-      const logs: any = await sql(
-        'SELECT id FROM mklogs WHERE SUBSTRING_INDEX(log, " ", 1) LIKE "%Challenge" AND SUBSTRING_INDEX(log, " ", -1) IN (?)',
-        [ids.map(String)]
-      );
-      if (logs.length) {
-        const logIds = logs.map((l: any) => l.id);
-        await sql('DELETE FROM mklogsnapshots WHERE log IN (?)', [logIds]);
-        await sql('DELETE FROM mklogs WHERE id IN (?)', [logIds]);
-      }
-      await sql('DELETE FROM mkchallenges WHERE id IN (?)', [ids]);
-    }
-    await sql('DELETE FROM mkclrace WHERE id IN (?)', [listIds]);
-  }
-  // challengeDel.php hard-deletes a challenge without real winners but keeps its
-  // wins, so the account's own wins and points are reset rather than looked up.
-  if (challengerId) {
-    await sql('DELETE FROM mkclwin WHERE player = ?', [challengerId]);
-    await sql('DELETE FROM mknotifs WHERE user = ?', [challengerId]);
-    await sql('UPDATE mkjoueurs SET pts_challenge = 0 WHERE id = ?', [challengerId]);
-  }
 }

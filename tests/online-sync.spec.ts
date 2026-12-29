@@ -2,8 +2,8 @@ import { test, expect, Browser, Page, APIRequestContext } from '@playwright/test
 import { sql } from './helpers/db';
 import { loginAs } from './helpers/challenges';
 import { LOUNGE_BOT_HASH } from './helpers/lounge';
+import { BASE_URL } from './helpers/environment';
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 const PASSWORD = 'aaaa';
 const SESSION = 0x100000;
 
@@ -67,8 +67,6 @@ async function withRace(browser: Browser, tag: string, key: number, count: numbe
 	finally {
 		for (const context of contexts)
 			await context.close();
-		await deleteLink(key);
-		await deletePlayers(tag);
 	}
 }
 async function sendUpdate(request: APIRequestContext, { x = 0, laps = 3, ...payload }: any) {
@@ -364,7 +362,5 @@ test('a player with a high ping and lost answers shares the same items as the ot
 	finally {
 		for (const context of contexts)
 			await context.close();
-		await deleteLink(KEY);
-		await deletePlayers('race');
 	}
 });
