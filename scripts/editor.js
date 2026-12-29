@@ -3676,7 +3676,9 @@ function populateConditionList(conditionListId, requiredOverrides) {
 }
 function openZoneEditor(source) {
 	var theme = document.getElementById("theme-selector").getValue();
-	window.open("overrideZone.php?page="+(isBattle?"battle":"map")+"&i="+circuitId+"&theme="+theme+"&source="+source,'chose','scrollbars=1, resizable=1, width=800, height=600');
+	var overrideImg = editingLapOverride && editingLapOverride.imgData;
+	var imgParam = overrideImg ? "&img="+encodeURIComponent(overrideImg.src) : "";
+	window.open("overrideZone.php?page="+(isBattle?"battle":"map")+"&i="+circuitId+"&theme="+theme+"&source="+source+imgParam,'chose','scrollbars=1, resizable=1, width=800, height=600');
 }
 function getZoneDataInput(editorSource) {
 	switch (editorSource) {
@@ -6557,8 +6559,7 @@ var commonTools = {
 					var arrowCtxMenu = [{
 						text: (language ? "Move":"Déplacer"),
 						click: function() {
-							var center = {x:data.x+data.w/2,y:data.y+data.h/2};
-							moveArrow(arrow,center,data.dir);
+							moveArrow(arrow,shape.getCenter(data),data.dir);
 						}
 					}, {
 						text: (language ? "Delete":"Supprimer"),
