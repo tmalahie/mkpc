@@ -2362,8 +2362,8 @@ function changeModeOverride(isPartial,source) {
 	var newContent = data ? getShapesContent(get_lists(data)) : [];
 	if (isPartial === isPartialMode() && JSON.stringify(oldContent) === JSON.stringify(newContent)) return true;
 	if (!isCurrent && oldContent.length && !confirm(language
-		? "What this override contains for this tool will be discarded ("+ oldContent.length +"). Continue?"
-		: "Ce que ce modificateur contient pour cet outil sera supprimé ("+ oldContent.length +"). Continuer ?"
+		? "The current changes of this override will be discarded ("+ oldContent.length +"). Continue?"
+		: "Les changements en cours pour ce modificateur seront supprimés ("+ oldContent.length +"). Continuer ?"
 	)) return false;
 	initEditorTool(currentMode, selectedLapOverride, { isSet: true });
 	var modeData = lapOverrides[selectedLapOverride].modesData[currentMode];
