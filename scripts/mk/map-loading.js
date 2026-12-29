@@ -749,18 +749,12 @@ function initMap() {
 		}
 		if (lMap.accelerateurs) {
 			lMap.accelerateurs = classifyByShape(lMap.accelerateurs);
-			var oRectangles = lMap.accelerateurs.rectangle;
-			for (var i=0;i<oRectangles.length;i++) {
-				var oBox = oRectangles[i];
-				if (oBox[2]) {
-					oBox[2]++;
-					oBox[3]++;
-				}
-				else {
-					oBox[2] = 9;
-					oBox[3] = 9;
-				}
-			}
+			// New boxes, as the ones of the track are shared with the overrides that keep them
+			lMap.accelerateurs.rectangle = lMap.accelerateurs.rectangle.map(function(oBox) {
+				if (oBox[2])
+					return [oBox[0],oBox[1],oBox[2]+1,oBox[3]+1];
+				return [oBox[0],oBox[1],9,9];
+			});
 		}
 		if (lMap.sauts) {
 			var sauts = {rectangle:[],polygon:[]};
