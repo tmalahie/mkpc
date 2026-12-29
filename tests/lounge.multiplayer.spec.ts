@@ -15,7 +15,6 @@ serializeLoungeSpec();
 test.afterEach(async ({ browser }) => {
 	for (const context of browser.contexts())
 		await context.close();
-	await sql(`DELETE FROM mklounge_settings`);
 });
 
 async function login(page, pseudo: string, code: string) {

@@ -1,8 +1,7 @@
-import { FullConfig, request } from '@playwright/test';
-import globalCleanup from './global-cleanup';
+import { request } from '@playwright/test';
 import { sql } from './helpers/db';
 import { RUN, BASE_URL } from './helpers/environment';
-import { stashLoungeSettings, ensureLoungeBasics } from './helpers/lounge';
+import { ensureLoungeBasics, acceptLoungeRules } from './helpers/lounge';
 
 // The tests write to the site and to the database without any precaution, so both must be the
 // throwaway ones of this run. Every connection checks the database (see helpers/db.ts); the site
@@ -21,10 +20,9 @@ async function assertThrowaway() {
   }
 }
 
-// The snapshot has to be taken before the sweep, because the sweep is what empties the table.
-export default async function globalSetup(config: FullConfig) {
+export default async function globalSetup() {
   await assertThrowaway();
-  await stashLoungeSettings();
   await ensureLoungeBasics();
-  await globalCleanup(config);
+  // the lounge specs all queue as the seeded account
+  await acceptLoungeRules();
 }

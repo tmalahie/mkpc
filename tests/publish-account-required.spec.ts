@@ -80,12 +80,8 @@ test('publishing records the account that published, and deleting forgets it', a
 
 test('unsharing a track someone else owns leaves its publisher record alone', async ({ page }) => {
   const unownedId = 2147483000;
-  await sql('INSERT INTO mkpublishers SET type = "circuits", creation_id = ?, publisher = 1, last_editor = 1', [unownedId]);
-  try {
-    await page.request.post('/api/supprDraw.php', { form: { id: String(unownedId), collab: '' } });
-    const rows: any = await sql('SELECT COUNT(*) AS n FROM mkpublishers WHERE type = "circuits" AND creation_id = ?', [unownedId]);
-    expect(Number(rows[0].n)).toBe(1);
-  } finally {
-    await sql('DELETE FROM mkpublishers WHERE type = "circuits" AND creation_id = ?', [unownedId]);
-  }
+  await sql('REPLACE INTO mkpublishers SET type = "circuits", creation_id = ?, publisher = 1, last_editor = 1', [unownedId]);
+  await page.request.post('/api/supprDraw.php', { form: { id: String(unownedId), collab: '' } });
+  const rows: any = await sql('SELECT COUNT(*) AS n FROM mkpublishers WHERE type = "circuits" AND creation_id = ?', [unownedId]);
+  expect(Number(rows[0].n)).toBe(1);
 });

@@ -8,8 +8,8 @@ import { loginAs } from './helpers/challenges';
 type Mode = 'race' | 'battle';
 
 const EDITORS = {
-	race: { upload: '/uploadCircuit.php', page: '/draw.php', save: '/api/saveMap.php', remove: '/api/suppr.php', table: 'circuits' },
-	battle: { upload: '/uploadCircuit.php?battle', page: '/course.php', save: '/api/saveCourse.php', remove: '/api/clear.php', table: 'arenes' },
+	race: { upload: '/uploadCircuit.php', page: '/draw.php', save: '/api/saveMap.php' },
+	battle: { upload: '/uploadCircuit.php?battle', page: '/course.php', save: '/api/saveCourse.php' },
 };
 // A member per worker: two uploads of the same owner cannot run at the same time
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX);
@@ -50,7 +50,6 @@ test.beforeAll(async () => {
 		 VALUES (?, ?, 0, 0, 0, '', ?, 0, '', 0, '')`, [memberId, MEMBER.identifiant, MEMBER.name]);
 	await sql('INSERT INTO mkidentifiants SET identifiant=?, disable_cooldown=1', [MEMBER.identifiant]);
 });
-test.afterAll(removeMember);
 
 async function events(): Promise<any[]> {
 	const rows: any[] = await sql('SELECT event, data FROM mkanalytics WHERE player=? ORDER BY id', [memberId]);
@@ -79,11 +78,6 @@ class Editor {
 		});
 		this.id = Number(new URL(res.url()).searchParams.get('i'));
 		expect(this.id, 'upload landed on ' + res.url()).toBeGreaterThan(0);
-	}
-	async remove() {
-		const token = (await (await this.page.request.get('/draw.php')).text()).match(/var csrf = "(\w+)"/)?.[1];
-		await this.page.request.get(EDITORS[this.mode].remove, { params: { i: String(this.id), token: token! } });
-		expect(await sql('SELECT id FROM `' + EDITORS[this.mode].table + '` WHERE id=?', [this.id])).toEqual([]);
 	}
 	async open() {
 		await this.page.goto(EDITORS[this.mode].page + '?i=' + this.id);
@@ -170,10 +164,8 @@ for (const mode of ['race', 'battle'] as Mode[]) {
 			await editor.open();
 			await editor.tool('walls', 'rectangle');
 		});
-		test.afterEach(async ({ page }) => {
+		test.afterEach(() => {
 			expect(editor.errors).toEqual([]);
-			await page.goto('/credits.php');
-			await editor.remove();
 		});
 
 		test('reports the tools opened with an inherited history, without any undo', async () => {
@@ -372,38 +364,27 @@ test('the points added to a CPU route stay own edits once the route is shown aga
 	await login(page, baseURL!);
 	const editor = new Editor(page, 'race');
 	await editor.create();
-	try {
-		await editor.open();
-		await editor.tool('aipoints');
-		await editor.click(100, 100);
-		await editor.click(200, 100);
-		await editor.save();
-		await editor.open();
-		await editor.tool('aipoints');
-		await editor.click(200, 200);
-		await page.locator('#traject').dispatchEvent('change');
-		await editor.undo(2);
-		expect((await editor.leave()).tools.aipoints).toEqual({
-			...NOTHING, exposed: 1, edited: 1, own_undo: 1, own_steps: 1, own_rebuilt: 1,
-			inherited_undo: 1, inherited_steps: 1, inherited_rebuilt: 1,
-		});
-	}
-	finally {
-		await page.goto('/credits.php');
-		await editor.remove();
-	}
+	await editor.open();
+	await editor.tool('aipoints');
+	await editor.click(100, 100);
+	await editor.click(200, 100);
+	await editor.save();
+	await editor.open();
+	await editor.tool('aipoints');
+	await editor.click(200, 200);
+	await page.locator('#traject').dispatchEvent('change');
+	await editor.undo(2);
+	expect((await editor.leave()).tools.aipoints).toEqual({
+		...NOTHING, exposed: 1, edited: 1, own_undo: 1, own_steps: 1, own_rebuilt: 1,
+		inherited_undo: 1, inherited_steps: 1, inherited_rebuilt: 1,
+	});
 });
 
 test('visitors who are not logged in are not measured', async ({ page }) => {
 	const editor = new Editor(page, 'race');
 	await editor.create();
-	try {
-		await editor.open();
-		expect(await page.content()).not.toContain('editor-undo-stats.js?reload=1');
-	}
-	finally {
-		await editor.remove();
-	}
+	await editor.open();
+	expect(await page.content()).not.toContain('editor-undo-stats.js?reload=1');
 });
 
 test('the endpoint only takes complete, bounded events from a member on the site', async ({ page, baseURL }) => {

@@ -4,8 +4,8 @@ import { holdLock } from './helpers/db';
 // The arrow that sets the height of a jump, in the complete editors draw.php (race) and course.php (battle)
 
 const EDITORS = {
-	race: { upload: '/uploadCircuit.php', page: '/draw.php', remove: '/api/suppr.php' },
-	battle: { upload: '/uploadCircuit.php?battle', page: '/course.php', remove: '/api/clear.php' },
+	race: { upload: '/uploadCircuit.php', page: '/draw.php' },
+	battle: { upload: '/uploadCircuit.php?battle', page: '/course.php' },
 };
 const IMAGE = { w: 600, h: 400 };
 // Length of the arrow, in pixels, for a height of 1
@@ -47,7 +47,7 @@ for (const mode of ['race', 'battle'] as const) {
 			page.on('console', m => { if (m.type() === 'error' && m.text().includes('NaN')) errors.push(m.text()); });
 			await page.context().addCookies([{ name: 'language', value: '1', url: baseURL! }]);
 
-			const { upload, page: editor, remove } = EDITORS[mode];
+			const { upload, page: editor } = EDITORS[mode];
 			const image = await page.evaluate(({ w, h }) => {
 				const canvas = document.createElement('canvas');
 				canvas.width = w;
@@ -63,41 +63,35 @@ for (const mode of ['race', 'battle'] as const) {
 			const id = new URL(res.url()).searchParams.get('i')!;
 			expect(id, 'upload landed on ' + res.url()).toBeTruthy();
 
-			try {
-				const open = async () => {
-					await page.goto(editor + '?i=' + id);
-					await page.waitForFunction(w => (window as any).imgSize.w === w, IMAGE.w);
-					await page.locator('#mode').selectOption('jumps');
-				};
-				await open();
-				await page.locator(`#jumps-shape button[value=${shape}]`).click();
-				for (const point of SHAPES[shape].clicks) await click(page, point);
+			const open = async () => {
+				await page.goto(editor + '?i=' + id);
+				await page.waitForFunction(w => (window as any).imgSize.w === w, IMAGE.w);
+				await page.locator('#mode').selectOption('jumps');
+			};
+			await open();
+			await page.locator(`#jumps-shape button[value=${shape}]`).click();
+			for (const point of SHAPES[shape].clicks) await click(page, point);
 
-				await menu(page, CENTER, 'Jump height...');
-				await click(page, [330, 170]);
-				await expectArrow(page, [330, 170]);
+			await menu(page, CENTER, 'Jump height...');
+			await click(page, [330, 170]);
+			await expectArrow(page, [330, 170]);
 
-				// Outside of the shape, so that this is the menu of the arrow
-				await menu(page, [310, 170], 'Move');
-				await page.mouse.move(...await at(page, 230, 250));
-				await expectArrow(page, [230, 250]);
-				await click(page, [230, 270]);
-				await expectArrow(page, [230, 270]);
-				await page.locator('#save-buttons button').click();
-				await expect(page.locator('.save-success')).toBeVisible();
+			// Outside of the shape, so that this is the menu of the arrow
+			await menu(page, [310, 170], 'Move');
+			await page.mouse.move(...await at(page, 230, 250));
+			await expectArrow(page, [230, 250]);
+			await click(page, [230, 270]);
+			await expectArrow(page, [230, 270]);
+			await page.locator('#save-buttons button').click();
+			await expect(page.locator('.save-success')).toBeVisible();
 
-				await open();
-				await expectArrow(page, [230, 270]);
-				const [jump] = await savedJumps(page);
-				expect(jump.slice(0, -2)).toEqual(SHAPES[shape].saved);
-				expect(jump.at(-2)).toBeCloseTo(100 / ARROW_FACTOR);
-				expect(jump.at(-1)).toBeCloseTo(Math.PI / 2);
-				expect(errors).toEqual([]);
-			}
-			finally {
-				const token = (await (await page.request.get('/draw.php')).text()).match(/var csrf = "(\w+)"/)![1];
-				await page.request.get(remove, { params: { i: id, token } });
-			}
+			await open();
+			await expectArrow(page, [230, 270]);
+			const [jump] = await savedJumps(page);
+			expect(jump.slice(0, -2)).toEqual(SHAPES[shape].saved);
+			expect(jump.at(-2)).toBeCloseTo(100 / ARROW_FACTOR);
+			expect(jump.at(-1)).toBeCloseTo(Math.PI / 2);
+			expect(errors).toEqual([]);
 		});
 	}
 }

@@ -149,8 +149,4 @@ The containers also stop and remove themselves two hours after their start, kept
 
 The tests refuse to run on any other site or database, so `npx playwright test` alone does not work: use `npm test`. The code is in `tests/throwaway/`.
 
-Cleanup runs once before the suite and once after it (`tests/global-cleanup.ts`), and
-removes everything in scope from previous runs as well as the current one, so a run that
-was interrupted is repaired by the next one. A new test needs nothing registered there: it
-only has to name its creations `e2e-*`. Because the scope is a name prefix and not a
-checkout, run only one copy of the suite against a given database at a time.
+A test does not have to delete what it creates, since the database goes away with the run. But the tests of a run share that database, and a failed test may be retried on it: a test that depends on global state, such as the lounge queues and settings, resets it at its start rather than at its end, so that a failure cannot affect the next one.

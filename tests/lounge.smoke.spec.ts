@@ -11,8 +11,6 @@ import { BASE_URL } from './helpers/environment';
 test.describe.configure({ mode: 'serial' });
 serializeLoungeSpec();
 
-// Owns the fixtures this file builds. The "e2e-" prefix is what cleanupCreations
-// sweeps by, so anything created without it would leak.
 const OWNER = 'e2e-lounge-bot';
 
 async function login(page, pseudo = 'wargor', code = 'aaaa') {
@@ -48,9 +46,6 @@ async function resetLoungeState(request) {
 	await dropOut(request);
 }
 
-// The dev container carries real bot credentials, so a suite that only flipped discord_enabled
-// would ping a staff channel on every run. Dry run still records every message - which is what
-// these cases assert on - it just never sends one.
 // Every settled lineup sits on the recap for a few seconds before the room opens. The cases
 // that care about the room rather than the wait step over it.
 async function passRecap(page, queueId: number) {
@@ -60,6 +55,7 @@ async function passRecap(page, queueId: number) {
 	await tick(page);
 }
 
+// Dry run records every message, which is what these cases assert on, and never sends one.
 async function enableDiscord() {
 	await sql(
 		`INSERT INTO mklounge_settings (name, value) VALUES ('discord_enabled', 1), ('discord_dry_run', 1)
@@ -67,8 +63,8 @@ async function enableDiscord() {
 	);
 }
 
-// cleanupLoungeQueues sweeps by account name; this closes every lineup whoever is standing
-// in it, for the cases that assert on what a single tick does.
+// Closes every lineup, even with nobody standing in it, for the cases that assert on what a
+// single tick does.
 async function quietLadder() {
 	await sql(
 		`UPDATE mklounge_queues SET status = 'cancelled'
@@ -1483,7 +1479,6 @@ test('a locked lineup keeps taking players up to the maximum', async ({ page }) 
 	expect(queues[lineup]).not.toBe(queues[0]);
 
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('lockjoin'));
 	expect(bots).toHaveLength(lineup + 1);
 });
 
@@ -2529,8 +2524,6 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 		.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 	expect(staffLog).toContain(`banned ${nom} from the CT Lounge permanently`);
 	expect(staffLog).toContain(`banned ${nom} from the CT Lounge for 2 months`);
-
-	await sql(`DELETE FROM mklogs WHERE ${mine}`, [bot]);
 });
 
 // Adjusting a rating, lifting a ban or freeing a wedged queue all needed direct SQL before
@@ -2593,8 +2586,6 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 	const refused = await guestPage.request.get(BASE_URL + '/admin-lounge.php');
 	expect(await refused.text()).toContain("aren't a lounge moderator");
 	await guest.close();
-
-	await sql(`DELETE FROM mklogs WHERE ${mine}`, [bot]);
 });
 
 // A lounge link is owned by the lineup's oldest account, as staff asked, and a lounge
@@ -2707,7 +2698,6 @@ test('the settings page retunes the lounge and logs the change', async ({ page }
 	]);
 
 	await sql(`DELETE FROM mklounge_settings`);
-	await sql(`DELETE FROM mklogs WHERE auteur = ? AND log LIKE 'LoungeSetting %'`, [adminId]);
 });
 
 // The ladder's mode names are team sizes, not team counts: MogiBot offers "2v2" at every even
@@ -2775,16 +2765,13 @@ test('a 2v2 lineup of six launches as three teams', async ({ page }) => {
 	const secondLast = (await draw(page, distrib, 'VS', 6, 5, 2500)).lightning;
 	expect(Math.abs(secondLast - 0.08)).toBeLessThan(0.01);
 	expect((await draw(page, distrib, 'VS', 6, 4, 2500)).lightning).toBe(0);
-
-	await cleanupLoungeQueues();
-	await cleanupLoungeQueues(loungeBotPattern('teams'));
 });
 
 // Rule 3a, and MogiBot says it out loud: "You can /d in 15 seconds". Without it a player can
 // flicker in and out of a gathering list.
 test('a player cannot drop out of a list they just joined', async ({ page }) => {
 	await login(page);
-	await dropOut(page.request);
+	await cleanupLoungeQueues();
 	const joined = await (await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: '1' },
 	})).json();
@@ -2823,7 +2810,6 @@ test('an error on the lounge page is reported with the game crashes', async ({ p
 	const [crash]: any = await sql(`SELECT stack, referrer FROM mkgamecrash WHERE id > ? AND stack LIKE '[lounge]%'`, [since]);
 	expect(crash.stack).toContain('lounge e2e probe');
 	expect(crash.referrer).toContain('lounge.php');
-	await sql(`DELETE FROM mkgamecrash WHERE id > ? AND stack LIKE '[lounge]%'`, [since]);
 });
 
 test('joining, a refused drop and leaving are all in the event log, in order', async ({ page }) => {
@@ -2978,9 +2964,6 @@ test('Random is on the ballot and never decides a mode on its own', async ({ pag
 	// the mode is settled when the vote closes, whether or not a captain draft follows it
 	const [queue]: any = await sql(`SELECT mode FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.mode).toBe('2v2');
-
-	await cleanupLoungeQueues();
-	await cleanupLoungeQueues(loungeBotPattern('random'));
 });
 
 // The ladder still lives on Discord, so a mogi gathering on the site has to show up there.
@@ -3032,7 +3015,6 @@ test('a gathering lineup is narrated to the tier channel', async ({ page }) => {
 	await login(page);
 	await dropOut(page.request);
 	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
-	await cleanupLoungeQueues(loungeBotPattern('discord'));
 });
 
 // A member the tick takes out has left the lineup as surely as one who dropped, and the tier
@@ -3067,7 +3049,6 @@ test('a member removed for silence is announced to the tier channel', async ({ p
 	expect(log[0].content).toContain(loungeBotName('silentdrop', 2) + ' has been removed from the mogi -- 0 players');
 
 	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
-	await cleanupLoungeQueues(loungeBotPattern('silentdrop'));
 });
 
 // @here goes out when the lineup becomes a real mogi and when it is one short of full, once
@@ -3108,27 +3089,21 @@ test('the tier channel is pinged at the minimum and one short of full, once each
 		return member.queue as number;
 	};
 
-	try {
-		for (let n = 1; n < minPlayers; n++)
-			expect(await join(n)).not.toContain('@here');
-		expect(await join(minPlayers)).toContain(`@here +${full - minPlayers}`);
-		await drop(minPlayers);
-		expect(await join(minPlayers)).not.toContain('@here');
+	for (let n = 1; n < minPlayers; n++)
+		expect(await join(n)).not.toContain('@here');
+	expect(await join(minPlayers)).toContain(`@here +${full - minPlayers}`);
+	await drop(minPlayers);
+	expect(await join(minPlayers)).not.toContain('@here');
 
-		for (let n = minPlayers + 1; n < full - 1; n++)
-			expect(await join(n)).not.toContain('@here');
-		expect(await join(full - 1)).toContain('@here +1');
-		const queueId = await drop(full - 1);
-		expect(await join(full - 1)).not.toContain('@here');
+	for (let n = minPlayers + 1; n < full - 1; n++)
+		expect(await join(n)).not.toContain('@here');
+	expect(await join(full - 1)).toContain('@here +1');
+	const queueId = await drop(full - 1);
+	expect(await join(full - 1)).not.toContain('@here');
 
-		// the half-hourly reminder still goes out on top of them
-		await sql(`UPDATE mklounge_queues SET discord_here_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, [queueId]);
-		expect(await announce(() => tick(page))).toContain('@here +1');
-	}
-	finally {
-		await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
-		await cleanupLoungeQueues(loungeBotPattern('pings'));
-	}
+	// the half-hourly reminder still goes out on top of them
+	await sql(`UPDATE mklounge_queues SET discord_here_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, [queueId]);
+	expect(await announce(() => tick(page))).toContain('@here +1');
 });
 
 // #mllu is a dashboard, not a feed: one message for the whole channel, edited in place.
@@ -3326,7 +3301,6 @@ test('a room nobody fully joined is relaxed rather than left hanging', async ({ 
 	await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('relax'));
 });
 
 // Rule 4da's five minutes decide when an absentee is penalised. They used to also decide how
@@ -3390,7 +3364,6 @@ test('a bot takes an empty seat long before the absentee is penalised', async ({
 	await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('fill'));
 });
 
 // Two players reaching a fresh link in the same instant each made it a room: one converted the
@@ -3454,7 +3427,6 @@ test('a link that ended up with two rooms seats its whole lineup in the older on
 	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('tworooms'));
 });
 
 // Mogi #27: a member came straight from an earlier game, whose kart row was still there with its
@@ -3547,7 +3519,6 @@ test('a lineup that turned up but was never seated is voided without penalty', a
 	expect(struck).toEqual({ [bots[0]]: null, [bots[1]]: null, [bots[2]]: 'no_show' });
 
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('unseated'));
 });
 
 // A gathering lineup has to be visible from outside the lounge, or nobody turns up: the home
@@ -4030,13 +4001,12 @@ test('one account joining a tier twice at once ends up in one queue', async ({ b
 
 	for (const session of sessions)
 		await session.context().close();
-	await cleanupLoungeQueues(loungeBotPattern('heldjoin'));
 });
 
 // The mode vote is where players went missing, so it plays music from start to end - which the
 // game's own music switch does not stop, but the lounge's "Match alerts" switch does.
 test('the mode vote plays music until it is over, whatever the game\'s music setting', async ({ page }) => {
-	await cleanupLoungeQueues(loungeBotPattern('votemusic'));
+	await cleanupLoungeQueues();
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
 	const players = await createLoungeBots(4, 'votemusic');
 	const q: any = await sql(
@@ -4065,5 +4035,4 @@ test('the mode vote plays music until it is over, whatever the game\'s music set
 	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [q.insertId]);
 	await expect(page.locator('#lounge-tiers')).toBeVisible({ timeout: 15_000 });
 	await expect.poll(voteMusic).toEqual(['play', 'pause', 'play', 'pause']);
-	await cleanupLoungeQueues(loungeBotPattern('votemusic'));
 });

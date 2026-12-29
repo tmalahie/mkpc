@@ -12,9 +12,8 @@ import { BASE_URL } from './tests/helpers/environment';
  */
 export default defineConfig({
   testDir: './tests',
-  /* Remove fixtures left by a previous run, and again once this one is done. */
+  /* Refuse to run anywhere but on the throwaway site and database, and complete their data. */
   globalSetup: './tests/global-setup.ts',
-  globalTeardown: './tests/global-teardown.ts',
   /* Run tests in files in parallel */
   fullyParallel: true,
   /* Fail the build on CI if you accidentally left test.only in the source code. */

@@ -1,4 +1,4 @@
-import { Page, Locator, expect, request as apiRequest } from '@playwright/test';
+import { Page, Locator, expect } from '@playwright/test';
 import { inflateSync } from 'zlib';
 import { sql, holdLock } from './db';
 
@@ -9,44 +9,11 @@ import { sql, holdLock } from './db';
 export type Mode = 'race' | 'battle';
 
 const MODES = {
-  race: { table: 'circuits', upload: '/uploadCircuit.php', editor: '/draw.php', save: '/api/saveMap.php', play: '/map.php', suppr: '/api/suppr.php', file: 'map' },
-  battle: { table: 'arenes', upload: '/uploadCircuit.php?battle', editor: '/course.php', save: '/api/saveCourse.php', play: '/battle.php', suppr: '/api/clear.php', file: 'course' },
+  race: { table: 'circuits', upload: '/uploadCircuit.php', editor: '/draw.php', save: '/api/saveMap.php', play: '/map.php', file: 'map' },
+  battle: { table: 'arenes', upload: '/uploadCircuit.php?battle', editor: '/course.php', save: '/api/saveCourse.php', play: '/battle.php', file: 'course' },
 };
 
 export const IMAGE = { w: 600, h: 400 };
-const AUTHOR = 'e2e-complete-editor';
-const ADMIN = { pseudo: 'wargor', code: 'aaaa' };
-
-// Called by tests/global-cleanup.ts. Goes through the site's own delete endpoints, which
-// also remove the payload row and the uploaded image.
-export async function cleanupCompleteTracks(baseURL: string) {
-  // As the owner first, which this machine's address identifies: a deletion by a moderator is
-  // logged with a snapshot of the track. The moderator takes what another address created.
-  for (const asModerator of [false, true]) {
-    if (!(await leftTracks()).length) return;
-    const ctx = await apiRequest.newContext({ baseURL });
-    try {
-      if (asModerator) await ctx.post('/api/testcode.php', { form: ADMIN });
-      const token = (await (await ctx.get('/draw.php')).text()).match(/var csrf = "(\w+)"/)?.[1];
-      if (!token) throw new Error('cleanup could not get a csrf token from draw.php');
-      for (const { suppr, id } of await leftTracks())
-        await ctx.get(suppr, { params: { i: String(id), token } });
-    } finally {
-      await ctx.dispose();
-    }
-  }
-  const left = await leftTracks();
-  if (left.length) throw new Error('cleanup left ' + left.length + ' complete-mode tracks');
-}
-
-async function leftTracks(): Promise<{ suppr: string; id: number }[]> {
-  const tracks = [];
-  for (const { table, suppr } of Object.values(MODES)) {
-    for (const { id } of await sql('SELECT id FROM `' + table + '` WHERE auteur LIKE "e2e-%"'))
-      tracks.push({ suppr, id });
-  }
-  return tracks;
-}
 
 // Fails on what the editor would otherwise hide: restoreData() catches the errors of each tool
 // and only logs their stack, leaving a partially loaded track that looks fine.
@@ -85,8 +52,6 @@ export class CompleteEditor {
     }).finally(release);
     const id = Number(new URL(res.url()).searchParams.get('i'));
     expect(id, 'the upload should redirect to the editor of the new track, got ' + res.url()).toBeGreaterThan(0);
-    // Not published: the tag only puts the track in the scope of the cleanup
-    await sql('UPDATE `' + MODES[mode].table + '` SET auteur=? WHERE id=?', [AUTHOR, id]);
     return new CompleteEditor(page, mode, id);
   }
 
