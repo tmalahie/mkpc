@@ -21,6 +21,13 @@ function deleteCircuitFile($circuitImg) {
     if ($circuitImg->local)
         @unlink(CIRCUIT_BASE_PATH.$circuitImg->url);
 }
+function deleteCircuitFiles($circuitImg) {
+    deleteCircuitFile($circuitImg);
+    if (isset($circuitImg->lapOverrides)) {
+        foreach ($circuitImg->lapOverrides as $lapOverride)
+            deleteCircuitFile($lapOverride);
+    }
+}
 function getCircuitExt(&$path, $default='png') {
     $fileType = @mime_content_type($path);
     $extensions = array(
