@@ -3968,14 +3968,13 @@ function editLapOverride() {
 		closeLapOverrideOptions();
 		return;
 	}
+	var selectedOverride = lapOverrides[selectedLapOverride];
 	lapOverrides.splice(oldLapOverride, 1);
 	var newLapOverride = initLapOverride(opts, (opts.time === undefined) ? oldLapOverride : undefined);
-	if (oldLapOverride === selectedLapOverride)
+	if (selectedOverride === editingLapOverride)
 		selectedLapOverride = newLapOverride;
-	else if (newLapOverride > selectedLapOverride && oldLapOverride < selectedLapOverride)
-		selectedLapOverride--;
-	else if (newLapOverride <= selectedLapOverride && oldLapOverride > selectedLapOverride)
-		selectedLapOverride++;
+	else
+		selectedLapOverride = lapOverrides.indexOf(selectedOverride);
 	swapLapOverride(editingLapOverride, newLapOverride);
 	applyLapOverrideSelector();
 	assignLapOverrideSettings(newLapOverride, opts);

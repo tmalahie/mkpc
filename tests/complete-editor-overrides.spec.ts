@@ -313,8 +313,14 @@ test.describe('order of the overrides', () => {
     const lapWithInteractions = { main: {}, meta: { ...lap.meta, interactions: [2] } };
     await editor.seed({ ...trackPayload('race'), lapOverrides: [lapWithInteractions, lap2] });
     await editor.open();
-    await editor.tool('options');
-    await page.locator('#lapoverride-opener button').click();
+    // Select lap 2 and give it its own walls: they must stay on lap 2
+    await page.evaluate(() => {
+      const w = window as any;
+      w.selectLapOverride(2);
+      w.editorTools.walls.data = [];
+      w.lapOverrides[2].modesData.walls.isSet = true;
+    });
+    await page.evaluate(() => (window as any).showLapOverrideOptions());
     await page.locator('#lapoverride-btn-edit').click();
     await page.locator('#lapoverride-less-list').selectOption('1');
     await page.locator('button.lapoverride-less-edit').click();
@@ -325,23 +331,21 @@ test.describe('order of the overrides', () => {
     expect(lapOverrides.map((o: any) => o.meta.lap)).toEqual([2, undefined]);
     expect(lapOverrides[1].meta.zone).toEqual([[20, 30, 40, 50]]);
     expect(lapOverrides[1].meta.interactions).toEqual([1]);
+    expect(await page.evaluate(() => (window as any).selectedLapOverride)).toBe(1);
+    expect(lapOverrides.map((o: any) => o.meta.modes.length)).toEqual([1, 0]);
   });
 
   test('a new override interacts with the ones that were checked, even if it goes before them', async ({ page, baseURL }) => {
     const editor = await CompleteEditor.create(page, 'race', baseURL!);
     await editor.seed({ ...trackPayload('race'), lapOverrides: [time(2), time(5)] });
     await editor.open();
-    await page.evaluate(() => {
-      const w = window as any;
-      w.showLapOverrideAdd();
-      w.setOverrideTrigger('lap');
-    });
+    await editor.tool('options');
+    await page.locator('#lapoverride-opener button').click();
+    await page.locator('#lapoverride-btn-add').click();
     await page.locator('#lapoverride-laps-list').selectOption('1');
-    await page.evaluate(() => {
-      (document.getElementById('lapoverride-interactions-check') as HTMLInputElement).checked = true;
-      (document.querySelector('#lapoverride-interactions-list input[value="2"]') as HTMLInputElement).checked = true;
-      (window as any).addLapOverride();
-    });
+    await page.locator('#lapoverride-interactions-check').check();
+    await page.locator('#lapoverride-interactions-list input[value="2"]').check();
+    await page.locator('button.lapoverride-more-add').click();
     expect((await editor.save()).lapOverrides).toEqual([{ main: {}, meta: { lap: 1, modes: [], interactions: [3] } }, time(2), time(5)]);
   });
 });
