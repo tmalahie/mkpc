@@ -235,19 +235,32 @@ function checkItemLap(fSprite, opts) {
 	var nextCp = getNextCp({ tours: tours });
 	if (!fSprite.ailapc && !isAtRouteStart(fSprite, lMap))
 		fSprite.ailapc = 1;
-	if (fSprite.ailapc && enteredCheckpoint(lMap.checkpointCoords[nextCp], fSprite, opts) && !isItemMidLap(fSprite, lMap, nextOverride, tours)) {
-		tours++;
-		if (fSprite.ailapt) fSprite.ailapt = tours;
+	if (enteredCheckpoint(lMap.checkpointCoords[nextCp], fSprite, opts)) {
+		if (!fSprite.ailapc)
+			fSprite.ailapm = 1;
+		else if (!isItemMidLap(fSprite, lMap, nextOverride, tours)) {
+			tours++;
+			if (fSprite.ailapt) fSprite.ailapt = tours;
+			delete fSprite.ailapm;
+		}
 	}
 	var lapCount = tours-1;
 	if ((lapCount > nextOverride.lap) || (lapCount === nextOverride.lap && !nextOverride.cp)) {
 		incItemLap(lMap,fSprite,nextOverride);
 		return;
 	}
-	if (fSprite.ailap < nextOverride.lap) return;
+	if (isItemBeforeLap(fSprite, nextOverride.lap)) return;
 	if (!nextOverride.cp) return;
 	if (enteredCheckpoint(lMap.checkpointCoords[nextOverride.cp], fSprite, opts))
 		incItemLap(lMap,fSprite,nextOverride);
+}
+// `lap` starts at 0, and ailapt at 1. An item with ailapm crossed the finish line too early in its
+// route to tell whether it ended its lap (see isAtRouteStart), so it may be one lap further.
+// Items that don't know their lap rely on the override they are in.
+function isItemBeforeLap(fSprite, lap) {
+	if (!fSprite.ailapt) return fSprite.ailap < lap;
+	var maxLap = fSprite.ailapm ? fSprite.ailapt : fSprite.ailapt-1;
+	return maxLap < lap;
 }
 // After a route change, crossing the finish line only ends the lap once the item has left the
 // beginning of its new route
@@ -261,7 +274,7 @@ function isAtRouteStart(fSprite, lMap) {
 // the checkpoint): it would keep the previous override forever.
 function isItemMidLap(fSprite, lMap, nextOverride, tours) {
 	if (oMap.sections || !nextOverride.cp || nextOverride.lap !== tours-1) return false;
-	if (fSprite.ailap < nextOverride.lap) return false;
+	if (isItemBeforeLap(fSprite, nextOverride.lap)) return false;
 	return !(fSprite.aipoint >= 0) || routeCrossesCheckpoint(lMap.aipoints[fSprite.aimap], lMap.checkpointCoords[nextOverride.cp]);
 }
 function routeCrossesCheckpoint(aipoints, oBox) {
@@ -271,9 +284,10 @@ function routeCrossesCheckpoint(aipoints, oBox) {
 	});
 }
 function incItemLap(lMap,fSprite,nextOverride) {
-	// The end of the previous lap can be missed (see ailapc)
+	// The end of the previous lap wasn't counted
 	if (fSprite.ailapt === nextOverride.lap)
 		fSprite.ailapt++;
+	delete fSprite.ailapm;
 	var conditionOverrides = lMap.conditionOverrideIds;
 	if (conditionOverrides) {
 		updateItemLap(lMap,fSprite, function() {
