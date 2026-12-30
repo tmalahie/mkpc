@@ -933,8 +933,10 @@ $placeholderPath = 'images/pages/pixel.png';
 								$lastScore = $player['pts'];
 							}
 							$rowAttrs = '';
-							if ($isRanked && ($rank = lounge_rank_for_mmr($player['mmr'])) && $rank['color'])
-								$rowAttrs = ' class="top10_rank" title="'. htmlspecialchars($rank['label']) .'" style="--rank-bg:'. $rank['color'] .'bb;--rank-ink:'. lounge_rank_ink($rank['color']) .'"';
+							if ($isRanked && ($rank = lounge_rank_for_mmr($player['mmr'])) && $rank['color']) {
+								list($rankBg, $rankBgStripe) = lounge_rank_row_backgrounds($rank['color']);
+								$rowAttrs = ' class="top10_rank" title="'. htmlspecialchars($rank['label']) .'" style="--rank-bg:'. $rankBg .';--rank-bg-stripe:'. $rankBgStripe .';--rank-ink:'. lounge_rank_ink($rank['color']) .'"';
+							}
 							echo '<tr'. $rowAttrs .'><td class="top10position">'. $place .'</td><td><a href="profil.php?id='. $player['id'] .'">'. controlLength($player['nom'],20) .'</a></td><td>'. $player['pts'] .'</td></tr>';
 						}
 						?>

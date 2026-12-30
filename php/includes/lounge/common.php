@@ -469,6 +469,14 @@ function lounge_rank_ink($color) {
 	return ($luma > 150) ? '#000' : '#fff';
 }
 
+// A ladder row is the rank colour laid translucent over the table's background. Every other
+// row takes a second shade of it, as the other leaderboards stripe theirs: more opaque under
+// white text, more see-through under black, so it moves away from the text either way.
+function lounge_rank_row_backgrounds($color) {
+	$stripeAlpha = (lounge_rank_ink($color) === '#fff') ? 'e6' : '88';
+	return array($color .'bb', $color . $stripeAlpha);
+}
+
 // Shown the way Lorenzi's ladder shows it: whole points dropped, never rounded up, and a
 // change as the difference of the two ratings shown, so before + change = after on screen.
 function lounge_display_mmr($mmr) {
