@@ -92,13 +92,61 @@
 .cotxtmenu2 > div:hover {
 	background-color: #CCF;
 }
-.cotxtmenu2 > div > div {
+.cotxtmenu2 .copts {
 	position: absolute;
 	right: 5px;
 	top: 8px;
 	top: calc(6px + 0.1em);
 	font-size: 0.8em;
 	color: #666;
+}
+.cotxtmenu2 .codisabled, .cotxtmenu2 .codisabled:hover {
+	color: #999;
+	background-color: white;
+	cursor: default;
+}
+.cotxtmenu2 .cotiers {
+	display: none;
+	position: absolute;
+	right: 100%;
+	top: -1px;
+	background-color: white;
+	border: solid 1px black;
+}
+.cotxtmenu2 .coopen > .cotiers {
+	display: block;
+}
+@media (hover: hover) {
+	.cotxtmenu2 .coranked:not(.codisabled):hover > .cotiers {
+		display: block;
+	}
+}
+.cotiers > div {
+	min-width: 130px;
+	white-space: nowrap;
+	border-bottom: solid 1px gray;
+	color: black;
+	padding: 5px 10px;
+}
+.cotiers > div:last-child {
+	border-bottom: none;
+}
+.cotiers > div:hover {
+	background-color: #CCF;
+}
+.cotxtmenu2 .corecommended {
+	position: static;
+	display: inline-block;
+	margin-left: 10px;
+	color: #080;
+}
+/* no room on the left: the tiers open over the rows below */
+@media screen and (max-width: 520px) {
+	.cotxtmenu2 .cotiers {
+		right: -1px;
+		top: 100%;
+		z-index: 1;
+	}
 }
 #cotable .coselectable {
 	border-bottom: solid 1px #88C;

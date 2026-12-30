@@ -29,20 +29,36 @@ echo '],[';
 $colon = '';
 mysql_query('UPDATE `mkinvitations` SET connecte='. $timeStamp .' WHERE demandeur="'. $id .'" AND reponse=-1');
 mysql_query('DELETE FROM `mkinvitations` WHERE connecte <= '. ($timeStamp-30));
-$getDemandes = mysql_query('SELECT demandeur,battle FROM `mkinvitations` WHERE receveur="'. $id .'" AND reponse=-1');
+// A ranked invitation carries its tier, and the inviter's MMR in place of their points. The
+// lounge code is only loaded for one: this is polled every few seconds by every member.
+function invitation_tier_label($tierId) {
+	if (!$tierId)
+		return '';
+	include_once('../includes/lounge/common.php');
+	$tier = lounge_get_tier($tierId);
+	return $tier ? $tier['label'] : '';
+}
+$getDemandes = mysql_query('SELECT demandeur,battle,tier FROM `mkinvitations` WHERE receveur="'. $id .'" AND reponse=-1');
 while ($getDemande = mysql_fetch_array($getDemandes)) {
 	$pts_ = $getDemande['battle'] ? 'pts_battle':'pts_vs';
 	if ($getPseudo = mysql_fetch_array(mysql_query('SELECT j.nom,j.'.$pts_.' AS pts FROM `mkjoueurs` j WHERE j.id='. $getDemande['demandeur']))) {
-		echo $colon .'['. $getDemande['demandeur'].',"'. $getPseudo['nom'].'",'.$getPseudo['pts'].','. $getDemande['battle'] .']';
+		$tierId = intval($getDemande['tier']);
+		if ($tierId) {
+			include_once('../includes/lounge/common.php');
+			$inviterState = lounge_get_player_state($getDemande['demandeur']);
+			$getPseudo['pts'] = $inviterState['mmr'];
+		}
+		echo $colon .'['. $getDemande['demandeur'].',"'. $getPseudo['nom'].'",'.$getPseudo['pts'].','. $getDemande['battle'] .','. $tierId .','. json_encode(invitation_tier_label($tierId)) .']';
 		$colon = ',';
 	}
 }
 echo '],[';
 $colon = '';
-$getDemandes = mysql_query('SELECT receveur,reponse,message,battle FROM `mkinvitations` WHERE demandeur="'. $id .'" AND reponse!=-1');
+$getDemandes = mysql_query('SELECT receveur,reponse,message,battle,tier FROM `mkinvitations` WHERE demandeur="'. $id .'" AND reponse!=-1');
 while ($getDemande = mysql_fetch_array($getDemandes)) {
 	if ($getPseudo = mysql_fetch_array(mysql_query('SELECT nom FROM `mkjoueurs` WHERE id='. $getDemande['receveur']))) {
-		echo $colon .'['. $getDemande['receveur'].',"'. $getPseudo['nom'].'",'.$getDemande['reponse'].',"'. htmlspecialchars($getDemande['message']) .'",'. $getDemande['battle'] .']';
+		$tierId = intval($getDemande['tier']);
+		echo $colon .'['. $getDemande['receveur'].',"'. $getPseudo['nom'].'",'.$getDemande['reponse'].',"'. htmlspecialchars($getDemande['message']) .'",'. $getDemande['battle'] .','. $tierId .','. json_encode(invitation_tier_label($tierId)) .']';
 		$colon = ',';
 	}
 }

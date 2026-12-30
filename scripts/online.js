@@ -55,18 +55,137 @@ window.onblur = function() {
 	o_focused = false;
 };
 
-function o_inviteonline(memberID,battle) {
-	o_xhr("invitations.php", "j0="+ memberID + (battle ? "&battle":""), function(reponse) {
+function o_inviteonline(memberID,battle,tier) {
+	o_xhr("invitations.php", "j0="+ memberID + (battle ? "&battle":"") + (tier ? "&tier="+ tier:""), function(reponse) {
 		if (reponse == 1) {
-			var o_msgId = displayMsg(o_language ? "Invitation sent":"Invitation envoy&eacute;e", false);
-			if (o_msgId != -1) {
-				var o_msg = document.getElementById("comsg"+ o_msgId);
-				o_disappear(o_msg);
-			}
+			o_flashmsg(o_language ? "Invitation sent":"Invitation envoy&eacute;e");
+			return true;
+		}
+		if (reponse == 0) {
+			o_flashmsg(o_language ? "Invitation not sent: this tier is not open to both of you.":"Invitation non envoy&eacute;e&nbsp;: ce tier n'est pas ouvert &agrave; vous deux.");
 			return true;
 		}
 		return false;
 	});
+}
+
+function o_flashmsg(m) {
+	var o_msgId = displayMsg(m, false);
+	if (o_msgId != -1)
+		o_disappear(document.getElementById("comsg"+ o_msgId));
+}
+
+// The invited player's MMR, and the tiers open to both players; the invitation sends a player
+// into the queue of the tier picked, as the lounge's own Join button does.
+function o_rankedinvite(memberID, onSent) {
+	var o_ranked = document.createElement("div");
+	o_ranked.className = "coranked codisabled";
+	o_ranked.innerHTML = o_language ? "Ranked":"Class&eacute;";
+	var o_mmr = document.createElement("div");
+	o_mmr.className = "copts";
+	o_mmr.innerHTML = "...";
+	o_ranked.appendChild(o_mmr);
+	var o_tiers = document.createElement("div");
+	o_tiers.className = "cotiers";
+	o_ranked.appendChild(o_tiers);
+	o_ranked.onclick = function(e) {
+		e.stopPropagation();
+		if (!o_ranked.classList.contains("codisabled"))
+			o_ranked.classList.toggle("coopen");
+	};
+	o_xhr("lounge/invite-tiers.php", "player="+ memberID, function(reponse) {
+		var res;
+		try {
+			res = JSON.parse(reponse);
+		}
+		catch (e) {
+			return true;
+		}
+		if (!res.tiers)
+			return true;
+		if (!res.can_play) {
+			o_mmr.innerHTML = "";
+			o_ranked.title = o_language ? "This player cannot play ranked.":"Ce joueur ne peut pas jouer en classé.";
+			return true;
+		}
+		o_mmr.innerHTML = res.mmr +" MMR";
+		o_ranked.classList.remove("codisabled");
+		for (var i=0;i<res.tiers.length;i++) {
+			var tier = res.tiers[i];
+			var o_tier = document.createElement("div");
+			o_tier.textContent = tier.label;
+			if (tier.recommended) {
+				var o_recommended = document.createElement("div");
+				o_recommended.className = "copts corecommended";
+				o_recommended.innerHTML = o_language ? "Recommended":"Recommand&eacute;";
+				o_tier.appendChild(o_recommended);
+			}
+			if (tier.open) {
+				o_tier.onclick = (function(tierId) {
+					return function(e) {
+						e.stopPropagation();
+						o_inviteonline(memberID,0,tierId);
+						onSent();
+					};
+				})(tier.id);
+			}
+			else {
+				o_tier.className = "codisabled";
+				o_tier.title = o_language ? "This tier is not open to both of you.":"Ce tier n'est pas ouvert à vous deux.";
+				o_tier.onclick = function(e) {
+					e.stopPropagation();
+				};
+			}
+			o_tiers.appendChild(o_tier);
+		}
+		return true;
+	});
+	return o_ranked;
+}
+
+// Through the lounge's own join, which checks again that the player may queue in that tier.
+// Once in, the lounge's mini-player keeps them in the lineup on whatever page they are on.
+function o_joinrankedqueue(tier, tierLabel, onResult) {
+	o_xhr("lounge/join.php", "tier="+ tier, function(reponse) {
+		var res;
+		try {
+			res = JSON.parse(reponse);
+		}
+		catch (e) {
+			return false;
+		}
+		var alreadyIn = (res.error == "already_queued") && res.queue && (res.queue.tier == tier);
+		if (res.error && !alreadyIn) {
+			o_flashmsg(o_rankedjoinerror(res, tierLabel));
+			onResult(false);
+			return true;
+		}
+		try {
+			localStorage.setItem("lounge.queued", "1");
+		}
+		catch (e) {
+		}
+		if (window.mkLoungeWidget)
+			mkLoungeWidget.show();
+		o_flashmsg(o_language ? "You joined the <b>"+ tierLabel +"</b> queue.":"Vous avez rejoint la file du <b>"+ tierLabel +"</b>.");
+		onResult(true);
+		return true;
+	});
+}
+function o_rankedjoinerror(res, tierLabel) {
+	switch (res.error) {
+	case "rules_not_accepted":
+		return o_language ? 'Accept the <a href="lounge.php" target="_blank">lounge rules</a> first, then try again.':'Acceptez d\'abord les <a href="lounge.php" target="_blank">r&egrave;gles du lounge</a>, puis r&eacute;essayez.';
+	case "already_queued":
+		return o_language ? "Your mogi has gathered: you cannot join another tier.":"Votre mogi est r&eacute;uni&nbsp;: vous ne pouvez pas rejoindre un autre tier.";
+	case "not_eligible":
+		return o_language ? "Your MMR is not in this tier's range.":"Votre MMR n'est pas dans la plage de ce tier.";
+	case "banned":
+		if (res.banned_permanently)
+			return o_language ? "You are permanently banned from ranked.":"Vous &ecirc;tes banni d&eacute;finitivement du class&eacute;.";
+		return o_language ? "You are banned from ranked until "+ res.banned_until:"Vous &ecirc;tes banni du class&eacute; jusqu'au "+ res.banned_until;
+	}
+	return o_language ? "You cannot join the <b>"+ tierLabel +"</b> queue.":"Vous ne pouvez pas rejoindre la file du <b>"+ tierLabel +"</b>.";
 }
 
 function o_initdataset(o_div) {
@@ -207,6 +326,8 @@ function o_refreshtable() {
 									o_ctxtmenu2 = document.createElement("div");
 									o_ctxtmenu2.className = "cotxtmenu2";
 									o_ctxtmenu2.style.top = (o_ctxtmenu_y+30) +"px";
+									if (o_canPlayRanked)
+										o_ctxtmenu2.appendChild(o_rankedinvite(memberID, removeCtxtMenu));
 									var o_invitebattle = document.createElement("div");
 									o_invitebattle.innerHTML = o_language ? "Battle":"Bataille";
 									o_invitebattle.onclick = function() {
@@ -215,6 +336,7 @@ function o_refreshtable() {
 										e.stopPropagation();
 									}
 									var o_invitebattle_pts = document.createElement("div");
+									o_invitebattle_pts.className = "copts";
 									o_invitebattle_pts.innerHTML = "...";
 									o_invitebattle.appendChild(o_invitebattle_pts);
 									o_ctxtmenu2.appendChild(o_invitebattle);
@@ -226,6 +348,7 @@ function o_refreshtable() {
 										e.stopPropagation();
 									}
 									var o_invitevs_pts = document.createElement("div");
+									o_invitevs_pts.className = "copts";
 									o_invitevs_pts.innerHTML = "...";
 									o_invitevs.appendChild(o_invitevs_pts);
 									o_ctxtmenu2.appendChild(o_invitevs);
@@ -585,8 +708,12 @@ function o_notify_msg(key,pseudo,msg) {
 		b_notify("o_msg."+key,pseudo,msg);
 	}
 }
-function o_notify_online(key,pseudo,battle) {
-	if (!o_focused)
+function o_notify_online(key,pseudo,battle,tierLabel) {
+	if (o_focused)
+		return;
+	if (tierLabel)
+		b_notify("o_online."+key,pseudo, (o_language ? 'Wants to play a ranked mogi with you in '+ tierLabel +'.' : 'Propose de vous affronter sur un mogi class\xE9 dans le '+ tierLabel +'.'));
+	else
 		b_notify("o_online."+key,pseudo, (o_language ? 'Wants to play an online '+(battle?"battle":"race")+' with you.' : 'Propose de vous affronter sur une '+(battle?"bataille":"course")+' en ligne.'));
 }
 function o_newmsgsound() {
@@ -1010,6 +1137,7 @@ function o_getLanguage() {
 var o_loaded = false;
 var o_pseudo, o_language = +o_getLanguage();
 var o_online, o_active, oListJoueurs = new Array(), oDemandes = new Array(), oReponses = new Array(), oConvs = new Array(), oIgnores = new Array(), oLastActivities = {};
+var o_canPlayRanked = false;
 var o_handler;
 function o_loadOnline() {
 	if (o_loaded)
@@ -1065,6 +1193,7 @@ function o_loadOnline() {
 				});
 			}
 			oIgnores = oPseudoInfos[5];
+			o_canPlayRanked = !!oPseudoInfos[6];
 			o_xhr("coreload.php", "", function(reponse) {
 				if (reponse) {
 					var oJoueursInfos;
@@ -1114,16 +1243,16 @@ function indexOf0(a,elt) {
 	}
 	return null;
 }
-function inArray03(a,elt) {
+function inArray034(a,elt) {
 	for (var i=0;i<a.length;i++) {
-		if ((a[i][0] == elt[0]) && (a[i][3] == elt[3]))
+		if ((a[i][0] == elt[0]) && (a[i][3] == elt[3]) && (a[i][4] == elt[4]))
 			return true;
 	}
 	return false;
 }
-function inArray04(a,elt) {
+function inArray045(a,elt) {
 	for (var i=0;i<a.length;i++) {
-		if ((a[i][0] == elt[0]) && (a[i][4] == elt[4]))
+		if ((a[i][0] == elt[0]) && (a[i][4] == elt[4]) && (a[i][5] == elt[5]))
 			return true;
 	}
 	return false;
@@ -1317,11 +1446,11 @@ function o_alert(msg, onValid) {
 	}, 1);
 	return oMask;
 }
-function o_repond(dem,name,rep,elt,battle) {
+function o_repond(dem,name,rep,elt,battle,tier) {
 	o_prompt(rep ? (o_language ? "Send an additionnal message to "+ name +" (optional)":"Envoyer un message en compl\xE9ment (facultatif)") : (o_language ? "Send a message to explain your rejection (optional)":"Envoyer un message pour expliquer votre refus (facultatif)"),
 		o_language ? "Leave empty to send nothing":"Laisser vide pour ne rien envoyer",
 		function(msg) {
-			o_send_answer(dem,rep,msg,battle);
+			o_send_answer(dem,rep,msg,battle,tier);
 			deleteCross(elt);
 		});
 }
@@ -1358,10 +1487,36 @@ function o_disappear(o_msg,time) {
 	}
 	o_postfade(o_msg,time);
 }
-function o_send_answer(dem,rep,msg,battle) {
-	o_xhr("repond.php", "demande="+ dem +"&rep="+ rep +"&msg="+ encodeURIComponent(msg) + (battle ? "&battle":""), function(reponse) {
+function o_showrankedinvite(demande) {
+	var dem = demande[0], name = demande[1], mmr = demande[2], tier = demande[4], tierLabel = demande[5];
+	var o_msgId = displayMsg(o_language ? '<b>'+ name +'</b> ('+ mmr +' MMR) wants to play a <b>ranked mogi</b> with you in <b>'+ tierLabel +'</b><br /><input type="button" value="Accept" /> - <input type="button" value="Reject" />':'<b>'+ name +'</b> ('+ mmr +' MMR) propose de vous affronter sur un <b>mogi class&eacute;</b> dans le <b>'+ tierLabel +'</b><br /><input type="button" value="Accepter" /> - <input type="button" value="Refuser" />', true);
+	if (o_msgId == -1)
+		return;
+	var o_msg = document.getElementById("comsg"+ o_msgId);
+	var o_buttons = o_msg.getElementsByTagName("input");
+	o_buttons[0].onclick = function() {
+		var o_accept = this;
+		o_accept.disabled = true;
+		o_joinrankedqueue(tier, tierLabel, function(joined) {
+			o_accept.disabled = false;
+			if (joined) {
+				o_send_answer(dem,1,"",0,tier);
+				deleteCross(o_accept);
+			}
+		});
+	};
+	o_buttons[1].onclick = function() {
+		o_repond(dem,name,0,this,0,tier);
+	};
+	o_msg.getElementsByTagName("a")[0].onclick = function() {
+		o_send_answer(dem,0,"",0,tier);
+	};
+	o_notify_online(dem,name,0,tierLabel);
+}
+function o_send_answer(dem,rep,msg,battle,tier) {
+	o_xhr("repond.php", "demande="+ dem +"&rep="+ rep +"&msg="+ encodeURIComponent(msg) + (battle ? "&battle":"") + (tier ? "&tier="+ tier:""), function(reponse) {
 		if (reponse == 1) {
-			if (rep)
+			if (rep && !tier)
 				displayMsg(o_language ? 'Invitation accepted! <a href="online.php'+(battle?"?battle":"")+'">Click here</a> to go to the online mode!':'Demande accept&eacute;e&nbsp;! <a href="online.php'+(battle?"?battle":"")+'">Cliquez ici</a> pour acc&eacute;der au mode en ligne&nbsp;!', false);
 			return true;
 		}
@@ -1468,11 +1623,15 @@ function o_refresh() {
 				o_refreshtable();
 			var newDemandes = [];
 			for (var i=0;i<oJoueursInfos[1].length;i++) {
-				if (!inArray03(oDemandes,oJoueursInfos[1][i]))
+				if (!inArray034(oDemandes,oJoueursInfos[1][i]))
 					newDemandes.push(oJoueursInfos[1][i]);
 			}
 			for (var i=0;i<newDemandes.length;i++) {
 				o_updateactivity(newDemandes[i][0], 10);
+				if (newDemandes[i][4]) {
+					o_showrankedinvite(newDemandes[i]);
+					continue;
+				}
 				var o_msgId = displayMsg(o_language ? '<b>'+ newDemandes[i][1] +'</b> ('+ newDemandes[i][2] +' pt'+ ((newDemandes[i][2] != 1) ? 's':'') +') wants to play an online <b>'+(newDemandes[i][3]?"battle":"race")+'</b> with you<br /><input type="button" value="Accept" onclick="o_send_answer('+ newDemandes[i][0] +',1,\'\','+ newDemandes[i][3] +');deleteCross(this)" /> - <input type="button" value="Reject" onclick="o_repond('+ newDemandes[i][0] +',\''+ newDemandes[i][1] +'\',0,this,'+ newDemandes[i][3] +')" />':'<b>'+ newDemandes[i][1] +'</b> ('+ newDemandes[i][2] +' pt'+ ((newDemandes[i][2] != 1) ? 's':'') +') propose de vous affronter sur une <b>'+(newDemandes[i][3]?"bataille":"course")+'</b> en ligne<br /><input type="button" value="Accepter" onclick="o_send_answer('+ newDemandes[i][0] +',1,\'\','+ newDemandes[i][3] +');deleteCross(this)" /> - <input type="button" value="Refuser" onclick="o_repond('+ newDemandes[i][0] +',\''+ newDemandes[i][1] +'\',0,this,'+ newDemandes[i][3] +')" />', true);
 				if (o_msgId != -1) {
 					var cross = document.getElementById("comsg"+ o_msgId).getElementsByTagName("a")[0];
@@ -1489,22 +1648,39 @@ function o_refresh() {
 			oDemandes = oJoueursInfos[1];
 			var newReponses = [];
 			for (var i=0;i<oJoueursInfos[2].length;i++) {
-				if (!inArray04(oReponses,oJoueursInfos[2][i]))
+				if (!inArray045(oReponses,oJoueursInfos[2][i]))
 					newReponses.push(oJoueursInfos[2][i]);
 			}
 			for (var i=0;i<newReponses.length;i++) {
 				var a_active = o_active;
 				o_active = 1;
-				var o_msgId = displayMsg(newReponses[i][2] ? (o_language ? newReponses[i][1] +' <b>accepted</b> your invitation'+ (newReponses[i][3] ? ' with the following messaage: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'! ') +'<a href="online.php'+(newReponses[i][4]?'?battle':'')+'">Click here</a> to go to the online mode!':newReponses[i][1] +'</b> a <b>accept&eacute;</b> votre demande'+ (newReponses[i][3] ? ' avec le message suivant&nbsp;: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'&nbsp;! ') +'<a href="online.php'+(newReponses[i][4]?'?battle':'')+'">Cliquez ici</a> pour acc&eacute;der au mode en ligne&nbsp;!'):(o_language ? 'Sorry, '+ newReponses[i][1] +' <b>rejected</b> your invitation'+ (newReponses[i][3] ? ' for the following reason: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'...'):'Dommage, '+ newReponses[i][1] +' a <b>refus&eacute;</b> votre demande'+ (newReponses[i][3] ? ' pour la raison suivante&nbsp;: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'...')), true);
-				var cross = document.getElementById("comsg"+ o_msgId).getElementsByTagName("a")[0];
+				var tierLabel = newReponses[i][6];
+				var o_msgId = (newReponses[i][2] && newReponses[i][5]) ? displayMsg(o_language ? newReponses[i][1] +' <b>accepted</b> your invitation! <a href="#null" class="cojoinranked">Click here</a> to join the <b>'+ tierLabel +'</b> queue!':newReponses[i][1] +' a <b>accept&eacute;</b> votre demande&nbsp;! <a href="#null" class="cojoinranked">Cliquez ici</a> pour rejoindre la file du <b>'+ tierLabel +'</b>&nbsp;!', true) : displayMsg(newReponses[i][2] ? (o_language ? newReponses[i][1] +' <b>accepted</b> your invitation'+ (newReponses[i][3] ? ' with the following messaage: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'! ') +'<a href="online.php'+(newReponses[i][4]?'?battle':'')+'">Click here</a> to go to the online mode!':newReponses[i][1] +'</b> a <b>accept&eacute;</b> votre demande'+ (newReponses[i][3] ? ' avec le message suivant&nbsp;: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'&nbsp;! ') +'<a href="online.php'+(newReponses[i][4]?'?battle':'')+'">Cliquez ici</a> pour acc&eacute;der au mode en ligne&nbsp;!'):(o_language ? 'Sorry, '+ newReponses[i][1] +' <b>rejected</b> your invitation'+ (newReponses[i][3] ? ' for the following reason: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'...'):'Dommage, '+ newReponses[i][1] +' a <b>refus&eacute;</b> votre demande'+ (newReponses[i][3] ? ' pour la raison suivante&nbsp;: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'...')), true);
+				var o_msg = document.getElementById("comsg"+ o_msgId);
+				var cross = o_msg.getElementsByTagName("a")[0];
 				o_initdataset(cross);
 				cross.dataset.member = newReponses[i][0];
 				cross.dataset.battle = newReponses[i][4]?1:"";
+				cross.dataset.tier = newReponses[i][5] || "";
 				cross.onclick = function() {
-					o_xhr("markasseen.php", "member="+ this.dataset.member + (this.dataset.member?"&battle":""), function(res) {
+					o_xhr("markasseen.php", "member="+ this.dataset.member + (this.dataset.battle?"&battle":"") + (this.dataset.tier?"&tier="+ this.dataset.tier:""), function(res) {
 						return (res == 1);
 					});
 				};
+				var o_joinranked = o_msg.getElementsByClassName("cojoinranked")[0];
+				if (o_joinranked) {
+					o_joinranked.onclick = (function(cross, tier, tierLabel) {
+						return function() {
+							o_joinrankedqueue(tier, tierLabel, function(joined) {
+								if (joined) {
+									cross.onclick();
+									eval(cross.href);
+								}
+							});
+							return false;
+						};
+					})(cross, newReponses[i][5], tierLabel);
+				}
 				o_active = a_active;
 			}
 			oReponses = oJoueursInfos[2];

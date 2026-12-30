@@ -56,6 +56,8 @@ define('LOUNGE_CONFIRM_GRACE_SECONDS', 120);
 define('LOUNGE_MIN_ACCOUNT_AGE_DAYS', 14);
 define('LOUNGE_MIN_VS_POINTS', 10000);
 define('LOUNGE_DISCORD_INVITE', 'https://discord.gg/TNspje9Ykb');
+// The tier staff recommend when one player invites another from the online chat.
+define('LOUNGE_RECOMMENDED_INVITE_TIER', 'B');
 // A mogi is 12 races of ~3 minutes. Past this it is not being played any more, whatever
 // the race counter says.
 define('LOUNGE_MATCH_MAX_MINUTES', 120);
@@ -663,6 +665,36 @@ function lounge_has_accepted_rules($playerId) {
 
 function lounge_accept_rules($playerId) {
 	lounge_upsert_player($playerId, array('rules_accepted_at' => 'NOW()'), 'rules_accepted_at=IFNULL(rules_accepted_at, NOW())');
+}
+
+// Whether ranked can be offered to a player: the entry criteria, and no ban from it. The rules
+// tick is asked for in the lounge itself.
+function lounge_can_play($playerId) {
+	if (!lounge_is_eligible($playerId))
+		return false;
+	$ban = lounge_player_ban($playerId);
+	return !$ban['until'];
+}
+
+// The tiers of an invitation from the online chat: one is open when both players could queue in it.
+function lounge_invite_tiers($inviterId, $inviteeId) {
+	$open = lounge_can_play($inviterId) && lounge_can_play($inviteeId);
+	if ($open) {
+		$inviter = lounge_get_player_state($inviterId);
+		$invitee = lounge_get_player_state($inviteeId);
+	}
+	$tiers = array();
+	$res = mysql_query('SELECT id, code, label, min_mmr, max_mmr FROM `mklounge_tiers` ORDER BY ordering');
+	while ($tier = mysql_fetch_array($res)) {
+		$tierOpen = $open && lounge_tier_eligible($tier, $inviter['mmr']) && lounge_tier_eligible($tier, $invitee['mmr']);
+		$tiers[] = array(
+			'id' => intval($tier['id']),
+			'label' => $tier['label'],
+			'open' => $tierOpen,
+			'recommended' => $tierOpen && ($tier['code'] === LOUNGE_RECOMMENDED_INVITE_TIER)
+		);
+	}
+	return $tiers;
 }
 
 function lounge_access_requirements() {
