@@ -1,4 +1,20 @@
 <?php
+function isTrackPayload($payload) {
+    if (!isTrackPart($payload))
+        return false;
+    if (!isset($payload->lapOverrides))
+        return true;
+    if (!is_array($payload->lapOverrides))
+        return false;
+    foreach ($payload->lapOverrides as $lapOverride) {
+        if (!isTrackPart($lapOverride) || !isset($lapOverride->meta) || !is_object($lapOverride->meta))
+            return false;
+    }
+    return true;
+}
+function isTrackPart($part) {
+    return is_object($part) && isset($part->main) && is_object($part->main);
+}
 function getNewImgData($data, &$circuit) {
     $circuitImg = json_decode($circuit['img_data']);
     if (isset($data->imgOverrides) && isset($circuitImg->lapOverrides)) {
