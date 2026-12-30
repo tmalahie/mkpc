@@ -938,7 +938,8 @@ CREATE TABLE `mkinvitations` (
   `connecte` int(10) unsigned NOT NULL,
   `message` text NOT NULL,
   `battle` tinyint(1) NOT NULL,
-  PRIMARY KEY (`demandeur`,`receveur`,`battle`)
+  `tier` int(10) unsigned NOT NULL DEFAULT 0 INVISIBLE,
+  PRIMARY KEY (`demandeur`,`receveur`,`battle`,`tier`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -2484,3 +2485,4 @@ INSERT INTO mkmigrations SET name="20261223-1900-online-sync-order.sql";
 INSERT INTO mkmigrations SET name="20261224-1200-translatable-awards.php";
 INSERT INTO mkmigrations SET name="20261225-1800-lounge-strike-notices.sql";
 INSERT INTO mkmigrations SET name="20261227-1800-lounge-wins-by-result.sql";
+INSERT INTO mkmigrations SET name="20261230-1200-ranked-invitations.sql";

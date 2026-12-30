@@ -317,8 +317,10 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 							});
 						}
 					}
-					if (isOnline && isRanked && !shareLink.key)
-						openLoungeOverlay({ perso: strPlayer[0] });
+					if (isOnline && isRanked && !shareLink.key) {
+						openLoungeOverlay({ perso: strPlayer[0], joinTier: loungeJoinTier });
+						loungeJoinTier = null;
+					}
 					else if (isOnline) {
 						var shownOptions = {};
 						var autoAcceptedRules = {

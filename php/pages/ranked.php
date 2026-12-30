@@ -18,4 +18,4 @@ if (!$multicup) {
 	exit;
 }
 
-header('Location: online.php?mid='. $multicup .'&ranked');
+header('Location: online.php?mid='. $multicup .'&ranked'. (isset($_GET['jointier']) ? '&jointier='. intval($_GET['jointier']) : ''));

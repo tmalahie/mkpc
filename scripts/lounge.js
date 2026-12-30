@@ -1499,6 +1499,7 @@
 			return;
 		}
 		renderTiers(data.tiers);
+		joinInvitedTier();
 		if (data.live && data.live.length)
 			container.appendChild(liveMatchCard(data.live, mId, data.multicup_id));
 		renderVoidNotice(container, data.voided);
@@ -1781,10 +1782,23 @@
 	}
 
 	function onJoinClick() {
+		joinTier(this.getAttribute('data-tier'), this);
+	}
+
+	// Sent here by an invitation accepted in the online chat: the player joins its tier as soon
+	// as they could click its Join button, so once past the rules and the access checks.
+	var invitedTier = mJoinTier;
+	function joinInvitedTier() {
+		if (!invitedTier) return;
+		var tierId = invitedTier;
+		invitedTier = null;
+		joinTier(tierId, null);
+	}
+
+	function joinTier(tierId, btn) {
 		if (actionInFlight) return;
-		var tierId = this.getAttribute('data-tier');
 		actionInFlight = true;
-		this.disabled = true;
+		if (btn) btn.disabled = true;
 		var body = 'tier=' + encodeURIComponent(tierId);
 		if (mPerso)
 			body += '&perso=' + encodeURIComponent(mPerso);
@@ -2825,6 +2839,7 @@
 			if (data && data.queue) {
 				applyQueue(data);
 				switchView('waiting');
+				joinInvitedTier();
 			} else {
 				setQueuedHint(false);
 				switchView('tiers');

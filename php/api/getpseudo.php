@@ -42,6 +42,8 @@ if ($id) {
 			$v = ',';
 		}
 		echo ']';
+		include('../includes/lounge/common.php');
+		echo ','. (lounge_can_play($id) ? 1:0);
 		echo ']';
 		mysql_query('DELETE FROM `mkconnectes` WHERE id="'. $id .'"');
 		if ($getPseudo['online'] > 0) {
