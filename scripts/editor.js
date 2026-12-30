@@ -4172,11 +4172,14 @@ function getCheckedLapInteractions() {
 }
 function removeLapOverride() {
 	var $select = document.getElementById("lapoverride-less-list");
-	var lapKey = $select.value;
-	if ((selectedLapOverride == lapKey) || (selectedLapOverride >= lapOverrides.length-1))
+	var lapKey = +$select.value;
+	if (selectedLapOverride === lapKey)
 		selectLapOverride(0);
+	var selectedOverride = lapOverrides[selectedLapOverride];
 	lapOverrides.splice(lapKey,1);
+	selectedLapOverride = lapOverrides.indexOf(selectedOverride);
 	applyLapOverrideSelector();
+	updateEditorImg();
 	closeLapOverrideOptions();
 	changes = true;
 }

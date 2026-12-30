@@ -508,6 +508,39 @@ test.describe('order of the overrides', () => {
   });
 });
 
+test.describe('deleting an override', () => {
+  // Each override has its own walls, to tell them apart
+  const wall = (x: number) => [[x, 100, 50, 30]];
+  const override = (seconds: number, x: number) => ({ main: {}, collision: wall(x), meta: { time: seconds * 1000, modes: ['walls'] } });
+  const [first, second, third] = [override(2, 100), override(5, 200), override(8, 300)];
+
+  for (const { name, selected, deleted, left, nowSelected } of [
+    { name: 'one before the selected one', selected: 2, deleted: 1, left: [second, third], nowSelected: 1 },
+    { name: 'one before the selected one, which is the last', selected: 3, deleted: 1, left: [second, third], nowSelected: 2 },
+    { name: 'one after the selected one', selected: 2, deleted: 3, left: [first, second], nowSelected: 2 },
+    { name: 'the selected one', selected: 2, deleted: 2, left: [first, third], nowSelected: 0 },
+  ]) {
+    test(`${name}: the others keep their content`, async ({ page, baseURL }) => {
+      const editor = await CompleteEditor.create(page, 'race', baseURL!);
+      const payload = { ...trackPayload('race'), lapOverrides: [first, second, third] };
+      await editor.seed(payload);
+      await editor.open();
+      const selector = page.locator('#lapoverride-current-value');
+      await selector.selectOption(String(selected));
+      await page.evaluate(() => (window as any).showLapOverrideOptions());
+      await page.locator('#lapoverride-btn-remove').click();
+      await page.locator('#lapoverride-less-list').selectOption(String(deleted));
+      await page.locator('button.lapoverride-less-delete').click();
+
+      await expect(selector).toHaveValue(String(nowSelected));
+      const saved = await editor.save();
+      expect(saved.lapOverrides).toEqual(left);
+      expect(saved.collision).toEqual(payload.collision);
+      expect(editor.errors).toEqual([]);
+    });
+  }
+});
+
 test('reports a tool that fails to load', async ({ page, baseURL }) => {
   const { collision, ...payload } = trackPayload('race');
   const editor = await CompleteEditor.create(page, 'race', baseURL!);
