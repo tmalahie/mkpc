@@ -237,7 +237,7 @@ function checkItemLap(fSprite, opts) {
 		fSprite.ailapc = 1;
 	if (enteredCheckpoint(lMap.checkpointCoords[nextCp], fSprite, opts)) {
 		if (!fSprite.ailapc)
-			fSprite.ailapm = !fSprite.ailapm; // going back and forth over the line cancels out
+			fSprite.ailapm = fSprite.ailapm ? 0 : 1; // going back and forth over the line cancels out
 		else if (!isItemMidLap(fSprite, lMap, nextOverride, tours)) {
 			tours++;
 			if (fSprite.ailapt) fSprite.ailapt = tours;
