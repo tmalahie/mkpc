@@ -216,6 +216,7 @@ function handlePlayerFinish(getId, lapTimer, lMap) {
 
 
 function handleEndRace() {
+	showElapsedTimerAfterCountdown();
 	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("raceEnd", {race: iRaceCount, online: false});
 	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "results"});
 	if (bMusic||iSfx)

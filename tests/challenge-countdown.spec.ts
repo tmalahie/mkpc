@@ -74,6 +74,29 @@ test('a time-limited challenge counts down to a red zero, and the finish shows t
   });
 });
 
+test('a battle with a time limit ends on the elapsed time, not the red zero', async ({ page }) => {
+  await page.goto('/mariokart.php');
+  await page.waitForFunction(() => (window as any).mkDevEvents.some((e: any) => e.type === 'screen'));
+  await page.evaluate(() => (window as any).mkDevEval(`
+    challenges.track[getMapId(oMaps.map57)] = {list: [{
+      id: -1, status: "active", clkey: "e2e",
+      data: {goal: {type: "finish_arena"}, constraints: [{type: "time", value: 1}]}
+    }]};
+  `));
+  await page.evaluate(() => (window as any).mkDev.startRace({ mode: 'BB', map: 57, challenge: -1 }));
+  await page.waitForFunction(() => (window as any).mkDevEvents.some((e: any) => e.type === 'raceStart'));
+  const timer = page.locator('#temps0');
+  await expect(timer).toHaveClass(/timer-expired/, { timeout: 6000 });
+  await expect(timer).toHaveText(`0'00"000`);
+
+  await page.evaluate(() => (window as any).mkDevEval('for (var i=1;i<aKarts.length;i++) aKarts[i].loose = true'));
+  await page.waitForFunction(() => (window as any).mkDevEvents.some((e: any) => e.type === 'raceEnd'));
+  const raceTime = await page.evaluate(() => (window as any).mkDevEval('getActualGameTimeMS()'));
+  expect(raceTime).toBeGreaterThan(1000);
+  await expect(timer).not.toHaveClass(/timer-expired/);
+  expect(timerMS(await timer.innerText())).toBe(raceTime);
+});
+
 test('a race without a time limit keeps the normal chrono', async ({ browser }) => {
   const page = await newMember(browser);
   await loginAs(page.request, CHALLENGER.name, CHALLENGER.password);

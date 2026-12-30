@@ -13,6 +13,10 @@ function showRaceTimer(timeMS) {
 	}
 	setTimerDisplay(timeStr(Math.max(timeLimitMS-timeMS, 0)), timeMS > timeLimitMS);
 }
+function showElapsedTimerAfterCountdown() {
+	if (getChallengeTimeLimitMS() != null)
+		showTimer(getActualGameTimeMS());
+}
 function setTimerDisplay(tps, expired) {
 	for (var i=0;i<strPlayer.length;i++) {
 		var oTemps = document.getElementById("temps"+i);
