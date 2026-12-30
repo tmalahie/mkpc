@@ -106,6 +106,11 @@ test('a ranked invitation takes both players to the character screen, then into 
 	await expect(accepted).toBeVisible({ timeout: 15000 });
 	await expect(accepted).toContainText('Click here to join the Tier B queue!');
 
+	// the inviter may take their time: the invitation outlives the chat's 30-second cleanup
+	await sql(`UPDATE mkinvitations SET connecte = connecte - 25 WHERE demandeur = ?`, [inviter]);
+	await inviterPage.waitForTimeout(10000);
+	expect(await sql(`SELECT reponse FROM mkinvitations WHERE demandeur = ?`, [inviter])).toEqual([{ reponse: 1 }]);
+
 	const inviteeLounge = await followToLounge(inviteePage, acceptedHere.locator('a[href*="jointier"]'));
 	await expect(inviteeLounge.locator('#lounge-queueup')).toBeVisible({ timeout: 15000 });
 	expect(await queuedTier(invitee)).toEqual(['B:mario']);

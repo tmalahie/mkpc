@@ -27,7 +27,8 @@ while ($player = mysql_fetch_array($getConnectes)) {
 }
 echo '],[';
 $colon = '';
-mysql_query('UPDATE `mkinvitations` SET connecte='. $timeStamp .' WHERE demandeur="'. $id .'" AND reponse=-1');
+// An accepted ranked invitation stays until the inviter follows its link to the queue, or closes it.
+mysql_query('UPDATE `mkinvitations` SET connecte='. $timeStamp .' WHERE demandeur="'. $id .'" AND (reponse=-1 OR (reponse=1 AND tier>0))');
 mysql_query('DELETE FROM `mkinvitations` WHERE connecte <= '. ($timeStamp-30));
 // A ranked invitation carries its tier, and the inviter's MMR in place of their points. The
 // lounge code is only loaded for one: this is polled every few seconds by every member.
