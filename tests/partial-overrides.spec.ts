@@ -1,5 +1,5 @@
 import { test, expect, Page } from '@playwright/test';
-import { CompleteEditor, Mode } from './helpers/complete-editor';
+import { CompleteEditor, IMAGE, Mode } from './helpers/complete-editor';
 import { trackPayload } from './helpers/complete-payloads';
 
 const { resolveShapes, applyShapePatches } = require('../scripts/mk/shape-patches.js');
@@ -405,6 +405,24 @@ test.describe('in the editor', () => {
       await page.locator('#offroad-transfer button', { hasText: 'Submit' }).click();
       expect((await editor.save()).lapOverrides[0].horspistesPatch).toEqual(patch);
     });
+
+  for (const mode of MODES) {
+    test(`${mode}: rotating the image works in an override that was just enabled with two custom off-road types`, async ({ page, baseURL }) => {
+      await openWithCustomOffroad(page, baseURL!, mode, { 'custom-7': [mud7], 'custom-9': [mud9] }, zone([]));
+      await select(page, 1);
+      await editor.tool('offroad');
+      await enable(page);
+      // Without going through the first custom type
+      await page.locator('#offroad-type').selectOption('5');
+      await editor.clicks([300, 200], [320, 210]);
+      await page.evaluate(() => (window as any).rotateImg(2));
+      const saved = await editor.save();
+      // Saved sizes are 1 px less than the real ones
+      const halfTurn = ([x, y, w, h]: number[]) => [IMAGE.w - x - (w + 1), IMAGE.h - y - (h + 1), w, h];
+      expect(saved.horspistes).toMatchObject({ 'custom-7': [halfTurn(mud7)], 'custom-9': [halfTurn(mud9)] });
+      expect(saved.lapOverrides[0].horspistesPatch).toEqual({ 'custom-9': { add: [halfTurn(drawn)] } });
+    });
+  }
 
   test('switches between partial changes and full replacement', async ({ page, baseURL }) => {
     await open(page, baseURL!, 'race', zone(['walls'], { collisionPatch: { remove: [0], edit: { 1: [200, 150, 40, 30] }, add: [[400, 100, 20, 30]], addProps: { 0: { z: 3 } } } }));
