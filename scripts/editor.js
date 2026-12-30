@@ -4179,9 +4179,7 @@ function populateConditionList(conditionListId, requiredOverrides) {
 }
 function openZoneEditor(source) {
 	var theme = document.getElementById("theme-selector").getValue();
-	var overrideImg = editingLapOverride && editingLapOverride.imgData;
-	var imgParam = overrideImg ? "&img="+encodeURIComponent(overrideImg.src) : "";
-	window.open("overrideZone.php?page="+(isBattle?"battle":"map")+"&i="+circuitId+"&theme="+theme+"&source="+source+imgParam,'chose','scrollbars=1, resizable=1, width=800, height=600');
+	window.open("overrideZone.php?page="+(isBattle?"battle":"map")+"&i="+circuitId+"&theme="+theme+"&source="+source,'chose','scrollbars=1, resizable=1, width=800, height=600');
 }
 function getZoneDataInput(editorSource) {
 	switch (editorSource) {
@@ -4209,7 +4207,28 @@ function loadZoneData(editorType,editorSource) {
 	var zoneMetaRaw = getZoneMetadataInput(editorSource).value;
 	var data = zoneDataRaw ? JSON.parse(zoneDataRaw) : [];
 	var meta = zoneMetaRaw ? JSON.parse(zoneMetaRaw) : {};
-	return { data: data, meta: meta };
+	return { data: data, meta: meta, images: getZoneEditorImages(editorSource) };
+}
+// The images that can be shown behind the zones. The base one has no src: the zone editor already has it
+function getZoneEditorImages(editorSource) {
+	var images = [{ label: language ? "Base track" : "Circuit de base" }];
+	for (var lapKey=1;lapKey<lapOverrides.length;lapKey++) {
+		var src = getOwnOverrideImgSrc(lapOverrides[lapKey]);
+		if (!src) continue;
+		images.push({
+			label: getLapOverrideLabel(lapKey),
+			src: src,
+			// The player leaves the override from its own image, but can enter it from any other
+			selected: (editorSource === "override_end") && (lapOverrides[lapKey] === editingLapOverride)
+		});
+	}
+	return images;
+}
+function getOwnOverrideImgSrc(lapOverride) {
+	if (!lapOverride.imgData) return null;
+	var overrideRef = lapOverride.imgData.data.overrideRef;
+	if (!overrideRef) return lapOverride.imgData.src;
+	return overrideRef.imgData ? overrideRef.imgData.src : null;
 }
 function showInteractionsHelp() {
 	alert(language ? "If checked, other players can't collide with you or hit you with items unless they are in same override as you." : "Si coché, les autres joueurs ne peuvent pas entrer en collision avec vous ou vous toucher avec des objets lorsqu'ils ne sont pas dans le même modificateur.");
@@ -4471,21 +4490,22 @@ function editLapOverride() {
 		closeLapOverrideOptions();
 		return;
 	}
+	var selectedOverride = lapOverrides[selectedLapOverride];
 	lapOverrides.splice(oldLapOverride, 1);
-	var newLapOverride = initLapOverride(opts, oldLapOverride);
-	if (oldLapOverride === selectedLapOverride)
+	var newLapOverride = initLapOverride(opts, (opts.time === undefined) ? oldLapOverride : undefined);
+	if (selectedOverride === editingLapOverride)
 		selectedLapOverride = newLapOverride;
-	else if (newLapOverride > selectedLapOverride && oldLapOverride < selectedLapOverride)
-		selectedLapOverride--;
-	else if (newLapOverride <= selectedLapOverride && oldLapOverride > selectedLapOverride)
-		selectedLapOverride++;
+	else
+		selectedLapOverride = lapOverrides.indexOf(selectedOverride);
 	swapLapOverride(editingLapOverride, newLapOverride);
 	applyLapOverrideSelector();
 	assignLapOverrideSettings(newLapOverride, opts);
 	closeLapOverrideOptions();
 	changes = true;
 }
+// The checkboxes hold positions in lapOverrides: read them before the list changes
 function assignLapOverrideOpts(opts) {
+	opts.interactions = getCheckedLapInteractions();
 	var $select = document.getElementById("lapoverride-laps-list");
 	var $checkbox = document.getElementById("lapoverride-checkpoints-check");
 	var $select2 = document.getElementById("lapoverride-checkpoints-list");
@@ -4668,17 +4688,20 @@ function getLostIds(key,data) {
 function assignLapOverrideSettings(lapId, opts) {
 	var lapOverride = lapOverrides[lapId];
 	lapOverride.requiredOverrides = opts.requiredOverrides;
-	var $checkbox = document.getElementById("lapoverride-interactions-check");
-	if (!$checkbox.checked) {
+	if (opts.interactions)
+		lapOverride.interactions = opts.interactions;
+	else
 		delete lapOverride.interactions;
-		return;
-	}
-	lapOverride.interactions = [];
+}
+function getCheckedLapInteractions() {
+	if (!document.getElementById("lapoverride-interactions-check").checked) return;
+	var interactions = [];
 	var $checkboxes = document.querySelectorAll('#lapoverride-interactions-list input[type="checkbox"]');
 	for (var i=0;i<$checkboxes.length;i++) {
 		if ($checkboxes[i].checked)
-			lapOverride.interactions.push(lapOverrides[$checkboxes[i].value]);
+			interactions.push(lapOverrides[$checkboxes[i].value]);
 	}
+	return interactions;
 }
 function removeLapOverride() {
 	var $select = document.getElementById("lapoverride-less-list");
@@ -4825,7 +4848,9 @@ function restoreLapOverride(newLapOverride) {
 		editorTool.data = nextSelectedData[key].data;
 	}
 }
-function initLapOverride(meta, oldLapOverride) {
+// Lap overrides always come first, sorted by lap. `position` is where to put any other one in the
+// list: without it, a time override is sorted by time and the others go last.
+function initLapOverride(meta, position) {
 	var newLapOverride = 0;
 	if (meta.lap !== undefined) {
 		while (newLapOverride < lapOverrides.length) {
@@ -4837,6 +4862,10 @@ function initLapOverride(meta, oldLapOverride) {
 			newLapOverride++;
 		}
 	}
+	else if (position !== undefined) {
+		var nbLapOverrides = lapOverrides.filter(function(lapOverride) { return lapOverride.lap !== undefined; }).length;
+		newLapOverride = Math.max(position, nbLapOverrides);
+	}
 	else if (meta.time !== undefined) {
 		while (newLapOverride < lapOverrides.length) {
 			var lapOverride = lapOverrides[newLapOverride];
@@ -4845,10 +4874,8 @@ function initLapOverride(meta, oldLapOverride) {
 			newLapOverride++;
 		}
 	}
-	else if (meta.zone !== undefined)
-		newLapOverride = (oldLapOverride === undefined) ? lapOverrides.length : oldLapOverride;
-	else if (meta.challenge !== undefined)
-		newLapOverride = (oldLapOverride === undefined) ? lapOverrides.length : oldLapOverride;
+	else
+		newLapOverride = lapOverrides.length;
 	lapOverrides.splice(newLapOverride, 0, {
 		lap: meta.lap,
 		checkpoint: meta.cp,
@@ -6042,15 +6069,16 @@ function restoreData(payload) {
 	if (!payload) return;
 	if (payload.lapOverrides) {
 		storeCurrentLapOverride();
-		var lapKeys = [];
+		// Indexed like the saved references: 0 is the base track, the overrides start at 1
+		var savedOverrides = [lapOverrides[0]];
 		for (var i=0;i<payload.lapOverrides.length;i++) {
 			var lapOverride = payload.lapOverrides[i];
 			var lapModes = lapOverride.meta.modes;
 			var lapOpts = Object.assign({
 				imgData: imgData.lapOverrides && imgData.lapOverrides[i+1],
 			}, lapOverride.meta);
-			var lapKey = initLapOverride(lapOpts);
-			lapKeys[i] = lapKey;
+			var lapKey = initLapOverride(lapOpts, lapOverrides.length);
+			savedOverrides.push(lapOverrides[lapKey]);
 			var lapModesData = lapOverrides[lapKey].modesData;
 			for (var j=0;j<lapModes.length;j++) {
 				var key = lapModes[j];
@@ -6073,28 +6101,27 @@ function restoreData(payload) {
 				var lapInteractionsData = [];
 				for (var j=0;j<lapInteractions.length;j++) {
 					var interactionId = lapInteractions[j];
-					lapInteractionsData.push(lapOverrides[interactionId]);
+					lapInteractionsData.push(savedOverrides[interactionId]);
 				}
-				var lapKey = lapKeys[i];
-				lapOverrides[lapKey].interactions = lapInteractionsData;
+				savedOverrides[i+1].interactions = lapInteractionsData;
 			}
 			var lapRequiredOverrides = lapOverride.meta.requiredOverrides;
 			if (lapRequiredOverrides) {
 				var lapRequiredOverridesData = [];
 				for (var j=0;j<lapRequiredOverrides.length;j++) {
 					var requiredOverrideId = lapRequiredOverrides[j];
-					lapRequiredOverridesData.push(lapOverrides[requiredOverrideId]);
+					lapRequiredOverridesData.push(savedOverrides[requiredOverrideId]);
 				}
-				var lapKey = lapKeys[i];
-				lapOverrides[lapKey].requiredOverrides = lapRequiredOverridesData;
+				savedOverrides[i+1].requiredOverrides = lapRequiredOverridesData;
 			}
 		}
 		for (var i=0;i<lapOverrides.length;i++) {
 			var imgOverride = lapOverrides[i].imgData;
 			if (imgOverride && imgOverride.data && (imgOverride.data.override != null)) {
+				var overrideRef = savedOverrides[imgOverride.data.override];
 				imgOverride.data = {
-					overrideKey: imgOverride.data.override,
-					overrideRef: lapOverrides[imgOverride.data.override]
+					overrideKey: lapOverrides.indexOf(overrideRef),
+					overrideRef: overrideRef
 				}
 			}
 		}

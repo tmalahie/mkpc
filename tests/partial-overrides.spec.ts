@@ -690,6 +690,27 @@ test.describe('in the editor', () => {
     expect(await rotated(0)).toEqual([0, 7, 8]);
   });
 
+  test('time overrides that are reordered keep their changes', async ({ page, baseURL }) => {
+    const time = (seconds: number, collisionPatch: object) => ({ main: {}, collisionPatch, meta: { time: seconds * 1000, modes: ['walls'] } });
+    const early = time(2, { edit: { 1: [200, 150, 40, 30] }, add: [[400, 100, 20, 30]], addProps: { 0: { z: 3 } } });
+    const late = time(5, { remove: [0], edit: { 1: [250, 150, 40, 30] } });
+    await open(page, baseURL!, 'race', early, late);
+    await editor.tool('options');
+    await page.locator('#lapoverride-opener button').click();
+    await page.locator('#lapoverride-btn-reorder').click();
+    const items = page.locator('#lapoverride-reorder-list li');
+    await items.nth(1).dragTo(items.nth(0));
+    await page.locator('button[onclick="applyLapOverrideReorder()"]').click();
+    expect((await editor.save()).lapOverrides).toEqual([late, early]);
+
+    await editor.reopen();
+    await select(page, 1);
+    await editor.tool('walls');
+    expect((await statuses(page)).sort()).toEqual(['base', 'edited', 'removed']);
+    expect((await editor.save()).lapOverrides).toEqual([late, early]);
+    expect(messages).toEqual([]);
+  });
+
   test('warns when a previous lap replaces everything', async ({ page, baseURL }) => {
     const lap = (lap: number, data: object) => ({ main: {}, ...data, meta: { lap, modes: ['walls'] } });
     await open(page, baseURL!, 'race', lap(1, { collisionPatch: {} }), lap(2, { collision: [] }), lap(3, { collisionPatch: {} }));

@@ -7,6 +7,7 @@ if ($id) {
 	require_once('../includes/getRights.php');
 	require_once('../includes/lounge/common.php');
 	$isLoungeMod = hasRight('lounge');
+	$inviteJoinTier = (isset($_GET['jointier']) && lounge_take_invite_join($_GET['jointier'])) ? intval($_GET['jointier']) : 0;
 	if (isset($_GET['key']))
 		lounge_log('results_opened', array('player' => $id, 'key' => intval($_GET['key'])));
 	$loungeRanks = lounge_ranks();
@@ -28,13 +29,14 @@ if ($id) {
 var language = <?php echo $language ? 'true':'false'; ?>;
 var mId = <?php echo $id ? intval($id) : 'null'; ?>;
 var mResultKey = <?php echo isset($_GET['key']) ? intval($_GET['key']) : 'null'; ?>;
+var mJoinTier = <?php echo !empty($inviteJoinTier) ? $inviteJoinTier : 'null'; ?>;
 var mPerso = <?php echo isset($_GET['perso']) ? json_encode(preg_replace('#[^\w\-]#', '', $_GET['perso'])) : 'null'; ?>;
 </script>
 <script type="text/javascript" src="scripts/xhr.js"></script>
 <script type="text/javascript" src="scripts/notify.js?reload=1"></script>
 <script type="text/javascript" src="scripts/lounge-alerts.js?reload=2"></script>
 <script type="text/javascript" src="scripts/lounge-chat.js?reload=1" defer></script>
-<script type="text/javascript" src="scripts/lounge.js?reload=6" defer></script>
+<script type="text/javascript" src="scripts/lounge.js?reload=7" defer></script>
 </head>
 <body>
 <?php if (!$id) { ?>

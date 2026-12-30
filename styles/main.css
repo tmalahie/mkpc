@@ -980,9 +980,13 @@ a img {
 	background-color: #FDC;
 }
 
-/* The ranked ladder paints each row in the player's rank colour instead of the striping. */
+/* The ranked ladder paints each row in the player's rank colour, striped with a second shade of it. */
 #top10 tr.top10_rank:nth-child(n) {
 	background-color: var(--rank-bg);
+}
+
+#top10 tr.top10_rank:nth-child(2n+3) {
+	background-color: var(--rank-bg-stripe);
 }
 
 #top10 tr.top10_rank:nth-child(n) * {

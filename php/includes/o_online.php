@@ -1,3 +1,3 @@
-<link rel="stylesheet" type="text/css" href="styles/online.css" />
-<script defer src="scripts/online.js?reload=1"></script>
+<link rel="stylesheet" type="text/css" href="styles/online.css?reload=1" />
+<script defer src="scripts/online.js"></script>
 <?php include(__DIR__ .'/lounge/widget.php'); ?>

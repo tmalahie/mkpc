@@ -1,5 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import { CompleteEditor, IMAGE, Mode } from './helpers/complete-editor';
+import { sql } from './helpers/db';
 import { trackPayload } from './helpers/complete-payloads';
 
 // Characterizes the overrides of complete-mode tracks as they are saved, edited and played today:
@@ -151,6 +152,8 @@ test.describe('zone popup of an override', () => {
   }
 
   async function changeImage(page: Page, editor: CompleteEditor, { w, h }: { w: number; h: number }) {
+    // The server names the images after the current second: another one uploaded in it would replace this one
+    await page.waitForTimeout(1000);
     const url = await page.evaluate(([w, h]) => {
       const canvas = document.createElement('canvas');
       canvas.width = w;
@@ -185,79 +188,325 @@ test.describe('zone popup of an override', () => {
   const imageSize = (popup: Page) => popup.locator('#editor img').evaluate((img) =>
     ({ w: (img as HTMLImageElement).naturalWidth, h: (img as HTMLImageElement).naturalHeight }));
 
+  const expectImage = (popup: Page, size: { w: number; h: number }) => expect.poll(() => imageSize(popup)).toEqual(size);
+  const large = { w: 900, h: 500 };
+  const selector = (popup: Page) => popup.locator('#zone-editor-image-select');
+  const options = (popup: Page) => selector(popup).locator('option').allTextContents();
+  const selected = (popup: Page) => selector(popup).locator('option:checked').textContent();
+  const closeOptions = (page: Page) => page.evaluate(() => (window as any).closeLapOverrideOptions());
+
+  async function open(page: Page, mode: Mode, baseURL: string, lapOverrides: object[], images: Record<number, { w: number; h: number }> = {}) {
+    const editor = await CompleteEditor.create(page, mode, baseURL);
+    await editor.seed({ ...trackPayload(mode), lapOverrides });
+    await editor.open();
+    for (const [lap, size] of Object.entries(images)) {
+      await page.locator('#lapoverride-current-value').selectOption(lap);
+      await changeImage(page, editor, size);
+    }
+    if (Object.keys(images).length) await page.locator('#lapoverride-current-value').selectOption('0');
+    return editor;
+  }
+
   for (const mode of MODES) {
-    test(`${mode}: shows the image of the edited override, or else the one of the track`, async ({ page, baseURL }) => {
-      const editor = await CompleteEditor.create(page, mode, baseURL!);
-      await editor.seed({ ...trackPayload(mode), lapOverrides: [override, override] });
-      await editor.open();
-      await page.locator('#lapoverride-current-value').selectOption('1');
-      await changeImage(page, editor, small);
+    test(`${mode}: the image behind the zones can be chosen`, async ({ page, baseURL }) => {
+      // The images are not saved, and none is on screen
+      const editor = await open(page, mode, baseURL!, [override, override, override], { 1: small, 3: large });
+      const images = ['Base track', 'Zone 1', 'Zone 3'];
 
-      // The image is neither saved nor the one on screen
-      await page.locator('#lapoverride-current-value').selectOption('0');
       await editOverride(page, editor, 1);
-      for (const zone of ['start', 'end'] as const) {
-        const popup = await openZones(page, zone);
-        expect(await imageSize(popup)).toEqual(small);
-        await popup.close();
-      }
-
-      // A zone that the smaller image doesn't reach can still be seen, drawn and deleted
       let popup = await openZones(page, 'start');
-      const shapes = popup.locator('#editor-svg .shape');
-      await expect(shapes).toHaveCount(1);
-      await popup.locator('#editor').click({ position: { x: 400, y: 350 } });
-      await popup.locator('#editor').click({ position: { x: 440, y: 380 } });
-      await expect(shapes).toHaveCount(2);
-      await shapes.first().click({ button: 'right' });
-      await expect(shapes).toHaveCount(1);
-      const drawn = JSON.parse((await shapes.getAttribute('data-data'))!);
-      expect(drawn[0]).toBeGreaterThan(small.w);
-      expect(drawn[1]).toBeGreaterThan(small.h);
-      // Zones are measured from the corner of the image
-      const [img, area] = [await popup.locator('#editor img').boundingBox(), await popup.locator('#editor').boundingBox()];
-      expect([img!.x, img!.y]).toEqual([area!.x, area!.y]);
-      await Promise.all([popup.waitForEvent('close'), popup.locator('#apply button').click()]);
-      await page.locator('button.lapoverride-more-edit').click();
-      expect((await editor.save()).lapOverrides[0].meta).toMatchObject({ zone: [drawn], endZone: [inBoth] });
-
-      await editor.reopen();
-      await editOverride(page, editor, 1);
-      popup = await openZones(page, 'end');
-      expect(await imageSize(popup)).toEqual(small);
+      expect(await options(popup)).toEqual(images);
+      expect(await selected(popup)).toBe('Base track');
+      await expectImage(popup, IMAGE);
+      await selector(popup).selectOption('Zone 3');
+      await expectImage(popup, large);
+      await selector(popup).selectOption('Base track');
+      await expectImage(popup, IMAGE);
       await popup.close();
 
-      await editor.reopen();
+      popup = await openZones(page, 'end');
+      expect(await options(popup)).toEqual(images);
+      expect(await selected(popup)).toBe('Zone 1');
+      await expectImage(popup, small);
+      await popup.close();
+
+      // An override without an image of its own is not in the list
+      await closeOptions(page);
       await editOverride(page, editor, 2);
+      popup = await openZones(page, 'end');
+      expect(await options(popup)).toEqual(images);
+      expect(await selected(popup)).toBe('Base track');
+      await expectImage(popup, IMAGE);
+      await popup.close();
+
+      await closeOptions(page);
+      await editor.save();
+      await editor.reopen();
+      await editOverride(page, editor, 3);
+      popup = await openZones(page, 'end');
+      expect(await options(popup)).toEqual(images);
+      await expectImage(popup, large);
+    });
+
+    test(`${mode}: choosing an image changes neither the zones nor the track`, async ({ page, baseURL }) => {
+      const inLarge = [800, 420, 60, 50];
+      const polygon = [[100, 100], [160, 110], [120, 170]];
+      const zones = { zone: [inBase, polygon, inLarge], endZone: [inBoth] };
+      const editor = await open(page, mode, baseURL!, [{ ...override, meta: { ...override.meta, ...zones } }, override], { 1: small, 2: large });
+      const before = await editor.save();
+      const editorState = () => page.evaluate(() => {
+        const w = window as any;
+        return JSON.stringify([w.changes, w.selectedLapOverride, w.lapOverrides.map((o: any) => [o.imgData.src, o.zone, o.endZone]), (document.getElementById('editor-img') as any).src]);
+      });
+      await editOverride(page, editor, 1);
+      const state = await editorState();
+
+      let popup = await openZones(page, 'start');
+      const shapes = () => popup.locator('#editor-svg .shape');
+      const area = () => popup.locator('#editor').boundingBox();
+      const initialArea = await area();
+      for (const [label, size] of [['Zone 1', small], ['Zone 2', large], ['Zone 1', small]] as const) {
+        await selector(popup).selectOption(label);
+        await expectImage(popup, size);
+        // Zones are measured from the corner of the image, and nothing moves under the pointer
+        expect(await area()).toEqual(initialArea);
+        const img = await popup.locator('#editor img').boundingBox();
+        expect([img!.x, img!.y]).toEqual([initialArea!.x, initialArea!.y]);
+        await expect(shapes()).toHaveCount(3);
+      }
+      await Promise.all([popup.waitForEvent('close'), popup.locator('#apply button').click()]);
+      expect(await editorState()).toBe(state);
+      await page.locator('button.lapoverride-more-edit').click();
+      expect(await editor.save()).toEqual(before);
+
+      // The zones can be drawn and deleted where the shown image doesn't reach, even while changing it
+      await editOverride(page, editor, 1);
       popup = await openZones(page, 'start');
-      expect(await imageSize(popup)).toEqual(IMAGE);
+      await selector(popup).selectOption('Zone 1');
+      await expectImage(popup, small);
+      await popup.locator('#editor').click({ position: { x: 700, y: 300 } });
+      await selector(popup).selectOption('Base track');
+      await expectImage(popup, IMAGE);
+      await popup.locator('#editor').click({ position: { x: 740, y: 330 } });
+      await expect(shapes()).toHaveCount(4);
+      await shapes().nth(2).click({ button: 'right' });
+      await expect(shapes()).toHaveCount(3);
+      const drawn = JSON.parse((await shapes().last().getAttribute('data-data'))!);
+      expect(drawn.slice(2)).toEqual([40, 30]);
+      await Promise.all([popup.waitForEvent('close'), popup.locator('#apply button').click()]);
+      await page.locator('button.lapoverride-more-edit').click();
+      expect((await editor.save()).lapOverrides[0].meta).toMatchObject({ zone: [inBase, polygon, drawn], endZone: [inBoth] });
     });
   }
 
-  test('a new override shows the image of the track', async ({ page, baseURL }) => {
-    const editor = await CompleteEditor.create(page, 'race', baseURL!);
-    await editor.seed({ ...trackPayload('race'), lapOverrides: [override] });
-    await editor.open();
-    await page.locator('#lapoverride-current-value').selectOption('1');
-    await changeImage(page, editor, small);
-    await page.locator('#lapoverride-current-value').selectOption('0');
+  test('there is nothing to choose without an override image', async ({ page, baseURL }) => {
+    const editor = await open(page, 'race', baseURL!, [override]);
+    await editOverride(page, editor, 1);
+    for (const zone of ['start', 'end'] as const) {
+      const popup = await openZones(page, zone);
+      await expectImage(popup, IMAGE);
+      await expect(popup.locator('#editor-svg .shape')).toHaveCount(1);
+      await expect(popup.locator('#zone-editor-image')).toBeHidden();
+      await popup.close();
+    }
+  });
+
+  test('a new override can use the images of the others', async ({ page, baseURL }) => {
+    const editor = await open(page, 'race', baseURL!, [override], { 1: small });
+    await editor.tool('options');
     await page.locator('#lapoverride-opener button').click();
     await page.locator('#lapoverride-btn-add').click();
     await page.locator('.lapoverride-trigger[data-value=zone]').click();
     const popup = await openZones(page, 'start');
-    expect(await imageSize(popup)).toEqual(IMAGE);
+    expect(await options(popup)).toEqual(['Base track', 'Zone 1']);
+    await expectImage(popup, IMAGE);
   });
 
-  test('the image URL is not altered, nor read as HTML', async ({ page, baseURL }) => {
-    const editor = await CompleteEditor.create(page, 'race', baseURL!);
-    await editor.seed({ ...trackPayload('race'), lapOverrides: [override] });
-    await editor.open();
+  test('the images follow the overrides that are moved or deleted', async ({ page, baseURL }) => {
+    const time = { main: {}, meta: { time: 90000, modes: [] } };
+    const editor = await open(page, 'race', baseURL!, [override, time, override], { 1: small, 2: large });
+    const endPopup = async (lap: number) => {
+      await editOverride(page, editor, lap);
+      return openZones(page, 'end');
+    };
+    await page.locator('#lapoverride-opener button').click();
+    await page.locator('#lapoverride-btn-reorder').click();
+    const items = page.locator('#lapoverride-reorder-list li');
+    await items.nth(2).dragTo(items.nth(0));
+    await page.locator('#lapoverride-reorder button', { hasText: 'Confirm' }).click();
+    // The override without an image is now the first one
+    let popup = await endPopup(2);
+    expect(await options(popup)).toEqual(['Base track', 'Zone 2', '1:30']);
+    expect(await selected(popup)).toBe('Zone 2');
+    await expectImage(popup, small);
+    await selector(popup).selectOption('1:30');
+    await expectImage(popup, large);
+    await popup.close();
+    await closeOptions(page);
+
+    await page.locator('#lapoverride-opener button').click();
+    await page.locator('#lapoverride-btn-remove').click();
+    await page.locator('#lapoverride-less-list').selectOption('3');
+    await page.locator('button.lapoverride-less-delete').click();
+    popup = await endPopup(2);
+    expect(await options(popup)).toEqual(['Base track', 'Zone 2']);
+    await expectImage(popup, small);
+  });
+
+  test('an override that reuses an image follows its changes', async ({ page, baseURL }) => {
+    const editor = await open(page, 'race', baseURL!, [override, override], { 1: small });
+    await page.locator('#lapoverride-current-value').selectOption('2');
+    const form = await imageOptions(page, editor);
+    await form.locator('input[name=import-type][value=override]').check();
+    await form.locator('select[name=override]').selectOption('1');
+    await form.locator('#modifier').click();
+    await expect(form.locator('#success')).toBeVisible();
+    await form.locator('#fenetre input').click();
+    await page.locator('#lapoverride-current-value').selectOption('1');
+    await changeImage(page, editor, large);
+    await page.locator('#lapoverride-current-value').selectOption('0');
+
+    await editOverride(page, editor, 2);
+    const popup = await openZones(page, 'end');
+    expect(await options(popup)).toEqual(['Base track', 'Zone 1', 'Zone 2']);
+    expect(await selected(popup)).toBe('Zone 2');
+    await expectImage(popup, large);
+  });
+
+  test('image URLs and challenge names are not read as HTML', async ({ page, baseURL }) => {
+    const editor = await open(page, 'race', baseURL!, [override, { main: {}, meta: { challenge: 1, modes: [] } }]);
     const src = `images/it's.png?a=1&b="><i id="injected">`;
-    await page.evaluate((src) => { (window as any).lapOverrides[1].imgData = { src, data: { url: src, local: 0 } }; }, src);
+    await page.evaluate((src) => {
+      const w = window as any;
+      w.circuitChallenges = [{ id: 1, name: '</option><i id="injected">' }];
+      for (const i of [1, 2]) w.lapOverrides[i].imgData = { src, data: { url: src, local: 0 } };
+    }, src);
     await editOverride(page, editor, 1);
-    const popup = await openZones(page, 'start');
+    const popup = await openZones(page, 'end');
     expect(await popup.locator('#editor img').getAttribute('src')).toBe(src);
+    expect(await options(popup)).toEqual(['Base track', 'Zone 1', 'Challenge: </option><i id="injected">']);
     await expect(popup.locator('#injected')).toHaveCount(0);
+  });
+
+  test('the zones of a challenge keep the image of the track', async ({ page, baseURL }) => {
+    const editor = await open(page, 'race', baseURL!, [override], { 1: large });
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.evaluate((id) => {
+        const w = window as any;
+        w.loadZoneData = () => ({ data: [[20, 30, 40, 50]], meta: {} });
+        w.open('challengeZone.php?page=map&i=' + id + '&type=zones');
+      }, editor.id),
+    ]);
+    await popup.waitForLoadState('load');
+    await expectImage(popup, IMAGE);
+    await expect(popup.locator('#editor-svg .shape')).toHaveCount(1);
+    await expect(popup.locator('#zone-editor-image')).toHaveCount(0);
+    expect(await popup.locator('#editor').getAttribute('style')).toBeNull();
+  });
+
+  test('an editor left open since before the image list still edits its zones', async ({ page, baseURL }) => {
+    const editor = await open(page, 'race', baseURL!, [override], { 1: small });
+    await page.evaluate(() => {
+      const w = window as any;
+      const load = w.loadZoneData;
+      w.loadZoneData = (...args: any[]) => { const { data, meta } = load(...args); return { data, meta }; };
+    });
+    await editOverride(page, editor, 1);
+    const popup = await openZones(page, 'end');
+    await expectImage(popup, IMAGE);
+    await expect(popup.locator('#editor-svg .shape')).toHaveCount(1);
+    await expect(popup.locator('#zone-editor-image')).toBeHidden();
+  });
+});
+
+test.describe('order of the overrides', () => {
+  const time = (seconds: number, meta = {}) => ({ main: {}, meta: { time: seconds * 1000, modes: [], ...meta } });
+  const zone = (meta = {}) => ({ main: {}, meta: { zone: [[20, 30, 40, 50]], endOnExit: true, modes: [], ...meta } });
+  const lap = { main: {}, meta: { lap: 1, modes: [] } };
+
+  test('the order set by the creator is kept, and so is what refers to it', async ({ page, baseURL }) => {
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [lap, time(2), time(5), zone({ requiredOverrides: [3], interactions: [3] })] });
+    await editor.open();
+    await page.evaluate(() => {
+      const { lapOverrides } = window as any;
+      const src = lapOverrides[0].imgData.src;
+      lapOverrides[3].imgData = { src, data: { url: 'five.png', local: 0 } };
+      lapOverrides[4].imgData = { src, data: { overrideKey: 3, overrideRef: lapOverrides[3] } };
+    });
+    await editor.tool('options');
+    await page.locator('#lapoverride-opener button').click();
+    await page.locator('#lapoverride-btn-reorder').click();
+    const items = page.locator('#lapoverride-reorder-list li');
+    await items.nth(1).dragTo(items.nth(0));
+    await page.locator('button[onclick="applyLapOverrideReorder()"]').click();
+
+    const reordered = [lap, time(5), time(2), zone({ requiredOverrides: [2], interactions: [2] })];
+    const request = page.waitForRequest((r) => r.url().includes('/api/saveMap.php'));
+    expect((await editor.save()).lapOverrides).toEqual(reordered);
+    const { imgOverrides } = (await request).postDataJSON();
+    expect(imgOverrides[4]).toEqual({ local: 0, override: 2 });
+
+    const imgData = { ext: 'png', local: 0, w: IMAGE.w, h: IMAGE.h };
+    await sql(`UPDATE circuits SET img_data=JSON_SET(img_data, '$.lapOverrides', JSON_EXTRACT(?, '$')) WHERE id=?`,
+      [JSON.stringify({ 2: { ...imgData, url: 'five.png' }, 4: { local: 0, override: 2 } }), editor.id]);
+    await editor.reopen();
+    expect(await page.evaluate(() => {
+      const { lapOverrides } = window as any;
+      return lapOverrides.indexOf(lapOverrides[4].imgData.data.overrideRef);
+    })).toBe(2);
+    expect((await editor.save()).lapOverrides).toEqual(reordered);
+    expect(editor.errors).toEqual([]);
+  });
+
+  test('lap overrides saved after another one come first again', async ({ page, baseURL }) => {
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [zone(), lap, time(2, { requiredOverrides: [2] })] });
+    await editor.open();
+    expect((await editor.save()).lapOverrides).toEqual([lap, zone(), time(2, { requiredOverrides: [1] })]);
+  });
+
+  test('a lap override changed to a zone goes after the other lap overrides', async ({ page, baseURL }) => {
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    const lap2 = { main: {}, meta: { lap: 2, modes: [] } };
+    const lapWithInteractions = { main: {}, meta: { ...lap.meta, interactions: [2] } };
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [lapWithInteractions, lap2] });
+    await editor.open();
+    // Select lap 2 and give it its own walls: they must stay on lap 2
+    await page.evaluate(() => {
+      const w = window as any;
+      w.selectLapOverride(2);
+      w.editorTools.walls.data = [];
+      w.lapOverrides[2].modesData.walls.isSet = true;
+    });
+    await page.evaluate(() => (window as any).showLapOverrideOptions());
+    await page.locator('#lapoverride-btn-edit').click();
+    await page.locator('#lapoverride-less-list').selectOption('1');
+    await page.locator('button.lapoverride-less-edit').click();
+    await page.locator('.lapoverride-trigger[data-value=zone]').click();
+    await page.evaluate(() => (window as any).storeZoneData([[20, 30, 40, 50]], {}, 'zones', 'override_start'));
+    await page.locator('button.lapoverride-more-edit').click();
+    const { lapOverrides } = await editor.save();
+    expect(lapOverrides.map((o: any) => o.meta.lap)).toEqual([2, undefined]);
+    expect(lapOverrides[1].meta.zone).toEqual([[20, 30, 40, 50]]);
+    expect(lapOverrides[1].meta.interactions).toEqual([1]);
+    expect(await page.evaluate(() => (window as any).selectedLapOverride)).toBe(1);
+    expect(lapOverrides.map((o: any) => o.meta.modes.length)).toEqual([1, 0]);
+  });
+
+  test('a new override interacts with the ones that were checked, even if it goes before them', async ({ page, baseURL }) => {
+    const editor = await CompleteEditor.create(page, 'race', baseURL!);
+    await editor.seed({ ...trackPayload('race'), lapOverrides: [time(2), time(5)] });
+    await editor.open();
+    await editor.tool('options');
+    await page.locator('#lapoverride-opener button').click();
+    await page.locator('#lapoverride-btn-add').click();
+    await page.locator('#lapoverride-laps-list').selectOption('1');
+    await page.locator('#lapoverride-interactions-check').check();
+    await page.locator('#lapoverride-interactions-list input[value="2"]').check();
+    await page.locator('button.lapoverride-more-add').click();
+    expect((await editor.save()).lapOverrides).toEqual([{ main: {}, meta: { lap: 1, modes: [], interactions: [3] } }, time(2), time(5)]);
   });
 });
 

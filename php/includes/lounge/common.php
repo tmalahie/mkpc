@@ -56,6 +56,8 @@ define('LOUNGE_CONFIRM_GRACE_SECONDS', 120);
 define('LOUNGE_MIN_ACCOUNT_AGE_DAYS', 14);
 define('LOUNGE_MIN_VS_POINTS', 10000);
 define('LOUNGE_DISCORD_INVITE', 'https://discord.gg/TNspje9Ykb');
+// The tier staff recommend when one player invites another from the online chat.
+define('LOUNGE_RECOMMENDED_INVITE_TIER', 'B');
 // A mogi is 12 races of ~3 minutes. Past this it is not being played any more, whatever
 // the race counter says.
 define('LOUNGE_MATCH_MAX_MINUTES', 120);
@@ -469,6 +471,14 @@ function lounge_rank_ink($color) {
 	return ($luma > 150) ? '#000' : '#fff';
 }
 
+// A ladder row is the rank colour laid translucent over the table's background. Every other
+// row takes a second shade of it, as the other leaderboards stripe theirs: more opaque under
+// white text, more see-through under black, so it moves away from the text either way.
+function lounge_rank_row_backgrounds($color) {
+	$stripeAlpha = (lounge_rank_ink($color) === '#fff') ? 'e6' : '88';
+	return array($color .'bb', $color . $stripeAlpha);
+}
+
 // Shown the way Lorenzi's ladder shows it: whole points dropped, never rounded up, and a
 // change as the difference of the two ratings shown, so before + change = after on screen.
 function lounge_display_mmr($mmr) {
@@ -663,6 +673,51 @@ function lounge_has_accepted_rules($playerId) {
 
 function lounge_accept_rules($playerId) {
 	lounge_upsert_player($playerId, array('rules_accepted_at' => 'NOW()'), 'rules_accepted_at=IFNULL(rules_accepted_at, NOW())');
+}
+
+// Whether ranked can be offered to a player: the entry criteria, and no ban from it. The rules
+// tick is asked for in the lounge itself.
+function lounge_can_play($playerId) {
+	if (!lounge_is_eligible($playerId))
+		return false;
+	$ban = lounge_player_ban($playerId);
+	return !$ban['until'];
+}
+
+// The tiers of an invitation from the online chat: one is open when both players could queue in it.
+function lounge_invite_tiers($inviterId, $inviteeId) {
+	$open = lounge_can_play($inviterId) && lounge_can_play($inviteeId);
+	if ($open) {
+		$inviter = lounge_get_player_state($inviterId);
+		$invitee = lounge_get_player_state($inviteeId);
+	}
+	$tiers = array();
+	$res = mysql_query('SELECT id, code, label, min_mmr, max_mmr FROM `mklounge_tiers` ORDER BY ordering');
+	while ($tier = mysql_fetch_array($res)) {
+		$tierOpen = $open && lounge_tier_eligible($tier, $inviter['mmr']) && lounge_tier_eligible($tier, $invitee['mmr']);
+		$tiers[] = array(
+			'id' => intval($tier['id']),
+			'label' => $tier['label'],
+			'open' => $tierOpen,
+			'recommended' => $tierOpen && ($tier['code'] === LOUNGE_RECOMMENDED_INVITE_TIER)
+		);
+	}
+	return $tiers;
+}
+
+// An accepted invitation lets its two players into the tier's queue straight from the
+// character screen. Kept in the session, so a shared link joins nobody else.
+define('LOUNGE_INVITE_JOIN_SECONDS', 3600);
+function lounge_grant_invite_join($tierId) {
+	$_SESSION['lounge_invite_join'][intval($tierId)] = time();
+}
+function lounge_take_invite_join($tierId) {
+	$tierId = intval($tierId);
+	if (!isset($_SESSION['lounge_invite_join'][$tierId]))
+		return false;
+	$grantedAt = $_SESSION['lounge_invite_join'][$tierId];
+	unset($_SESSION['lounge_invite_join'][$tierId]);
+	return (time() - $grantedAt) <= LOUNGE_INVITE_JOIN_SECONDS;
 }
 
 function lounge_access_requirements() {
@@ -1419,10 +1474,6 @@ function lounge_draft_assign($queueId, $playerId, $side) {
 	// A completed draft is left standing for a moment before the room opens, so everyone gets
 	// to see the teams they are about to play rather than being thrown straight into the game.
 	// lounge_tick() launches it once that has elapsed.
-	if (!count($state['available'])) {
-		require_once(__DIR__ .'/discord.php');
-		lounge_discord_announce_teams($queueId);
-	}
 	return true;
 }
 
@@ -1499,8 +1550,6 @@ function lounge_close_vote($queueId) {
 	// The recap screen: the lineup is told what it settled on, and the room opens from there.
 	// A draft reaches it by its last pick instead, having been on it all along.
 	lounge_assign_random_teams($queueId, $mode);
-	require_once(__DIR__ .'/discord.php');
-	lounge_discord_announce_teams($queueId);
 }
 
 function lounge_start_voting($queueId) {
@@ -1523,7 +1572,7 @@ function lounge_start_voting($queueId) {
 	if (count(lounge_allowed_modes($lineup)) < 2)
 		lounge_close_vote($queueId);
 	// Every mogi leaves the lock this way and only once, whether it then votes, skips the vote or
-	// drafts. A skipped vote is always FFA, so no teams message can come before this one.
+	// drafts. The match announcement waits for the room, so it always comes after this one.
 	require_once(__DIR__ .'/discord.php');
 	lounge_discord_announce($queueId, '**This mogi has started** -- '. $lineup .' player'. (($lineup === 1) ? '' : 's'));
 }
@@ -1603,6 +1652,8 @@ function lounge_launch_match($queueId, $mode = null) {
 		'owner' => intval($owner), 'lineup' => array_map('intval', array_column($members, 'id')),
 		'teams' => $fixedTeams
 	));
+	require_once(__DIR__ .'/discord.php');
+	lounge_discord_announce_match($queueId);
 
 	return array('mode' => $mode, 'key' => $key, 'multicup_id' => lounge_get_season_multicup());
 }

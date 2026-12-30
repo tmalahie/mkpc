@@ -10,24 +10,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Setup application
-        uses: hoverkraft-tech/compose-action@v2.0.1
-      - name: Wait for application readiness
-        run: |
-          set +e;
-          export i=0;
-          while sleep 1; do
-            if echo 'select 1 from DUAL' | docker exec -i mkpc-db-1 mysql -u mkpc_user --password=mkpc_pwd mkpc; then
-              break;
-            else
-              let "i++"
-            fi
-            if [ $i -ge 60 ]; then
-              exit 1;
-            fi
-          done
-      - name: Setup db
-        run: docker exec -i mkpc_web /root/scripts/setup.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 16
@@ -36,7 +18,7 @@ jobs:
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps
       - name: Run Playwright tests
-        run: npx playwright test
+        run: npm test
       - uses: actions/upload-artifact@v4
         if: always()
         with:

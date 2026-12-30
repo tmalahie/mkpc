@@ -1,8 +1,7 @@
 import { test, expect, request as apiRequest, APIRequestContext } from '@playwright/test';
 import { sql, holdLock } from './helpers/db';
 import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, serializeLoungeSpec, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
-
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+import { BASE_URL } from './helpers/environment';
 
 // Waiting in several tiers at once, until one of them gathers. Serial because the cases share the
 // tiers' open queues.
@@ -24,7 +23,6 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
 	for (const context of contexts) await context.dispose();
 	contexts = [];
-	await cleanupLoungeQueues(loungeBotPattern(TAG));
 });
 
 type Player = { id: number, name: string, post: (endpoint: string, form?: any) => Promise<any> };
@@ -198,26 +196,21 @@ test('the tier channel is told once that a mogi has started, whether it votes or
 		await lineup[0].post('tiers.php');
 		return started();
 	};
-	try {
-		let posts = await startAfterCountdown(players.slice(0, 4));
-		expect(posts).toHaveLength(1);
-		expect(posts[0].content).toContain('**This mogi has started** -- 4 players');
-		expect(posts[0].content).toContain('`Mogi List`');
-		for (const player of players.slice(0, 4)) expect(posts[0].content).toContain(player.name + ']');
-		expect(posts[0].content).toContain('Voting ends');
-		expect(posts[0].content).not.toContain('@here');
+	let posts = await startAfterCountdown(players.slice(0, 4));
+	expect(posts).toHaveLength(1);
+	expect(posts[0].content).toContain('**This mogi has started** -- 4 players');
+	expect(posts[0].content).toContain('`Mogi List`');
+	for (const player of players.slice(0, 4)) expect(posts[0].content).toContain(player.name + ']');
+	expect(posts[0].content).toContain('Voting ends');
+	expect(posts[0].content).not.toContain('@here');
 
-		await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE status NOT IN ('cancelled', 'finished')`);
-		await sql(`UPDATE mklounge_queue_members SET dropped_at = NOW() WHERE dropped_at IS NULL`);
-		// five players can only race FFA, so there is no vote to wait for
-		posts = await startAfterCountdown(players);
-		expect(posts).toHaveLength(1);
-		expect(posts[0].content).toContain('**This mogi has started** -- 5 players');
-		expect(posts[0].content).not.toContain('Voting ends');
-	}
-	finally {
-		await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
-	}
+	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE status NOT IN ('cancelled', 'finished')`);
+	await sql(`UPDATE mklounge_queue_members SET dropped_at = NOW() WHERE dropped_at IS NULL`);
+	// five players can only race FFA, so there is no vote to wait for
+	posts = await startAfterCountdown(players);
+	expect(posts).toHaveLength(1);
+	expect(posts[0].content).toContain('**This mogi has started** -- 5 players');
+	expect(posts[0].content).not.toContain('Voting ends');
 });
 
 test('two lineups that share players and fill up together: one gathers, the other goes on waiting', async () => {

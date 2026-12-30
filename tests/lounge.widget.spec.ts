@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
 import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, serializeLoungeSpec, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_KEY_MIN } from './helpers/lounge';
-
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+import { BASE_URL } from './helpers/environment';
 
 // The queue's mini-player, on the pages a queued player browses. Serial because every case
 // queues the same throwaway player.
@@ -14,17 +13,13 @@ let player: number;
 
 test.beforeEach(async ({ page }) => {
 	await cleanupLoungeQueues(loungeBotPattern(TAG));
+	await sql(`DELETE FROM mklounge_queues WHERE privgame_key = ?`, [LOUNGE_KEY_MIN + 900]);
 	[player] = await createLoungeBots(1, TAG);
 	const res = await page.request.post(BASE_URL + '/api/testcode.php', {
 		form: { pseudo: loungeBotName(TAG, 1), code: LOUNGE_BOT_PASSWORD },
 	});
 	expect(Number(await res.text())).toBeGreaterThan(0);
 	await page.context().addCookies([{ name: 'language', value: '1', url: BASE_URL }]);
-});
-
-test.afterEach(async () => {
-	await cleanupLoungeQueues(loungeBotPattern(TAG));
-	await sql(`DELETE FROM mklounge_queues WHERE privgame_key = ?`, [LOUNGE_KEY_MIN + 900]);
 });
 
 // A queue of the player's own: staged rather than joined, so a case sharing the database with

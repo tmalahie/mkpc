@@ -2,8 +2,8 @@ import { test, expect, APIRequestContext } from '@playwright/test';
 import { sql } from './helpers/db';
 import { loginAs } from './helpers/challenges';
 import { createLoungeBots, loungeBotName, serializeLoungeSpec, LOUNGE_BOT_PASSWORD, LOUNGE_KEY_MIN } from './helpers/lounge';
+import { BASE_URL } from './helpers/environment';
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 // tracks no other test searches on, so these rooms only ever hold this spec's players
 const SEARCH_TRACK = 990781;
 const PREVIOUS_TRACK = 990782;
@@ -16,16 +16,16 @@ const createdRooms: number[] = [];
 let request: APIRequestContext;
 
 test.beforeEach(async ({ playwright }) => {
-	request = await playwright.request.newContext({ baseURL: BASE_URL });
-});
-test.afterEach(async () => {
-	await request.dispose();
 	const rooms: any[] = await sql(`SELECT id FROM mariokart WHERE cup IN (?)`, [[SEARCH_TRACK, PREVIOUS_TRACK]]);
 	const ids = [0, ...createdRooms, ...rooms.map(r => r.id)];
 	await sql(`DELETE FROM mkplayers WHERE course IN (?) AND course != 0`, [ids]);
 	await sql(`DELETE FROM mkgamecpu WHERE course IN (?) AND course != 0`, [ids]);
 	await sql(`DELETE FROM mariokart WHERE id IN (?)`, [ids]);
 	createdRooms.length = 0;
+	request = await playwright.request.newContext({ baseURL: BASE_URL });
+});
+test.afterEach(async () => {
+	await request.dispose();
 });
 
 async function createPlayers(tag: string, count: number) {

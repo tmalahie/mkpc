@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { test, expect, APIRequestContext } from '@playwright/test';
+import { BASE_URL } from './helpers/environment';
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 const DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
 const PHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
 

@@ -2,8 +2,8 @@ import { test, expect, Browser } from '@playwright/test';
 import { sql } from './helpers/db';
 import { loginAs } from './helpers/challenges';
 import { createLoungeBots, loungeBotName, serializeLoungeSpec, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
+import { BASE_URL } from './helpers/environment';
 
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 // tracks no other test searches on, so these rooms only ever hold this spec's players
 const SEARCH_TRACK = '990777';
 const RACE_TRACK = '990778';
@@ -23,7 +23,7 @@ async function playerContext(browser: Browser, name: string) {
 	return context;
 }
 
-async function cleanup(players: number[]) {
+async function reset(players: number[]) {
 	await sql(`DELETE FROM mkanalytics WHERE player IN (?)`, [players]);
 	const rooms: any[] = await sql(`SELECT id FROM mariokart WHERE cup IN (?, ?)`, [SEARCH_TRACK, RACE_TRACK]);
 	if (rooms.length) {
@@ -39,7 +39,7 @@ async function cleanup(players: number[]) {
 // gave up.
 test('a search for a worldwide room is tracked from its start until a room is found', async ({ browser }) => {
 	const players = await createLoungeBots(2, 'usage-search');
-	await cleanup(players);
+	await reset(players);
 	const first = await playerContext(browser, loungeBotName('usage-search', 1));
 	const second = await playerContext(browser, loungeBotName('usage-search', 2));
 	try {
@@ -71,7 +71,6 @@ test('a search for a worldwide room is tracked from its start until a room is fo
 	finally {
 		await first.close();
 		await second.close();
-		await cleanup(players);
 	}
 });
 
@@ -79,7 +78,7 @@ test('a search for a worldwide room is tracked from its start until a room is fo
 // still ends in that room.
 test('a search that joins a race already running is tracked with its room', async ({ browser }) => {
 	const players = await createLoungeBots(2, 'usage-running');
-	await cleanup(players);
+	await reset(players);
 	const context = await playerContext(browser, loungeBotName('usage-running', 1));
 	try {
 		const now = Math.floor(Date.now() / 1000);
@@ -96,8 +95,6 @@ test('a search that joins a race already running is tracked with its room', asyn
 	}
 	finally {
 		await context.close();
-		await sql(`DELETE FROM mkspectators WHERE player IN (?)`, [players]);
-		await cleanup(players);
 	}
 });
 
@@ -105,7 +102,7 @@ test('a search that joins a race already running is tracked with its room', asyn
 // request starts it.
 test('every race started online is tracked for each player who raced in it', async ({ browser }) => {
 	const players = await createLoungeBots(2, 'usage-race');
-	await cleanup(players);
+	await reset(players);
 	const context = await playerContext(browser, loungeBotName('usage-race', 1));
 	try {
 		const room: any = await sql(
@@ -133,6 +130,5 @@ test('every race started online is tracked for each player who raced in it', asy
 	}
 	finally {
 		await context.close();
-		await cleanup(players);
 	}
 });
