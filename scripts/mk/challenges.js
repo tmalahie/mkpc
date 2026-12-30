@@ -704,6 +704,15 @@ function handleChallengeEvents() {
 	}
 	challengeCheck("each_frame");
 }
+function setChallengeTimeLimit(seconds) {
+	if ((clLocalVars.timeLimit == null) || (seconds < clLocalVars.timeLimit))
+		clLocalVars.timeLimit = seconds;
+}
+function getChallengeTimeLimitMS() {
+	if (!clSelected || (clLocalVars.timeLimit == null) || (strPlayer.length > 1))
+		return null;
+	return Math.round(clLocalVars.timeLimit*1000);
+}
 function hasChallenges() {
 	for (var type in challenges) {
 		for (var cid in challenges[type])

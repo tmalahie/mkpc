@@ -18,6 +18,9 @@ var challengeRules = {
 		"verify": "end_game",
 		"is_tt_compatible": true,
 		"reset_on_fail": true,
+		"initSelected": function(scope) {
+			setChallengeTimeLimit(scope.value);
+		},
 		"success": function(scope) {
 			return (getActualGameTime() <= scope.value);
 		}
@@ -927,6 +930,9 @@ var challengeRules = {
 		}
 	},
 	"time": {
+		"initSelected": function(scope) {
+			setChallengeTimeLimit(scope.value);
+		},
 		"success": function(scope) {
 			return (getActualGameTime() <= scope.value);
 		}

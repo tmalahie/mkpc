@@ -8,7 +8,7 @@ function move(getId, triggered) {
 	var lMap = getCurrentLMap(collisionLap);
 	if ((getId<strPlayer.length)) {
 		if ((!oKart.cpu || oKart.autoplay) && !finishing) {
-			showTimer(timer * SPF * (oKart.autoplay ? 67 : 1));
+			showRaceTimer(timer * SPF * (oKart.autoplay ? 67 : 1));
 			if (!getId)
 				timer++;
 

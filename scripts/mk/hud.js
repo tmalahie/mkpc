@@ -3,9 +3,22 @@ var $speedometers = [], $speedometerVals = [];
 var oLapTimeDiv;
 
 function showTimer(timeMS) {
-	var tps = timeStr(timeMS);
-	for (var i=0;i<strPlayer.length;i++)
-		document.getElementById("temps"+i).innerHTML = tps;
+	setTimerDisplay(timeStr(timeMS), false);
+}
+function showRaceTimer(timeMS) {
+	var timeLimitMS = getChallengeTimeLimitMS();
+	if (timeLimitMS == null) {
+		showTimer(timeMS);
+		return;
+	}
+	setTimerDisplay(timeStr(Math.max(timeLimitMS-timeMS, 0)), timeMS > timeLimitMS);
+}
+function setTimerDisplay(tps, expired) {
+	for (var i=0;i<strPlayer.length;i++) {
+		var oTemps = document.getElementById("temps"+i);
+		oTemps.innerHTML = tps;
+		oTemps.classList.toggle("timer-expired", expired);
+	}
 }
 
 var tripleItemsBase = {
