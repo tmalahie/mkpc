@@ -3676,9 +3676,7 @@ function populateConditionList(conditionListId, requiredOverrides) {
 }
 function openZoneEditor(source) {
 	var theme = document.getElementById("theme-selector").getValue();
-	var overrideImg = editingLapOverride && editingLapOverride.imgData;
-	var imgParam = overrideImg ? "&img="+encodeURIComponent(overrideImg.src) : "";
-	window.open("overrideZone.php?page="+(isBattle?"battle":"map")+"&i="+circuitId+"&theme="+theme+"&source="+source+imgParam,'chose','scrollbars=1, resizable=1, width=800, height=600');
+	window.open("overrideZone.php?page="+(isBattle?"battle":"map")+"&i="+circuitId+"&theme="+theme+"&source="+source,'chose','scrollbars=1, resizable=1, width=800, height=600');
 }
 function getZoneDataInput(editorSource) {
 	switch (editorSource) {
@@ -3706,7 +3704,28 @@ function loadZoneData(editorType,editorSource) {
 	var zoneMetaRaw = getZoneMetadataInput(editorSource).value;
 	var data = zoneDataRaw ? JSON.parse(zoneDataRaw) : [];
 	var meta = zoneMetaRaw ? JSON.parse(zoneMetaRaw) : {};
-	return { data: data, meta: meta };
+	return { data: data, meta: meta, images: getZoneEditorImages(editorSource) };
+}
+// The images that can be shown behind the zones. The base one has no src: the zone editor already has it
+function getZoneEditorImages(editorSource) {
+	var images = [{ label: language ? "Base track" : "Circuit de base" }];
+	for (var lapKey=1;lapKey<lapOverrides.length;lapKey++) {
+		var src = getOwnOverrideImgSrc(lapOverrides[lapKey]);
+		if (!src) continue;
+		images.push({
+			label: getLapOverrideLabel(lapKey),
+			src: src,
+			// The player leaves the override from its own image, but can enter it from any other
+			selected: (editorSource === "override_end") && (lapOverrides[lapKey] === editingLapOverride)
+		});
+	}
+	return images;
+}
+function getOwnOverrideImgSrc(lapOverride) {
+	if (!lapOverride.imgData) return null;
+	var overrideRef = lapOverride.imgData.data.overrideRef;
+	if (!overrideRef) return lapOverride.imgData.src;
+	return overrideRef.imgData ? overrideRef.imgData.src : null;
 }
 function showInteractionsHelp() {
 	alert(language ? "If checked, other players can't collide with you or hit you with items unless they are in same override as you." : "Si coché, les autres joueurs ne peuvent pas entrer en collision avec vous ou vous toucher avec des objets lorsqu'ils ne sont pas dans le même modificateur.");
