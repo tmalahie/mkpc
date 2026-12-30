@@ -72,6 +72,8 @@ function openLoungeOverlay(opts) {
 		aFrameParams.push("perso=" + encodeURIComponent(opts.perso));
 	if (opts.tab)
 		aFrameParams.push("tab=" + encodeURIComponent(opts.tab));
+	if (opts.joinTier)
+		aFrameParams.push("jointier=" + encodeURIComponent(opts.joinTier));
 	oFrame.src = "lounge.php" + (aFrameParams.length ? ("?" + aFrameParams.join("&")) : "");
 	oFrame.style.width = "min(960px, 95vw)";
 	oFrame.style.height = "min(720px, 92vh)";

@@ -47,15 +47,27 @@ async function openInviteMenu(page, memberName: string) {
 
 async function queuedTier(playerId: number) {
 	const rows: any = await sql(
-		`SELECT t.code FROM mklounge_queue_members m
+		`SELECT t.code, m.perso FROM mklounge_queue_members m
 		 INNER JOIN mklounge_queues q ON q.id = m.queue
 		 INNER JOIN mklounge_tiers t ON t.id = q.tier
 		 WHERE m.player = ? AND m.dropped_at IS NULL AND q.status = 'open'`,
 		[playerId]);
-	return rows.map((r: any) => r.code).sort();
+	return rows.map((r: any) => r.code + ':' + r.perso).sort();
 }
 
-test('a ranked invitation takes the invited player into the tier queue, and the inviter after them', async ({ browser }) => {
+// The link of an accepted invitation leads to the ranked character screen, whose pick opens the
+// lounge with the tier to join. The throwaway site's season multicup has no tracks to show
+// that screen, so the lounge is opened as the pick opens it.
+async function followToLounge(page, link) {
+	await link.click();
+	await expect(page).toHaveURL(/online\.php\?mid=\d+&ranked&jointier=\d+$/);
+	const tier = new URL(page.url()).searchParams.get('jointier');
+	await page.goto(BASE_URL + '/lounge.php?perso=mario&jointier=' + tier);
+	return page;
+}
+
+test('a ranked invitation takes both players to the character screen, then into the tier queue', async ({ browser }) => {
+	test.setTimeout(90000);
 	const inviterPage = await loggedIn(browser, 1);
 	const inviteePage = await loggedIn(browser, 2);
 
@@ -85,20 +97,23 @@ test('a ranked invitation takes the invited player into the tier queue, and the 
 	await expect(invitation).toBeVisible({ timeout: 15000 });
 	await expect(invitation).toContainText(loungeBotName(TAG, 1) + ' (600 MMR)');
 	await invitation.locator('input[value="Accept"]').click();
-	await expect(inviteePage.locator('.comsg', { hasText: 'You joined the Tier B queue.' })).toBeVisible();
 	await expect(invitation).toHaveCount(0);
-	expect(await queuedTier(invitee)).toEqual(['B']);
-	// the mini-player keeps their place from here
-	await expect(inviteePage.locator('#lounge-widget')).toBeVisible({ timeout: 15000 });
+	const acceptedHere = inviteePage.locator('.comsg', { hasText: 'Invitation accepted! Click here to join the Tier B queue!' });
+	await expect(acceptedHere).toBeVisible();
+	expect(await queuedTier(invitee)).toEqual([]);
 
 	const accepted = inviterPage.locator('.comsg', { hasText: 'accepted your invitation' });
 	await expect(accepted).toBeVisible({ timeout: 15000 });
 	await expect(accepted).toContainText('Click here to join the Tier B queue!');
-	expect(await queuedTier(inviter)).toEqual([]);
-	await accepted.locator('.cojoinranked').click();
-	await expect(inviterPage.locator('.comsg', { hasText: 'You joined the Tier B queue.' })).toBeVisible();
-	expect(await queuedTier(inviter)).toEqual(['B']);
-	await expect(accepted).toHaveCount(0);
+
+	const inviteeLounge = await followToLounge(inviteePage, acceptedHere.locator('a[href*="jointier"]'));
+	await expect(inviteeLounge.locator('#lounge-queueup')).toBeVisible({ timeout: 15000 });
+	expect(await queuedTier(invitee)).toEqual(['B:mario']);
+
+	await followToLounge(inviterPage, accepted.locator('.cojoinranked'));
+	await expect.poll(() => queuedTier(inviter)).toEqual(['B:mario']);
+	// the link is spent: the accepted message does not come back
+	expect(await sql(`SELECT * FROM mkinvitations WHERE demandeur = ?`, [inviter])).toEqual([]);
 });
 
 test('an invitation to a tier one of the players cannot queue in is refused by the server', async ({ browser }) => {
@@ -126,7 +141,9 @@ test('a player who cannot play ranked is greyed out, and an inviter who cannot i
 	await expect(menu2.locator('.coranked')).toHaveCount(0);
 });
 
-test('an invited player who lost access in the meantime is told and stays out of the queue', async ({ browser }) => {
+test('an invited player who has not accepted the lounge rules joins once they have', async ({ browser }) => {
+	test.setTimeout(90000);
+	await sql(`UPDATE mklounge_players SET rules_accepted_at = NULL WHERE player = ? AND season = 1`, [invitee]);
 	const inviterPage = await loggedIn(browser, 1);
 	const inviteePage = await loggedIn(browser, 2, '0');
 	const [tierB]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'B'`);
@@ -134,15 +151,22 @@ test('an invited player who lost access in the meantime is told and stays out of
 	expect(await res.text()).toBe('1');
 	const invitation = inviteePage.locator('.comsg', { hasText: 'propose de vous affronter sur un mogi classé dans le Tier B' });
 	await expect(invitation).toBeVisible({ timeout: 15000 });
-
-	await sql(`UPDATE mklounge_players SET mmr = 1500 WHERE player = ? AND season = 1`, [invitee]);
 	await invitation.locator('input[value="Accepter"]').click();
-	await expect(inviteePage.locator('.comsg', { hasText: 'Votre MMR n\'est pas dans la plage de ce tier.' })).toBeVisible();
-	await expect(invitation).toBeVisible();
-	expect(await queuedTier(invitee)).toEqual([]);
+	const accepted = inviteePage.locator('.comsg', { hasText: 'Demande acceptée ! Cliquez ici pour rejoindre la file du Tier B !' });
+	await expect(accepted).toBeVisible();
 
-	await sql(`UPDATE mklounge_players SET mmr = 600, rules_accepted_at = NULL WHERE player = ? AND season = 1`, [invitee]);
-	await invitation.locator('input[value="Accepter"]').click();
-	await expect(inviteePage.locator('.comsg', { hasText: 'Acceptez d\'abord les règles du lounge, puis réessayez.' })).toBeVisible();
+	const lounge = await followToLounge(inviteePage, accepted.locator('a[href*="jointier"]'));
+	await lounge.locator('.lounge-rules-check input').first().check();
+	await lounge.locator('.lounge-rules-accept').click();
+	await expect.poll(() => queuedTier(invitee)).toEqual(['B:mario']);
+});
+
+test('the link of an invitation joins nobody who was not part of it', async ({ browser }) => {
+	test.setTimeout(90000);
+	const page = await loggedIn(browser, 2);
+	const [tierB]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'B'`);
+	await page.goto(BASE_URL + '/lounge.php?perso=mario&jointier=' + tierB.id);
+	await expect(page.locator('.lounge-tier-join').first()).toBeVisible({ timeout: 15000 });
+	await page.waitForTimeout(1000);
 	expect(await queuedTier(invitee)).toEqual([]);
 });

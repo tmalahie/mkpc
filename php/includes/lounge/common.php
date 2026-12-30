@@ -697,6 +697,21 @@ function lounge_invite_tiers($inviterId, $inviteeId) {
 	return $tiers;
 }
 
+// An accepted invitation lets its two players into the tier's queue straight from the
+// character screen. Kept in the session, so a shared link joins nobody else.
+define('LOUNGE_INVITE_JOIN_SECONDS', 3600);
+function lounge_grant_invite_join($tierId) {
+	$_SESSION['lounge_invite_join'][intval($tierId)] = time();
+}
+function lounge_take_invite_join($tierId) {
+	$tierId = intval($tierId);
+	if (!isset($_SESSION['lounge_invite_join'][$tierId]))
+		return false;
+	$grantedAt = $_SESSION['lounge_invite_join'][$tierId];
+	unset($_SESSION['lounge_invite_join'][$tierId]);
+	return (time() - $grantedAt) <= LOUNGE_INVITE_JOIN_SECONDS;
+}
+
 function lounge_access_requirements() {
 	return array(
 		'min_vs_points' => lounge_setting('min_vs_points'),

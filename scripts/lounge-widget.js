@@ -557,13 +557,7 @@
 	}
 
 	widget.wake = function() {
-		// woken by a join: a poll still on its way may have been answered before it
-		if (polling) {
-			epoch++;
-			polling = false;
-		}
-		else if (timer) return;
-		if (timer) clearTimeout(timer);
+		if (timer || polling) return;
 		// what this tab last heard is that there was no queue
 		if (!queues.length) receivedAt = 0;
 		tick();

@@ -75,8 +75,8 @@ function o_flashmsg(m) {
 		o_disappear(document.getElementById("comsg"+ o_msgId));
 }
 
-// The invited player's MMR, and the tiers open to both players; the invitation sends a player
-// into the queue of the tier picked, as the lounge's own Join button does.
+// The invited player's MMR, and the tiers open to both players; once accepted, the invitation
+// takes both players to the character screen, then into the queue of the tier picked.
 function o_rankedinvite(memberID, onSent) {
 	var o_ranked = document.createElement("div");
 	o_ranked.className = "coranked codisabled";
@@ -141,51 +141,6 @@ function o_rankedinvite(memberID, onSent) {
 		return true;
 	});
 	return o_ranked;
-}
-
-// Through the lounge's own join, which checks again that the player may queue in that tier.
-// Once in, the lounge's mini-player keeps them in the lineup on whatever page they are on.
-function o_joinrankedqueue(tier, tierLabel, onResult) {
-	o_xhr("lounge/join.php", "tier="+ tier, function(reponse) {
-		var res;
-		try {
-			res = JSON.parse(reponse);
-		}
-		catch (e) {
-			return false;
-		}
-		var alreadyIn = (res.error == "already_queued") && res.queue && (res.queue.tier == tier);
-		if (res.error && !alreadyIn) {
-			o_flashmsg(o_rankedjoinerror(res, tierLabel));
-			onResult(false);
-			return true;
-		}
-		try {
-			localStorage.setItem("lounge.queued", "1");
-		}
-		catch (e) {
-		}
-		if (window.mkLoungeWidget)
-			mkLoungeWidget.show();
-		o_flashmsg(o_language ? "You joined the <b>"+ tierLabel +"</b> queue.":"Vous avez rejoint la file du <b>"+ tierLabel +"</b>.");
-		onResult(true);
-		return true;
-	});
-}
-function o_rankedjoinerror(res, tierLabel) {
-	switch (res.error) {
-	case "rules_not_accepted":
-		return o_language ? 'Accept the <a href="lounge.php" target="_blank">lounge rules</a> first, then try again.':'Acceptez d\'abord les <a href="lounge.php" target="_blank">r&egrave;gles du lounge</a>, puis r&eacute;essayez.';
-	case "already_queued":
-		return o_language ? "Your mogi has gathered: you cannot join another tier.":"Votre mogi est r&eacute;uni&nbsp;: vous ne pouvez pas rejoindre un autre tier.";
-	case "not_eligible":
-		return o_language ? "Your MMR is not in this tier's range.":"Votre MMR n'est pas dans la plage de ce tier.";
-	case "banned":
-		if (res.banned_permanently)
-			return o_language ? "You are permanently banned from ranked.":"Vous &ecirc;tes banni d&eacute;finitivement du class&eacute;.";
-		return o_language ? "You are banned from ranked until "+ res.banned_until:"Vous &ecirc;tes banni du class&eacute; jusqu'au "+ res.banned_until;
-	}
-	return o_language ? "You cannot join the <b>"+ tierLabel +"</b> queue.":"Vous ne pouvez pas rejoindre la file du <b>"+ tierLabel +"</b>.";
 }
 
 function o_initdataset(o_div) {
@@ -1495,15 +1450,8 @@ function o_showrankedinvite(demande) {
 	var o_msg = document.getElementById("comsg"+ o_msgId);
 	var o_buttons = o_msg.getElementsByTagName("input");
 	o_buttons[0].onclick = function() {
-		var o_accept = this;
-		o_accept.disabled = true;
-		o_joinrankedqueue(tier, tierLabel, function(joined) {
-			o_accept.disabled = false;
-			if (joined) {
-				o_send_answer(dem,1,"",0,tier);
-				deleteCross(o_accept);
-			}
-		});
+		o_send_answer(dem,1,"",0,tier,tierLabel);
+		deleteCross(this);
 	};
 	o_buttons[1].onclick = function() {
 		o_repond(dem,name,0,this,0,tier);
@@ -1513,10 +1461,12 @@ function o_showrankedinvite(demande) {
 	};
 	o_notify_online(dem,name,0,tierLabel);
 }
-function o_send_answer(dem,rep,msg,battle,tier) {
+function o_send_answer(dem,rep,msg,battle,tier,tierLabel) {
 	o_xhr("repond.php", "demande="+ dem +"&rep="+ rep +"&msg="+ encodeURIComponent(msg) + (battle ? "&battle":"") + (tier ? "&tier="+ tier:""), function(reponse) {
 		if (reponse == 1) {
-			if (rep && !tier)
+			if (rep && tier)
+				displayMsg(o_language ? 'Invitation accepted! <a href="ranked.php?jointier='+ tier +'">Click here</a> to join the <b>'+ tierLabel +'</b> queue!':'Demande accept&eacute;e&nbsp;! <a href="ranked.php?jointier='+ tier +'">Cliquez ici</a> pour rejoindre la file du <b>'+ tierLabel +'</b>&nbsp;!', false);
+			else if (rep)
 				displayMsg(o_language ? 'Invitation accepted! <a href="online.php'+(battle?"?battle":"")+'">Click here</a> to go to the online mode!':'Demande accept&eacute;e&nbsp;! <a href="online.php'+(battle?"?battle":"")+'">Cliquez ici</a> pour acc&eacute;der au mode en ligne&nbsp;!', false);
 			return true;
 		}
@@ -1655,7 +1605,7 @@ function o_refresh() {
 				var a_active = o_active;
 				o_active = 1;
 				var tierLabel = newReponses[i][6];
-				var o_msgId = (newReponses[i][2] && newReponses[i][5]) ? displayMsg(o_language ? newReponses[i][1] +' <b>accepted</b> your invitation! <a href="#null" class="cojoinranked">Click here</a> to join the <b>'+ tierLabel +'</b> queue!':newReponses[i][1] +' a <b>accept&eacute;</b> votre demande&nbsp;! <a href="#null" class="cojoinranked">Cliquez ici</a> pour rejoindre la file du <b>'+ tierLabel +'</b>&nbsp;!', true) : displayMsg(newReponses[i][2] ? (o_language ? newReponses[i][1] +' <b>accepted</b> your invitation'+ (newReponses[i][3] ? ' with the following messaage: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'! ') +'<a href="online.php'+(newReponses[i][4]?'?battle':'')+'">Click here</a> to go to the online mode!':newReponses[i][1] +'</b> a <b>accept&eacute;</b> votre demande'+ (newReponses[i][3] ? ' avec le message suivant&nbsp;: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'&nbsp;! ') +'<a href="online.php'+(newReponses[i][4]?'?battle':'')+'">Cliquez ici</a> pour acc&eacute;der au mode en ligne&nbsp;!'):(o_language ? 'Sorry, '+ newReponses[i][1] +' <b>rejected</b> your invitation'+ (newReponses[i][3] ? ' for the following reason: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'...'):'Dommage, '+ newReponses[i][1] +' a <b>refus&eacute;</b> votre demande'+ (newReponses[i][3] ? ' pour la raison suivante&nbsp;: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'...')), true);
+				var o_msgId = (newReponses[i][2] && newReponses[i][5]) ? displayMsg(o_language ? newReponses[i][1] +' <b>accepted</b> your invitation! <a href="ranked.php?jointier='+ newReponses[i][5] +'" class="cojoinranked">Click here</a> to join the <b>'+ tierLabel +'</b> queue!':newReponses[i][1] +' a <b>accept&eacute;</b> votre demande&nbsp;! <a href="ranked.php?jointier='+ newReponses[i][5] +'" class="cojoinranked">Cliquez ici</a> pour rejoindre la file du <b>'+ tierLabel +'</b>&nbsp;!', true) : displayMsg(newReponses[i][2] ? (o_language ? newReponses[i][1] +' <b>accepted</b> your invitation'+ (newReponses[i][3] ? ' with the following messaage: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'! ') +'<a href="online.php'+(newReponses[i][4]?'?battle':'')+'">Click here</a> to go to the online mode!':newReponses[i][1] +'</b> a <b>accept&eacute;</b> votre demande'+ (newReponses[i][3] ? ' avec le message suivant&nbsp;: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'&nbsp;! ') +'<a href="online.php'+(newReponses[i][4]?'?battle':'')+'">Cliquez ici</a> pour acc&eacute;der au mode en ligne&nbsp;!'):(o_language ? 'Sorry, '+ newReponses[i][1] +' <b>rejected</b> your invitation'+ (newReponses[i][3] ? ' for the following reason: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'...'):'Dommage, '+ newReponses[i][1] +' a <b>refus&eacute;</b> votre demande'+ (newReponses[i][3] ? ' pour la raison suivante&nbsp;: <p class="o_msg"><span>'+ newReponses[i][3] +'</span></p>':'...')), true);
 				var o_msg = document.getElementById("comsg"+ o_msgId);
 				var cross = o_msg.getElementsByTagName("a")[0];
 				o_initdataset(cross);
@@ -1669,17 +1619,18 @@ function o_refresh() {
 				};
 				var o_joinranked = o_msg.getElementsByClassName("cojoinranked")[0];
 				if (o_joinranked) {
-					o_joinranked.onclick = (function(cross, tier, tierLabel) {
+					o_joinranked.onclick = (function(cross) {
 						return function() {
-							o_joinrankedqueue(tier, tierLabel, function(joined) {
-								if (joined) {
-									cross.onclick();
-									eval(cross.href);
-								}
+							var href = this.href;
+							o_xhr("markasseen.php", "member="+ cross.dataset.member +"&tier="+ cross.dataset.tier +"&join", function(res) {
+								if (res != 1)
+									return false;
+								document.location.href = href;
+								return true;
 							});
 							return false;
 						};
-					})(cross, newReponses[i][5], tierLabel);
+					})(cross);
 				}
 				o_active = a_active;
 			}
