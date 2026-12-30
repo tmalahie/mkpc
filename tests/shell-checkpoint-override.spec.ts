@@ -115,4 +115,11 @@ for (const type of ['carapace-rouge', 'carapace-bleue']) {
       expect(await followShell(page, type, 'lapOverride() === 2')).toEqual([[1, 1], [2, 2]]);
     });
   }
+
+  test(`a ${type} stays on its lap when it goes back over the finish line to join its new route`, async ({ page }) => {
+    const loop = [[120, 300], [150, 100], [300, 100], [300, 200], [450, 200], [450, 350], [150, 350]];
+    await startRace(page, loop, { lapOverrides: [{ lap: 0, cp: 1, ...cpu(loop) }, { lap: 1, cp: 1 }] });
+    expect(await followShell(page, type, 'shell.y > 340')).toEqual([[1, 1]]);
+    expect(await followShell(page, type, 'lapOverride() === 2')).toEqual([[1, 1], [2, 1]]);
+  });
 }
