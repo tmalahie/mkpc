@@ -161,8 +161,9 @@ if (isset($_GET['i'])) {
 				<div id="mode-override-disabled">
 					<span id="mode-override-disabled-reason"></span>
 				</div>
+				<?php include('../includes/partialOverrideOptions.php'); ?>
 				<div id="mode-override-enabled">
-					<a class="mode-override-activate" href="javascript:enableLapOverride()">+ <?php echo $language ? 'Enable override...' : 'Activer modificateur...'; ?></a>
+					<a class="mode-override-activate" href="javascript:showModeOverrideOptions()">+ <?php echo $language ? 'Enable override...' : 'Activer modificateur...'; ?></a>
 					<a class="mode-override-deactivate" href="javascript:disableLapOverride()">&times; <?php echo $language ? 'Reset override' : 'Réinit. modificateur'; ?></a>
 				</div>
 			</div>
@@ -678,13 +679,21 @@ if (isset($_GET['i'])) {
 				<a href="javascript:closeModeOverrideOptions()" class="close">&nbsp; &times; &nbsp;</a>
 			</div>
 			<div id="modeoverride-more">
-				<h1><?php echo $language ? 'Enable override for ':'Modificateur pour '; ?><strong id="modeoverride-label"></strong></h1>
+				<h1>
+					<span class="modeoverride-when-enabling"><?php echo $language ? 'Enable override for':'Modificateur pour'; ?></span>
+					<span class="modeoverride-when-changing"><?php echo $language ? 'Change override for':'Modificateur pour'; ?></span>
+					<strong id="modeoverride-label"></strong>
+				</h1>
 				<div>
-					<?php echo $language ? 'Create override from:':'Créer le modificateur à partir de :'; ?>
-					<select id="modeoverride-lap-list"></select>
+					<?php include('../includes/partialOverrideHow.php'); ?>
+					<div id="modeoverride-from">
+						<span class="modeoverride-when-enabling"><?php echo $language ? 'Create override from:':'Créer le modificateur à partir de :'; ?></span>
+						<span class="modeoverride-when-changing"><?php echo $language ? 'Start from:':'Partir de :'; ?></span>
+						<select id="modeoverride-lap-list" onchange="selectModeOverrideSource(this.value)"></select>
+					</div>
 					<div class="popup-buttons">
 						<button class="options" onclick="closeModeOverrideOptions()"><?php echo $language ? 'Back':'Retour'; ?></button>
-						<button class="options" id="modeoverride-submit" onclick="addModeOverride()"><?php echo $language ? 'Submit':'Valider'; ?></button>
+						<button class="options" id="modeoverride-submit" onclick="submitModeOverride()"><?php echo $language ? 'Submit':'Valider'; ?></button>
 					</div>
 				</div>
 			</div>

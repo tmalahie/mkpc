@@ -1,9 +1,9 @@
 name: E2E Tests
 on:
   push:
-    branches: [master, development]
+    branches: [master, development, feat/overrides]
   pull_request:
-    branches: [master, development]
+    branches: [master, development, feat/overrides]
 jobs:
   e2e_tests:
     timeout-minutes: 60

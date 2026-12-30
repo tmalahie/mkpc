@@ -3,7 +3,8 @@ import { CompleteEditor, IMAGE, Mode } from './helpers/complete-editor';
 import { trackPayload } from './helpers/complete-payloads';
 
 // Characterizes the overrides of complete-mode tracks as they are saved, edited and played today:
-// an override replaces all the elements of a tool, never a part of them.
+// an override replaces all the elements of a tool. See partial-overrides.spec.ts for those that
+// only change some of them.
 
 const MODES: Mode[] = ['race', 'battle'];
 
@@ -83,6 +84,7 @@ test.describe('in the editor', () => {
       expect((await editor.save()).lapOverrides).toEqual([{ main: {}, meta: { ...meta, modes: [] } }]);
 
       await page.locator('.mode-override-activate').click();
+      await page.locator('#modeoverride-replace').check();
       await page.locator('#modeoverride-lap-list').selectOption('0');
       await page.locator('#modeoverride-submit').click();
       expect(await editor.data('walls')).toEqual([base]);
