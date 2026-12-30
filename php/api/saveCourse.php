@@ -4,6 +4,11 @@ $data = json_decode(file_get_contents('php://input'));
 if (is_object($data) && isset($data->id) && isset($data->payload)) {
 	$id = intval($data->id);
 	$payload = $data->payload;
+	require_once('../includes/circuitSaveUtils.php');
+	if (!isTrackPayload($payload)) {
+		http_response_code(400);
+		exit;
+	}
 	include('../includes/initdb.php');
 	include('../includes/getId.php');
 	require_once('../includes/collabUtils.php');
@@ -27,7 +32,6 @@ if (is_object($data) && isset($data->id) && isset($data->payload)) {
 		$newVersion = bin2hex(random_bytes(8));
 		$payload->version = $newVersion;
 		mysql_query('INSERT INTO arenes_data VALUES("'.mysql_real_escape_string($id).'","'.mysql_real_escape_string(gzcompress(json_encode($payload))).'") ON DUPLICATE KEY UPDATE data=VALUES(data)');
-		require_once('../includes/circuitSaveUtils.php');
 		$circuitImg = getNewImgData($data, $circuit);
 		if ($circuitImg)
 			mysql_query('UPDATE arenes SET img_data="'.mysql_real_escape_string(json_encode($circuitImg)).'" WHERE id="'.$id.'"');
