@@ -54,7 +54,6 @@ function getKnockoutSchedule(nbKarts, nbGates, elimsPerLap) {
 }
 function initKnockout() {
 	knockoutState = null;
-	removeKnockoutHud();
 	var settings = getKnockoutSettings();
 	if (!settings)
 		return;
@@ -294,7 +293,7 @@ function showKnockoutBanner(sID, nbSurvivors) {
 	var oBanner = document.createElement("div");
 	oBanner.id = "knockoutBanner"+sID;
 	oBanner.style.position = "absolute";
-	oBanner.style.left = (sID*(iWidth*iScreenScale+2)) +"px";
+	oBanner.style.left = "0px";
 	oBanner.style.top = Math.round(iScreenScale*12) +"px";
 	oBanner.style.width = (iWidth*iScreenScale) +"px";
 	oBanner.style.textAlign = "center";
@@ -309,20 +308,10 @@ function showKnockoutBanner(sID, nbSurvivors) {
 	oMessage.style.color = "#FF0";
 	oMessage.innerHTML = toLanguage("You weren't in the top "+ nbSurvivors +".", "Vous n'étiez pas dans le top "+ nbSurvivors +".");
 	oBanner.appendChild(oMessage);
-	$mkScreen.appendChild(oBanner);
+	hudScreens[sID].appendChild(oBanner);
 }
 function removeKnockoutBanner(getId) {
 	var oBanner = document.getElementById("knockoutBanner"+getScreenPlayerIndex(getId));
 	if (oBanner)
 		oBanner.parentNode.removeChild(oBanner);
-}
-function removeKnockoutHud() {
-	for (var i=0;i<2;i++) {
-		var oHud = document.getElementById("knockoutHud"+i);
-		if (oHud)
-			oHud.parentNode.removeChild(oHud);
-		var oBanner = document.getElementById("knockoutBanner"+i);
-		if (oBanner)
-			oBanner.parentNode.removeChild(oBanner);
-	}
 }
