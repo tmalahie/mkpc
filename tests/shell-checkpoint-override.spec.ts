@@ -11,7 +11,7 @@ const cpu = (aipoints: number[][]) => ({ aipoints: [aipoints], airoutesmeta: { c
 
 type Route = number[][];
 
-async function startRace(page: Page, route: Route, extra: { checkpoints?: any[], overrides?: any[] } = {}) {
+async function startRace(page: Page, route: Route, extra: { checkpoints?: any[], overrides?: any[], lapOverrides?: any[] } = {}) {
   await page.goto('/mariokart.php');
   await page.waitForFunction(() => (window as any).mkDevEvents?.some((event: any) => event.name === 'main'));
   await page.evaluate((map) => {
@@ -28,9 +28,11 @@ async function startRace(page: Page, route: Route, extra: { checkpoints?: any[],
     trous: [[], [], [], []],
     decor: {},
     lapOverrides: [
-      { lap: 0, cp: 1, ...cpu(route) },
-      { lap: 0, cp: 2, ...cpu(endOfLap) },
-      { lap: 1, cp: 1, ...cpu(midLap) },
+      ...(extra.lapOverrides || [
+        { lap: 0, cp: 1, ...cpu(route) },
+        { lap: 0, cp: 2, ...cpu(endOfLap) },
+        { lap: 1, cp: 1, ...cpu(midLap) },
+      ]),
       ...(extra.overrides || []),
     ],
   });
@@ -98,5 +100,26 @@ for (const type of ['carapace-rouge', 'carapace-bleue']) {
     const route = [...midLap.slice(0, -1), [450, 400], [150, 400]];
     await startRace(page, route, { overrides: [{ zone: [[400, 250, 100, 60]], endOnExit: true }] });
     expect(await followShell(page, type, 'shell.y > 390')).toEqual([[1, 1], [2, 2]]);
+  });
+
+  for (const { name, overrides } of [
+    { name: '', overrides: [] },
+    { name: ' while a zone override is active', overrides: [{ zone: [[0, 0, 2000, 2000]], endOnExit: true }] },
+  ]) {
+    test(`a ${type} waits for the next lap to take its checkpoint override${name}`, async ({ page }) => {
+      // Checkpoint 2 is crossed on lap 1, then on lap 2 where its override starts
+      const loop = [[150, 100], [450, 100], [450, 350], [150, 350]];
+      const lapOverrides = [{ lap: 0, cp: 1, ...cpu(loop) }, { lap: 1, cp: 2 }];
+      await startRace(page, loop, { lapOverrides, overrides });
+      expect(await followShell(page, type, 'shell.y > 340')).toEqual([[1, 1]]);
+      expect(await followShell(page, type, 'lapOverride() === 2')).toEqual([[1, 1], [2, 2]]);
+    });
+  }
+
+  test(`a ${type} stays on its lap when it goes back over the finish line to join its new route`, async ({ page }) => {
+    const loop = [[120, 300], [150, 100], [300, 100], [300, 200], [450, 200], [450, 350], [150, 350]];
+    await startRace(page, loop, { lapOverrides: [{ lap: 0, cp: 1, ...cpu(loop) }, { lap: 1, cp: 1 }] });
+    expect(await followShell(page, type, 'shell.y > 340')).toEqual([[1, 1]]);
+    expect(await followShell(page, type, 'lapOverride() === 2')).toEqual([[1, 1], [2, 1]]);
   });
 }
