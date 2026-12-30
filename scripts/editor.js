@@ -3335,6 +3335,19 @@ function closeTransferOffroad() {
 }
 var customOffroadLibrary = [];
 var customOffroadProfiles = [];
+// The off-road data of every override has one list per type, custom ones included
+function addMissingOffroadLists(data) {
+	while (data.length < hpTypes.length + customOffroadProfiles.length)
+		data.push([]);
+}
+function addCustomOffroadProfile(profile) {
+	customOffroadProfiles.push(profile);
+	addMissingOffroadLists(editorTools.offroad.data);
+	lapOverrides.forEach(function(lapOverride) {
+		addMissingOffroadLists(lapOverride.modesData.offroad.data);
+	});
+	addCustomOffroadOption(customOffroadProfiles.length-1, profile.name);
+}
 var customOffroadFormMode = "new";
 var customOffroadEditingId = null;
 function showCustomOffroadProfile() {
@@ -3487,7 +3500,6 @@ function selectLibraryOffroadProfile(id) {
 	closeCustomOffroadProfile();
 }
 function useCustomOffroadProfile(entry) {
-	var editorTool = editorTools.offroad;
 	var existingIdx = -1;
 	for (var i=0;i<customOffroadProfiles.length;i++) {
 		if (customOffroadProfiles[i].id && customOffroadProfiles[i].id === entry.id) {
@@ -3496,12 +3508,8 @@ function useCustomOffroadProfile(entry) {
 		}
 	}
 	if (existingIdx < 0) {
-		var profile = profileFromLibraryEntry(entry);
 		existingIdx = customOffroadProfiles.length;
-		customOffroadProfiles.push(profile);
-		while (editorTool.data.length < hpTypes.length + customOffroadProfiles.length)
-			editorTool.data.push([]);
-		addCustomOffroadOption(existingIdx, profile.name);
+		addCustomOffroadProfile(profileFromLibraryEntry(entry));
 	}
 	activateCustomOffroadProfile(existingIdx);
 }
@@ -4777,18 +4785,20 @@ function formatTimer(ms) {
 	}
 	return minsStr +":"+ secsStr;
 }
+// The override that defines the image shown by this one: itself, the one it takes the image from,
+// or the one of a previous lap. Otherwise it is the image of the base track
+function getImageOwner(lapKey) {
+	var lapOverride = lapOverrides[lapKey];
+	while (!lapOverride.imgData) {
+		lapKey = (lapOverride.lap !== undefined) ? lapKey-1 : 0;
+		lapOverride = lapOverrides[lapKey];
+	}
+	var overrideRef = lapOverride.imgData.data && lapOverride.imgData.data.overrideRef;
+	return (overrideRef && overrideRef.imgData) ? overrideRef : lapOverride;
+}
 function updateEditorImg(callback) {
 	var $editorImg = document.getElementById("editor-img");
-	var imgOverride;
-	if (lapOverrides[selectedLapOverride].lap !== undefined) {
-		for (var lapId=selectedLapOverride;lapId>=0;lapId--) {
-			imgOverride = lapOverrides[lapId].imgData;
-			if (imgOverride) break;
-		}
-	}
-	else
-		imgOverride = lapOverrides[selectedLapOverride].imgData || lapOverrides[0].imgData;
-	var newSrc = imgOverride.src;
+	var newSrc = getImageOwner(selectedLapOverride).imgData.src;
 	if (newSrc === $editorImg.src) return;
 	
 	$editorImg.onload = function() {
@@ -5676,56 +5686,27 @@ function resizeImg(scaleX,scaleY) {
 	changes = true;
 }
 function foreachCurrentImg(callback) {
-	var currentLapOverride = lapOverrides[selectedLapOverride];
-	var modesData = currentLapOverride.modesData;
-	for (var key in editorTools) {
-		if (!modesData[key].isSet) continue;
-		var editorTool = editorTools[key];
-		callback(editorTool);
-	}
-
 	storeCurrentLapOverride();
-	var clonedLapOverrides = {};
-	if (currentLapOverride.lap !== undefined) {
-		for (var lapId=selectedLapOverride+1;lapId<lapOverrides.length;lapId++) {
-			var lapOverride = lapOverrides[lapId];
-			if (lapOverride.imgData) break;
-			if (lapOverride.lap === undefined) break;
-			clonedLapOverrides[lapId] = lapOverride;
+	var imageOwner = getImageOwner(selectedLapOverride);
+	lapOverrides.forEach(function(lapOverride,lapKey) {
+		if (getImageOwner(lapKey) !== imageOwner) return;
+		if (lapOverride.imgData)
+			lapOverride.imgData.src = imageOwner.imgData.src;
+		restoreLapOverride(lapKey);
+		for (var key in editorTools) {
+			if (lapOverride.modesData[key].isSet)
+				callback(editorTools[key]);
 		}
-	}
-	for (var i=1;i<lapOverrides.length;i++) {
-		var lapOverride = lapOverrides[i];
-		if (lapOverride.imgData && lapOverride.imgData.data.overrideRef === currentLapOverride) {
-			lapOverride.imgData.src = currentLapOverride.imgData.src;
-			clonedLapOverrides[i] = lapOverride;
-		}
-	}
+	});
+	restoreLapOverride(selectedLapOverride);
 	if (!selectedLapOverride) {
-		for (var lapId=1;lapId<lapOverrides.length;lapId++) {
-			var lapOverride = lapOverrides[lapId];
-			if (lapOverride.lap !== undefined) continue;
-			if (!lapOverride.imgData)
-				clonedLapOverrides[lapId] = lapOverride;
+		lapOverrides.forEach(function(lapOverride) {
 			if (lapOverride.zone)
 				handleZoneRescale(lapOverride.zone, callback);
 			if (lapOverride.endZone)
 				handleZoneRescale(lapOverride.endZone, callback);
-		}
+		});
 	}
-	Object.entries(clonedLapOverrides).forEach((entry) => {
-		var lapId = entry[0];
-		var lapOverride = entry[1];
-		restoreLapOverride(lapId);
-		var lapOverride = lapOverrides[lapId];
-		modesData = lapOverride.modesData;
-		for (var key in editorTools) {
-			if (!modesData[key].isSet) continue;
-			var editorTool = editorTools[key];
-			callback(editorTool);
-		}
-	});
-	restoreLapOverride(selectedLapOverride);
 }
 function handleImageUpdate(src, data, callback) {
 	lapOverrides[selectedLapOverride].imgData = { src: src, data: data };
@@ -6298,8 +6279,7 @@ var commonTools = {
 		},
 		"init" : function(self) {
 			self.data = [];
-			for (var i=0;i<hpTypes.length;i++)
-				self.data.push([]);
+			addMissingOffroadLists(self.data);
 		},
 		"resume" : function(self) {
 			self.state.point = createRectangle({x:-1,y:-1});
@@ -6380,8 +6360,7 @@ var commonTools = {
 				for (var i=0;i<existingOpts.length;i++)
 					existingOpts[i].parentNode.removeChild(existingOpts[i]);
 			}
-			while (self.data.length < hpTypes.length + customOffroadProfiles.length)
-				self.data.push([]);
+			addMissingOffroadLists(self.data);
 			if (offroads) {
 				for (var key in offroads) {
 					if (key.indexOf("custom-") !== 0) continue;
@@ -6394,7 +6373,7 @@ var commonTools = {
 					var isNewProfile = (profileIdx < 0);
 					if (isNewProfile) {
 						profileIdx = customOffroadProfiles.length;
-						customOffroadProfiles.push({
+						addCustomOffroadProfile({
 							id: id,
 							name: (language ? "Loading..." : "Chargement..."),
 							strength: 1,
@@ -6404,15 +6383,9 @@ var commonTools = {
 							affectsInvincible: false
 						});
 					}
-					var iData = getShapes(offroads[key] || [], hpTypes.length + profileIdx);
-					while (self.data.length <= hpTypes.length + profileIdx)
-						self.data.push([]);
-					self.data[hpTypes.length + profileIdx] = iData;
-					if (isNewProfile) {
-						if ($select)
-							addCustomOffroadOption(profileIdx, customOffroadProfiles[profileIdx].name);
+					self.data[hpTypes.length + profileIdx] = getShapes(offroads[key] || [], hpTypes.length + profileIdx);
+					if (isNewProfile)
 						hydrateCustomOffroadProfile(profileIdx, id);
-					}
 				}
 			}
 		},

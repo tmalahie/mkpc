@@ -545,9 +545,11 @@ body.theme-dark {
 	font-size: 0.65em;
 	font-weight: bold;
 	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
 }
 #partial-counts > div {
-	display: inline-block;
+	display: inline;
 }
 #partial-counts > .partial-count-next:after {
 	content: ',';

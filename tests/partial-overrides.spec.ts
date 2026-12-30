@@ -103,6 +103,26 @@ test.describe('in the editor', () => {
     await edit(page, choice, from);
     await submit(page);
   };
+  const copy = async (page: Page, from: number, to: number) => {
+    await page.evaluate(([from, to]) => {
+      const w = window as any, $ = (id: string) => document.getElementById(id) as HTMLSelectElement;
+      w.showLapOverrideOptions(); w.showLapOverrideCopy();
+      $('lapoverride-copy-from').value = String(from); $('lapoverride-copy-to').value = String(to);
+      w.handleLapCopySelect(); w.copyLapOverride(); w.closeLapOverrideOptions();
+    }, [from, to]);
+    return editor.save();
+  };
+  const mud = (id: number) => ({ id, name: 'Mud ' + id, profile: { strength: 0.3 } });
+  const openWithCustomOffroad = async (page: Page, baseURL: string, mode: Mode, custom: object, ...lapOverrides: object[]) => {
+    await page.route(/getOffroadProfile\.php/, (r) => r.fulfill({ json: mud(Number(new URL(r.request().url()).searchParams.get('id'))) }));
+    editor = await CompleteEditor.create(page, mode, baseURL);
+    const track = payload(mode, ...lapOverrides);
+    Object.assign(track.horspistes, custom);
+    await editor.seed(track);
+    await editor.open();
+    page.on('dialog', (d) => { messages.push(d.message()); return d.accept(); });
+    return track.horspistes as Record<string, unknown[]>;
+  };
   const isModified = (page: Page) => page.evaluate(() => (window as any).changes);
 
   for (const mode of MODES) {
@@ -327,6 +347,65 @@ test.describe('in the editor', () => {
     expect(saved.lapOverrides[0].horspistesPatch).toEqual({ ...patch, 'custom-7': { remove: [0] } });
   });
 
+  const mud7 = [20, 200, 30, 20], mud9 = [60, 260, 30, 20], drawn = [300, 200, 20, 10];
+  for (const mode of MODES) {
+    test(`${mode}: an override that was just enabled has the custom off-road types of the base track`, async ({ page, baseURL }) => {
+      const base = await openWithCustomOffroad(page, baseURL!, mode, { 'custom-7': [mud7], 'custom-9': [mud9] }, zone([]), zone([]));
+      await select(page, 1);
+      await editor.tool('offroad');
+      await enable(page);
+      // Without going through the first custom type
+      await page.locator('#offroad-type').selectOption('5');
+      await editor.clicks([300, 200], [320, 210]);
+      await editor.undo();
+      expect((await editor.save()).lapOverrides[0].horspistesPatch).toEqual({});
+      await editor.clicks([300, 200], [320, 210]);
+      const withDrawn = { ...base, 'custom-9': [mud9, drawn] };
+
+      await select(page, 2);
+      await page.locator('.mode-override-activate').click();
+      await page.locator('#modeoverride-replace').check();
+      await page.locator('#modeoverride-lap-list').selectOption('1');
+      await submit(page);
+      expect((await editor.save()).lapOverrides[1].horspistes).toEqual(withDrawn);
+
+      expect((await copy(page, 1, 0)).horspistes).toEqual(withDrawn);
+      await select(page, 1);
+      await choose(page, 'replace');
+      expect((await editor.save()).lapOverrides[0].horspistes).toEqual({ ...base, 'custom-9': [mud9, drawn, drawn] });
+      expect(messages).toEqual([]);
+    });
+  }
+
+  test('a custom off-road type added to the base track is also in the overrides', async ({ page, baseURL }) => {
+    const base = await openWithCustomOffroad(page, baseURL!, 'race', {}, zone(['offroad'], { horspistesPatch: { herbe: { remove: [0] } } }));
+    await editor.tool('offroad', 'rectangle');
+    await page.evaluate((entry) => (window as any).useCustomOffroadProfile(entry), mud(7));
+    await editor.clicks([300, 200], [320, 210]);
+    await page.locator('#offroad-type').selectOption('0');
+    await select(page, 1);
+    await choose(page, 'replace');
+    const saved = await editor.save();
+    expect(saved.horspistes).toEqual({ ...base, 'custom-7': [drawn] });
+    expect(saved.lapOverrides[0].horspistes).toEqual({ eau: base.eau, 'custom-7': [drawn] });
+  });
+
+  for (const [from, to, patch] of [
+    ['0', '4', { herbe: { remove: [0] }, 'custom-7': { add: [[100, 200, 40, 20]] } }],
+    ['4', '0', { herbe: { add: [mud7] }, 'custom-7': { remove: [0] } }],
+  ] as const)
+    test(`transfers off-road ${from === '4' ? 'from' : 'to'} a custom type in an override that was just enabled`, async ({ page, baseURL }) => {
+      await openWithCustomOffroad(page, baseURL!, 'race', { 'custom-7': [mud7] }, zone([]));
+      await select(page, 1);
+      await editor.tool('offroad');
+      await enable(page);
+      await page.locator('#offroad-type').selectOption('-1');
+      await page.locator('#transferFrom').selectOption(from);
+      await page.locator('#transferTo').selectOption(to);
+      await page.locator('#offroad-transfer button', { hasText: 'Submit' }).click();
+      expect((await editor.save()).lapOverrides[0].horspistesPatch).toEqual(patch);
+    });
+
   test('switches between partial changes and full replacement', async ({ page, baseURL }) => {
     await open(page, baseURL!, 'race', zone(['walls'], { collisionPatch: { remove: [0], edit: { 1: [200, 150, 40, 30] }, add: [[400, 100, 20, 30]], addProps: { 0: { z: 3 } } } }));
     await select(page, 1);
@@ -530,17 +609,8 @@ test.describe('in the editor', () => {
   test('an override can be copied to another one, or to the base track', async ({ page, baseURL }) => {
     const patch = { remove: [0], add: [[400, 100, 20, 30]] };
     await open(page, baseURL!, 'race', zone(['walls'], { collisionPatch: patch }), { main: {}, meta: { zone: [[40, 140, 30, 30]], modes: [] } });
-    const copy = async (from: number, to: number) => {
-      await page.evaluate(([from, to]) => {
-        const w = window as any, $ = (id: string) => document.getElementById(id) as HTMLSelectElement;
-        w.showLapOverrideOptions(); w.showLapOverrideCopy();
-        $('lapoverride-copy-from').value = String(from); $('lapoverride-copy-to').value = String(to);
-        w.handleLapCopySelect(); w.copyLapOverride(); w.closeLapOverrideOptions();
-      }, [from, to]);
-      return editor.save();
-    };
-    expect((await copy(1, 2)).lapOverrides.map((o: any) => o.collisionPatch)).toEqual([patch, patch]);
-    const saved = await copy(1, 0);
+    expect((await copy(page, 1, 2)).lapOverrides.map((o: any) => o.collisionPatch)).toEqual([patch, patch]);
+    const saved = await copy(page, 1, 0);
     expect(messages).toEqual([expect.stringContaining('"Zone 1" and "Zone 2"')]);
     expect(saved.collision).toEqual([walls[1], walls[2], [400, 100, 20, 30]]);
     expect(saved.lapOverrides.map((o: any) => o.collisionPatch)).toEqual([{ add: patch.add }, { add: patch.add }]);
@@ -568,6 +638,38 @@ test.describe('in the editor', () => {
     expect(remove).toEqual([0]);
     expect(add).toEqual([saved.collision[1]]);
     expect(edit[1]).toEqual([saved.collision[1][0] - 50, ...saved.collision[1].slice(1)]);
+  });
+
+  test('rotating an image changes all the overrides that show it, and no other', async ({ page, baseURL }) => {
+    const lap = (lap: number, data: object) => ({ main: {}, ...data, meta: { lap, modes: ['walls'] } });
+    const full = { collision: [walls[0]] }, partial = { collisionPatch: { add: [walls[0]] } };
+    await open(page, baseURL!, 'race', lap(1, full), lap(2, full), lap(3, full), lap(4, full), lap(5, partial), zone(['walls'], full), zone(['walls'], partial), zone(['walls'], full));
+    // Laps 1 and 3 have their own image. Lap 4 and the first zone take the one of lap 1, that lap 2
+    // keeps and that lap 5 gets from lap 4. The other zones have the one of the base track
+    const sources: [number, number | null][] = [[1, null], [3, null], [4, 1], [6, 1], [8, 0]];
+    for (const [i, from] of sources) {
+      await select(page, i);
+      await page.evaluate(([i, from]) => {
+        const w = window as any;
+        if (from === null) w.handleImageUpdate(w.lapOverrides[0].imgData.src + '#' + i, { url: 'image' + i, local: 0 });
+        else w.handleImageFromOverride(from);
+      }, [i, from]);
+    }
+    const rotated = async (i: number) => {
+      await select(page, i);
+      return page.evaluate(() => {
+        const w = window as any;
+        const x = () => { w.storeCurrentLapOverride(); return w.lapOverrides.map((o: any) => o.modesData.walls.data[0].x); };
+        const before = x();
+        w.rotateImg(4);
+        const after = x();
+        w.rotateImg(4);
+        return before.flatMap((x: number, i: number) => x === after[i] ? [] : [i]);
+      });
+    };
+    expect(await rotated(1)).toEqual([1, 2, 4, 5, 6]);
+    expect(await rotated(3)).toEqual([3]);
+    expect(await rotated(0)).toEqual([0, 7, 8]);
   });
 
   test('warns when a previous lap replaces everything', async ({ page, baseURL }) => {
