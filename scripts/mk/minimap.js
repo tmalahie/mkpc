@@ -3,7 +3,7 @@ var oPlanDiv,oPlanDiv2, oPlanCtn,oPlanCtn2, oPlanImg,oPlanImg2;
 var oPlanWidth, oPlanSize, oPlanRealSize, oCharWidth, oObjWidth, oCoinWidth, oExpWidth, oExpBWidth;
 var oPlanWidth2, oPlanSize2, oCharWidth2, oObjWidth2, oCoinWidth2, oExpWidth2, oExpBWidth2;
 var oCharRatio, oPlanRatio;
-var oPlanCharacters = new Array(), oPlanObjects = new Array(), oPlanCoins = new Array(), oPlanPoisons = new Array(), oPlanDecor = {}, oPlanAssets = {}, oPlanSea,
+var oPlanCharacters = new Array(), oPlanObjects = new Array(), oPlanCoins = new Array(), oPlanPoisons = new Array(), oPlanDecor = {}, oPlanDecorSet, oPlanAssets = {}, oPlanSea,
 	oPlanFauxObjets = new Array(), oPlanBananes = new Array(), oPlanBobOmbs = new Array(), oPlanChampis = new Array(), oPlanEtoilesDrop = new Array(), oPlanBoomerangs = new Array(),
 	oPlanCarapaces = new Array(), oPlanCarapacesRouges = new Array(), oPlanCarapacesBleues = new Array(), oPlanCarapacesNoires = new Array(),
 	oPlanEtoiles = new Array(), oPlanMegas = new Array(), oPlanBillballs = new Array(), oPlanTeams = new Array();
@@ -312,14 +312,11 @@ function setPlanPos(frameState, lMap) {
 
 	function setDecorPos(iPlanDecor,iObjWidth,iPlanCtn,iPlanSize) {
 		var iFetchHandler = customDecorFetchHandlers.find(function(h) {return h.plan === iPlanDecor}).list || {};
-		for (var type in decorBehaviors)
-			decorBehaviors[type].ctx.lMap = lMap;
 		var frameStateDecor = frameState.decor[0];
 		for (var type in frameStateDecor) {
 			var frameDecorType = frameStateDecor[type];
 			var decorBehavior = decorBehaviors[type];
-			var decorExtra = getDecorExtra(decorBehavior);
-			var customDecor = decorExtra.custom;
+			var customDecor = decorBehavior.custom;
 			if (!decorBehavior.hidden) {
 				if ((frameDecorType.length!=iPlanDecor[type].length) || decorBehavior.movable) {
 					var tObjWidth = iObjWidth;
@@ -615,6 +612,7 @@ function initPlan(lMap) {
 	if (bSelectedMirror)
 		oPlanImg.className = oPlanImg2.className = "mkplanimg mirrored";
 
+	oPlanDecorSet = lMap.decorSet;
 	if (lMap.decor) {
 		for (var type in lMap.decor) {
 			oPlanDecor[type] = new Array();

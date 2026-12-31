@@ -1,0 +1,404 @@
+{
+	"lists": {
+		"0": {
+			"tuyau": [
+				"0 60 60",
+				"1 71 77"
+			],
+			"taupe": [
+				"2 97 60",
+				"3 108 77"
+			],
+			"poisson": [
+				"4 133 59",
+				"5 152 77"
+			],
+			"cheepcheep": [
+				"6 170 59",
+				"7 189 77"
+			],
+			"plante": [
+				"8 208 60",
+				"9 219 77"
+			],
+			"thwomp": [
+				"10 245 60",
+				"11 256 77"
+			],
+			"spectre": [
+				"12 282 60",
+				"13 293 77"
+			],
+			"boo": [
+				"14 319 60",
+				"15 330 77"
+			],
+			"tree": [
+				"16 356 60",
+				"17 367 77"
+			],
+			"crabe": [
+				"18 393 60",
+				"19 394.74 52.81"
+			],
+			"goomba": [
+				"20 60 150",
+				"21 67.03 156.63"
+			],
+			"firesnake": [
+				"22 93.4 153.9",
+				"23 111.48 165.39"
+			],
+			"fireplant": [
+				"24 134 150",
+				"25 145 167"
+			],
+			"piranhaplant": [
+				"26 171 150",
+				"27 182 167"
+			],
+			"firebar": [
+				"28 208 150",
+				"29 219 167"
+			],
+			"fire3star": [
+				"30 245 150",
+				"31 256 167"
+			],
+			"firering": [
+				"32 282 150",
+				"33 293 167"
+			],
+			"billball": [
+				"34 248.16 129.55",
+				"35 398.94 201.33",
+				"36 293.63 150.35",
+				"37 445.22 231.05"
+			],
+			"tortitaupe": [
+				"38 356 150",
+				"39 367 167"
+			],
+			"topitaupe": [
+				"40 393 150",
+				"41 404 167"
+			],
+			"coconut": [
+				"42 60 240",
+				"43 71 257"
+			],
+			"palm": [
+				"44 97 240",
+				"45 108 257"
+			],
+			"movingtree": [
+				"46 127.7 258.64",
+				"47 126.36 250.7"
+			],
+			"pokey": [
+				"48 178.57 227.05",
+				"49 185.12 242.33"
+			],
+			"box": [
+				"50 208 240",
+				"51 219 257"
+			],
+			"snowman": [
+				"52 245 240",
+				"53 256 257"
+			],
+			"snowball": [
+				"54 344.64 409.56",
+				"55 253.03 476.41"
+			],
+			"cannonball": [
+				"56 302.89 488.57",
+				"57 343.82 497.95"
+			],
+			"truck": [
+				"58 340.12 333.53",
+				"59 136.7 52.48"
+			],
+			"movingthwomp": [
+				"60 393 240",
+				"61 404 257"
+			],
+			"chomp": [
+				"62 74.3 367.36",
+				"63 103.44 370.4"
+			],
+			"pendulum": [
+				"64 115.8 342.07",
+				"65 124.21 353.21"
+			],
+			"fullcustom": [
+				"66 134 330",
+				"67 145 347"
+			],
+			"fireball": [
+				"68 -10000 -10000",
+				"69 202.54 317.37"
+			],
+			"fireballs": [
+				"70 247.79 155.1",
+				"71 250.57 160.2",
+				"72 241.64 143.85",
+				"73 238.28 137.69",
+				"74 245.57 151.05",
+				"75 246.15 152.1",
+				"76 245 150",
+				"77 250.32 171.1",
+				"78 244.63 175.2",
+				"79 260.72 163.6",
+				"80 265.44 160.19",
+				"81 256.96 166.3",
+				"82 257.93 165.61",
+				"83 256 167",
+				"84 277.84 160.86",
+				"85 283.94 144.94",
+				"86 287.36 136.01",
+				"87 283.37 146.42",
+				"88 277.49 161.77",
+				"89 281.63 175.2",
+				"90 293.61 166.56",
+				"91 304.74 158.53",
+				"92 299.65 162.2",
+				"93 285.36 172.51"
+			]
+		}
+	},
+	"maps": [
+		{
+			"decor": 0,
+			"nbAssets": 4,
+			"assets": "oils pointers flippers bumpers"
+		}
+	],
+	"types": {
+		"tuyau": {},
+		"taupe": {
+			"spin": 20,
+			"solid": [
+				false,
+				false
+			]
+		},
+		"poisson": {
+			"spin": 20,
+			"movable": true
+		},
+		"cheepcheep": {
+			"spin": 20,
+			"movable": true
+		},
+		"plante": {
+			"spin": 20
+		},
+		"thwomp": {
+			"spin": 20
+		},
+		"spectre": {
+			"spin": 20
+		},
+		"boo": {},
+		"tree": {
+			"hitbox": 4,
+			"unbreaking": true
+		},
+		"crabe": {
+			"spin": 20,
+			"transparent": true,
+			"movable": true
+		},
+		"goomba": {
+			"spin": 20,
+			"transparent": true,
+			"movable": true
+		},
+		"firesnake": {
+			"hitbox": 6,
+			"hitboxH": 7,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true
+		},
+		"fireplant": {
+			"hitbox": 7,
+			"unbreaking": true
+		},
+		"piranhaplant": {
+			"spin": 20
+		},
+		"firebar": {
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true,
+			"solid": [
+				false,
+				true
+			]
+		},
+		"fire3star": {
+			"transparent": true,
+			"unbreaking": true,
+			"hidden": true
+		},
+		"firering": {
+			"transparent": true,
+			"unbreaking": true,
+			"hidden": true
+		},
+		"billball": {
+			"hitbox": 10,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true,
+			"solid": [
+				false,
+				true,
+				true,
+				true
+			]
+		},
+		"tortitaupe": {
+			"spin": 20,
+			"solid": [
+				false,
+				false
+			]
+		},
+		"topitaupe": {
+			"spin": 20,
+			"solid": [
+				false,
+				false
+			]
+		},
+		"coconut": {
+			"hitbox": 4,
+			"unbreaking": true
+		},
+		"palm": {
+			"hitbox": 4,
+			"unbreaking": true
+		},
+		"movingtree": {
+			"hitbox": 11.5,
+			"unbreaking": true,
+			"movable": true
+		},
+		"pokey": {
+			"spin": 42,
+			"movable": true
+		},
+		"box": {
+			"breaking": true
+		},
+		"snowman": {
+			"spin": 42,
+			"breaking": true
+		},
+		"snowball": {
+			"hitbox": 7,
+			"spin": 42,
+			"unbreaking": true,
+			"movable": true,
+			"solid": [
+				true,
+				true
+			]
+		},
+		"cannonball": {
+			"hitbox": 8,
+			"spin": 42,
+			"unbreaking": true,
+			"movable": true,
+			"solid": [
+				true,
+				true
+			]
+		},
+		"truck": {
+			"hitbox": 8,
+			"spin": 42,
+			"unbreaking": true,
+			"movable": true
+		},
+		"movingthwomp": {
+			"hitbox": 8,
+			"spin": 20,
+			"movable": true
+		},
+		"chomp": {
+			"hitbox": 9,
+			"spin": 42,
+			"unbreaking": true,
+			"movable": true
+		},
+		"pendulum": {
+			"hitbox": 8,
+			"spin": 42,
+			"unbreaking": true,
+			"movable": true
+		},
+		"fullcustom": {
+			"unbreaking": true
+		},
+		"fireball": {
+			"hitboxH": 6,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true
+		},
+		"fireballs": {
+			"hitboxH": 6,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true
+		}
+	},
+	"hashes": {
+		"0 tuyau": 1962926421,
+		"0 taupe": 1788636375,
+		"0 poisson": 2414101818,
+		"0 cheepcheep": 1272562408,
+		"0 plante": 655716997,
+		"0 thwomp": 4202071035,
+		"0 spectre": 1857530149,
+		"0 boo": 956263685,
+		"0 tree": 2827069173,
+		"0 crabe": 1335118517,
+		"0 goomba": 2414682593,
+		"0 firesnake": 3497083421,
+		"0 fireplant": 1158976434,
+		"0 piranhaplant": 389103541,
+		"0 firebar": 2845145316,
+		"0 fire3star": 1884641123,
+		"0 firering": 2207103159,
+		"0 billball": 2477730795,
+		"0 tortitaupe": 3231860155,
+		"0 topitaupe": 3024170017,
+		"0 coconut": 2060403605,
+		"0 palm": 1918851013,
+		"0 movingtree": 3059559542,
+		"0 pokey": 2375736204,
+		"0 box": 3960977077,
+		"0 snowman": 195969941,
+		"0 snowball": 3987556426,
+		"0 cannonball": 3160010955,
+		"0 truck": 3859921250,
+		"0 movingthwomp": 2558114184,
+		"0 chomp": 2632106999,
+		"0 pendulum": 1650231004,
+		"0 fullcustom": 345876549,
+		"0 fireball": 3066330868,
+		"0 fireballs": 2563618983,
+		"assets 0": 30518345,
+		"positions 0": 857635531
+	}
+}

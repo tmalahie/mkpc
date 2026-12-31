@@ -223,7 +223,7 @@ function canMoveTo(iX,iY,iZ, iI,iJ, iP, iZ0) {
 
 						// break decor
 						if ((collisionPlayer.speed > 4 || iP) && canBreak) {
-							handleDecorHit(i,type, lMap);
+							handleDecorHit(type, oBox);
 							if (decorBehavior.bonus && clientSideDrop)
 								dropBoxDecorLoot(collisionFrom, dropPos);
 							if (collisionPlayer.turbodrift && !decorBehavior.transparent && !iP)
@@ -234,7 +234,7 @@ function canMoveTo(iX,iY,iZ, iI,iJ, iP, iZ0) {
 					// item collision
 					else if (collisionTest == COL_OBJ && collisionItem && decorBehavior.damagingItems) {
 						if (decorBehavior.damagingItems[collisionItem.type]) {
-							handleDecorHit(i,type, lMap);
+							handleDecorHit(type, oBox);
 							if (decorBehavior.bonus && clientSideDrop)
 								dropBoxDecorLoot(collisionFrom, dropPos);
 						}

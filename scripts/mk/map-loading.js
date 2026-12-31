@@ -272,10 +272,6 @@ var foreachLMap = function(callback) {
 	// Can be overriden, see lapOverrides
 	callback(oMap,oMap,0);
 }
-var foreachDMap = function(_lMap,pMap,f) {
-	// Can be overriden, see lapOverrides
-	f(pMap);
-}
 var getCurrentLMap = function() {
 	// Can be overriden, see lapOverrides
 	return oMap;
@@ -299,6 +295,7 @@ var isOverrideActive = function() {
 	return false;
 }
 function initMap() {
+	[oMap].concat(oMap.lapOverrides || []).forEach(linkDecorSet);
 	oMap.conditionOverrides = [];
 	lMaps = [oMap];
 	pMaps = [oMap];
@@ -372,7 +369,6 @@ function initMap() {
 		for (var i=0;i<lMaps.length;i++)
 			sMaps.push(Object.assign({}, lMaps[i]));
 		var subOverridesCallbacks = [];
-		var subDecorOverrides = [];
 		foreachLMap = function(callback, opts) {
 			for (var i=0;i<lMaps.length;i++)
 				callback(lMaps[i],pMaps[i],i);
@@ -383,22 +379,6 @@ function initMap() {
 			}
 			if (opts.subOverrides && oMap.conditionOverrides.length)
 				subOverridesCallbacks.push(callback);
-		}
-		foreachDMap = function(lMap,pMap,f) {
-			f(pMap);
-			var lapId = lMaps.indexOf(lMap);
-			for (var k=lapId+1;k<lMaps.length;k++) {
-				var nMap = lMaps[k];
-				if (nMap === lMap) continue;
-				if (nMap.decor !== lMap.decor) continue;
-				f(nMap, pMaps[k]);
-			}
-			if (oMap.conditionOverrides.length) {
-				subDecorOverrides.push({
-					decor: lMap.decor,
-					callback: f
-				});
-			}
 		}
 		getCurrentLMap = function(l) {
 			if (l >= lMaps.length) l = lMaps.length-1;
@@ -438,11 +418,6 @@ function initMap() {
 			}
 			for (var i=0;i<subOverridesCallbacks.length;i++)
 				subOverridesCallbacks[i](lMap,pMap, res);
-			for (var i=0;i<subDecorOverrides.length;i++) {
-				var dOverride = subDecorOverrides[i];
-				if (dOverride.decor === lMap.decor)
-					dOverride.callback(lMap,pMap);
-			}
 			lMaps.push(lMap);
 			pMaps.push(pMap);
 			initDisabledInteractions();
@@ -559,6 +534,7 @@ function initMap() {
 			}
 		}
 	}
+	createDecorSets();
 	if (clSelected) {
 		var challengeData = clSelected.data;
 		var chRules = listChallengeRules(challengeData);
