@@ -95,10 +95,7 @@ async function pick(page: Page, type: string) {
   await page.locator(`#decor-selector button[value="${type}"]`).click();
 }
 async function items(editor: CompleteEditor, type: string): Promise<any[]> {
-  const list = (await editor.data('decor')).decors[type];
-  // Resizing a bumper leaves a copy of its radius there, which nothing reads
-  for (const item of list) delete item.pos.r;
-  return list;
+  return (await editor.data('decor')).decors[type];
 }
 // What is visible, in the order it is drawn: the center of the boxes, the shaft of the arrows...
 function drawn(page: Page): Promise<string[]> {
@@ -417,6 +414,159 @@ for (const mode of MODES) {
         flipper: [at(400, 600, { dir: { x: 0, y: 100 }, dtheta: -Math.PI / 2 })],
         bumper: [at(400, 800, { r: 80 })],
       });
+    });
+
+    test('items stay the same objects until they are undone', async ({ page }) => {
+      const payload = trackPayload(mode);
+      const [flipper, bumper] = [KINDS.find((k) => k.type === 'assets/flipper')!, KINDS.find((k) => k.type === 'assets/bumper')!];
+      payload.decor.cannonball = [[200, 200], [250, 200]];
+      payload.decorparams.cannonball = [{ dir: 1.1 }, { dir: 2.3 }];
+      payload.assets = { flippers: [flipper.saved(100, 100)[1], flipper.saved(400, 100)[1]], bumpers: [bumper.saved(100, 200)[1]] };
+      payload.lapOverrides = [{ main: {}, decor: payload.decor, decorparams: payload.decorparams, assets: payload.assets, meta: { time: 3000, modes: ['decor'] } }];
+      await editor.seed(payload);
+      await editor.open();
+      await editor.tool('decor');
+      // Exactly the same numbers are saved once every type was shown, in both laps
+      const untouched = JSON.stringify(await editor.save());
+      await page.evaluate(() => {
+        const w = window as any;
+        w.items = w.lapOverrides.map((lap: any) => Object.values(lap.modesData.decor.data.decors).flat());
+        w.items.flat().forEach((item: any, i: number) => { item.id = i + 1; });
+      });
+      const sameItems = () => page.evaluate(() => {
+        const w = window as any;
+        w.storeCurrentLapOverride();
+        return w.items.every((items: any[], i: number) =>
+          Object.values(w.lapOverrides[i].modesData.decor.data.decors).flat().every((item, j) => item === items[j]));
+      });
+      for (const lap of ['0', '1', '0']) {
+        await page.locator('#lapoverride-current-value').selectOption(lap);
+        for (const type of ['tuyau', 'truck', 'cannonball', 'assets/flipper', 'assets/bumper']) await pick(page, type);
+        await editor.tool('walls');
+        await editor.tool('decor');
+      }
+      expect(await sameItems()).toBe(true);
+      expect(JSON.stringify(await editor.save())).toBe(untouched);
+
+      await pick(page, 'cannonball');
+      await editor.menu(200, 200, 'Move');
+      await editor.grabAndDrop([200, 200], [210, 220]);
+      await editor.menu(210, 220, 'Edit ↗');
+      await editor.drop(300, 220);
+      expect(await sameItems()).toBe(true);
+      const ids = async () => (await items(editor, 'cannonball')).map((item) => item.id);
+      const before = await ids();
+      expect(before.every(Boolean)).toBe(true);
+      await editor.undo();
+      expect(await ids()).toEqual(before);
+      await editor.redo();
+      expect(await ids()).toEqual(before);
+    });
+
+    test('quirk: the last item is unfinished if it has no radius or angle', async ({ page }) => {
+      await editor.tool('decor');
+      await pick(page, 'assets/bumper');
+      await editor.clicks([100, 200], [100, 200]);
+      await pick(page, 'assets/flipper');
+      await editor.clicks([100, 100], [150, 100], [170, 100]);
+      // So the first click after showing it changes it, instead of placing another item
+      await pick(page, 'assets/bumper');
+      await editor.click(100, 230);
+      expect(await items(editor, 'assets/bumper')).toEqual([at(100, 200, { r: 30 })]);
+      await pick(page, 'assets/flipper');
+      await editor.click(100, 160);
+      expect(await items(editor, 'assets/flipper')).toEqual([at(100, 100, { dir: { x: 50, y: 0 }, dtheta: Math.PI / 2 })]);
+    });
+
+    test('copies the decor of a lap over the one on screen', async ({ page }) => {
+      const payload = trackPayload(mode);
+      payload.lapOverrides = [{ main: {}, decor: { tuyau: [[500, 300]] }, meta: { time: 3000, modes: ['decor'] } }];
+      await editor.seed(payload);
+      await editor.open();
+      await page.locator('#lapoverride-current-value').selectOption('1');
+      await editor.tool('decor');
+      await pick(page, 'tuyau');
+      expect(await drawn(page)).toEqual(['box 500,300']);
+
+      // The decor stays on screen behind the popup
+      await page.locator('#lapoverride-current-value').selectOption('-1');
+      await page.locator('#lapoverride-btn-copy').click();
+      await page.locator('#lapoverride-copy-from').selectOption('0');
+      await page.locator('#lapoverride-copy-to').selectOption('1');
+      await page.locator('#lapoverride-copy-components-all').uncheck();
+      await page.locator('#lapoverride-copy-components input[value=decor]').check();
+      await page.locator('#lapoverride-copy-submit').click();
+      await page.evaluate(() => (window as any).closeLapOverrideOptions());
+      expect(await drawn(page)).toEqual(['box 300,300', 'box 320,300']);
+
+      // The copies are not linked to the originals
+      await editor.menu(300, 300, 'Move');
+      await editor.grabAndDrop([300, 300], [300, 200]);
+      const saved = await editor.save();
+      expect(saved.decor).toEqual(payload.decor);
+      expect(saved.lapOverrides[0].decor).toEqual({ ...payload.decor, tuyau: [[300, 200], [320, 300]] });
+      expect(saved.lapOverrides[0].decorparams).toEqual(payload.decorparams);
+    });
+
+    test('an item without radius or angle leaves the next ones alone', async ({ page }) => {
+      const dir = { x: 50, y: 0 };
+      const zero: Record<string, object> = { 'assets/bumper': { r: 0 }, 'assets/flipper': { dir, dtheta: 0 }, 'assets/pivothand': { dir, dtheta: 0 } };
+      const normal: Record<string, object> = { 'assets/bumper': { r: 40 }, 'assets/flipper': { dir, dtheta: Math.PI / 2 }, 'assets/pivothand': { dir, dtheta: Math.PI / 2 } };
+      const types = Object.keys(zero);
+      await editor.tool('decor');
+      for (const type of types) {
+        await pick(page, type);
+        if (type === 'assets/bumper') await editor.clicks([100, 200], [100, 200], [300, 200], [340, 200]);
+        else await editor.clicks([100, 200], [150, 200], [170, 200], [300, 200], [350, 200], [300, 250]);
+      }
+      const { assets } = await editor.save();
+      expect(assets.bumpers.map((b: any) => b[1])).toEqual([[100, 200, 0, 0], [300, 200, 80, 80]]);
+      expect(assets.flippers.map((f: any) => f[2][4])).toEqual([0, Math.PI / 2]);
+      expect(assets.pointers.map((h: any) => h[2][3])).toEqual([0, Math.pow(Math.PI / 2, 1.5) / 15]);
+      for (const type of [...types, ...types]) {
+        await pick(page, type);
+        expect(await items(editor, type)).toEqual([at(100, 200, zero[type]), at(300, 200, normal[type])]);
+      }
+      expect((await editor.save()).assets).toEqual(assets);
+
+      // They can still be moved, transformed and deleted
+      for (const type of types) {
+        await pick(page, type);
+        await editor.menu(100, 200, 'Move');
+        await editor.grabAndDrop([100, 200], [120, 100]);
+        expect((await items(editor, type))[0]).toEqual(at(120, 100, zero[type]));
+      }
+      await editor.tool('options');
+      await page.evaluate('resizeImg(1.5, 0.5); rotateImg(1); rotateImg(4); rotateImg(5); rotateImg(3); resizeImg(1 / 1.5, 2)');
+      const transformed = (await editor.save()).assets;
+      expect(transformed.bumpers[0][1].slice(2)).toEqual([0, 0]);
+      expect(Math.abs(transformed.flippers[0][2][4])).toBe(0);
+      const numbers = Object.values(transformed).flat().flatMap(([, ...lists]: any) => lists.flat());
+      expect(numbers.filter((n) => !Number.isFinite(n))).toEqual([]);
+      await editor.reopen();
+      await editor.tool('decor');
+      for (const type of types) {
+        await pick(page, type);
+        const [{ pos }, second] = await items(editor, type);
+        await editor.menu(pos.x, pos.y, 'Delete');
+        expect(await items(editor, type)).toEqual([second]);
+      }
+    });
+
+    test('saves back the numbers it loaded', async ({ page }) => {
+      const payload = trackPayload(mode);
+      payload.lapOverrides = [];
+      payload.decor.cannonball = [[37, 91], [90, 91]];
+      payload.decorparams.cannonball = [{ dir: 0.37 }, { dir: 1.1 }];
+      // Two of these angles are over 180 degrees
+      payload.assets = { flippers: [0.37, 3.3, -4].map((angle, i) => ['flipper', [100 + 100 * i, 200, 30, 15, 1, 0.15], [0.1875, 0.5, 0.37, 0, angle]]) };
+      await editor.seed(payload);
+      await editor.open();
+      await editor.tool('decor');
+      for (const type of ['cannonball', 'assets/flipper', 'cannonball', 'assets/flipper']) await pick(page, type);
+      const saved = await editor.save();
+      expect(saved.decorparams.cannonball).toEqual(payload.decorparams.cannonball);
+      expect(saved.assets).toEqual(payload.assets);
     });
 
     test('an override gets its own copy of the decor', async ({ page }) => {

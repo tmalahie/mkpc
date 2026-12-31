@@ -461,7 +461,10 @@ function editCircle(circle,data,options) {
 		var diffX = center.x-data.x;
 		var diffY = center.y-data.y;
 		nData.r = Math.round(Math.hypot(diffX,diffY));
-		circle.setAttribute("r", nData.r);
+		if (options.on_drag)
+			options.on_drag(nData);
+		else
+			circle.setAttribute("r", nData.r);
 	}
 	function stopMoveCirc(e) {
 		e.stopPropagation();
@@ -506,7 +509,10 @@ function moveBox(box,data,size,options) {
 			nData.x = data.x + diffX;
 			nData.y = data.y + diffY;
 			capBox(nData);
-			setBoxPos(box,nData,size);
+			if (options.on_drag)
+				options.on_drag(nData);
+			else
+				setBoxPos(box,nData,size);
 		}
 		function stopMoveRect(e) {
 			e.stopPropagation();
@@ -720,8 +726,8 @@ function moveArrow(arrow,origin,dir,options) {
 	var point2 = {x:origin.x+dir.x,y:origin.y+dir.y};
 	function moveArr(e) {
 		point2 = getEditorCoordsRounded(getPointerPos(e));
-		if (options.fixed_length)
-			changeArrowDir(arrow,origin,{x:point2.x-origin.x,y:point2.y-origin.y},options.fixed_length,options.from_center);
+		if (options.on_drag)
+			options.on_drag({x:point2.x-origin.x,y:point2.y-origin.y});
 		else
 			arrow.move(null,point2);
 	}
@@ -754,7 +760,10 @@ function moveCircularArrow(arrow,center,dir,options) {
 		var newAngle = Math.atan2(point.y-center.y,point.x-center.x);
 		nAngle = newAngle-center.theta0;
 		nAngle -= 2*Math.PI*Math.round(nAngle/(2*Math.PI));
-		arrow.move(null,null,nAngle);
+		if (options.on_drag)
+			options.on_drag(nAngle);
+		else
+			arrow.move(null,null,nAngle);
 	}
 	function stopMoveArr(e) {
 		e.stopPropagation();
@@ -1239,34 +1248,6 @@ function createLine(point1,point2,append) {
 	if (append !== false)
 		$editor.appendChild(res);
 	return res;
-}
-function editLine(line,origin,dir,options) {
-	options = options||{};
-	var mask = createMask();
-	var point2 = {x:origin.x+dir.x,y:origin.y+dir.y};
-	function editLine_(e) {
-		point2 = getEditorCoordsRounded(getPointerPos(e));
-		moveLine(line,null,point2);
-	}
-	function stopEditLine(e) {
-		e.stopPropagation();
-		$toolbox.classList.remove("hiddenbox");
-		editLine_(e);
-		storeHistoryData(editorTools[currentMode].data);
-		var nDir = {x:point2.x-origin.x,y:point2.y-origin.y};
-		var apply;
-		if (options.on_apply)
-			apply = options.on_apply(nDir);
-		if (false !== apply)
-			applyObject(dir,nDir);
-		mask.removeEventListener("mousemove", editLine_);
-		mask.removeEventListener("mouseup", stopEditLine);
-		mask.defaultClose();
-	}
-	mask.addEventListener("mousemove", editLine_);
-	mask.addEventListener("mouseup", stopEditLine);
-	mask.close = function(){};
-	$toolbox.classList.add("hiddenbox");
 }
 function moveLine(line,point1,point2) {
 	if (point1) {
@@ -5639,6 +5620,341 @@ function getActualDecorType(type) {
 		return customDecors[type].type;
 	return type;
 }
+// The decor tool is drawn from its state, like the tools that use renderShapes(): an action changes
+// the state below, then calls renderDecors(), which updates what is on screen.
+// - self.data.decors[self.state.type]: the items on screen. They stay the same objects as long as
+//   they are not undone, whatever type, tool or override is selected in between
+// - self.state.drawing: {item, step, params}, the last item while it waits for the clicks that give
+//   its params: the number of those it already has, and the value of the next one under the pointer
+// - self.state.preview: {item, params, hidden}, the item being moved or edited, its params if it was
+//   dropped now, and the parts that are not shown meanwhile
+// - self.state.views: what renderDecors() has drawn. Only used by renderDecors()
+
+// What is drawn next to the box of an item. Each part shows one of its params:
+// - valueAt(item,point): the value given by a click there
+// - create(view): draws the part, and returns how to update it from the item
+// - edit(item,options): lets the member change the value, see getDecorGestureOptions()
+var decorParts = {
+	"arrow": {
+		param: "dir",
+		initialValue: {x:0,y:0},
+		valueAt: getDecorDirAt,
+		create: function(view) {
+			var arrow = createArrow(view.item.pos,view.item.pos);
+			setNoClick(arrow.lines);
+			var shape = decorArrows[view.type] || {length:25};
+			return Object.assign(arrow, {
+				draw: function(item) {
+					if (item.dir.x || item.dir.y)
+						changeArrowDir(arrow,item.pos,item.dir,shape.length,shape.centered);
+					else
+						arrow.move(item.pos,item.pos);
+				}
+			});
+		},
+		editLabel: function() {
+			return language ? "Edit ↗":"Modifier ↗";
+		},
+		edit: function(item,options) {
+			moveArrow(null,item.pos,item.dir,options);
+		}
+	},
+	"line": {
+		param: "dir",
+		initialValue: {x:0,y:0},
+		valueAt: getDecorDirAt,
+		create: function(view) {
+			var line = createLine(view.item.pos,view.item.pos);
+			setNoClick([line]);
+			addZoomListener(line, function() {
+				this.setAttribute("stroke-width", 3/zoomLevel);
+			});
+			return Object.assign(getDecorPartElement(line), {
+				draw: function(item) {
+					moveLine(line,item.pos,{x:item.pos.x+item.dir.x,y:item.pos.y+item.dir.y});
+				}
+			});
+		},
+		editLabel: function() {
+			return language ? "Edit /":"Modifier /";
+		},
+		hiddenOnEdit: ["turn"],
+		edit: function(item,options) {
+			moveArrow(null,item.pos,item.dir,options);
+		}
+	},
+	"turn": {
+		param: "dtheta",
+		initialValue: 0,
+		valueAt: function(item,point) {
+			return getDeltaAngle(getDecorAngle(item),item.pos,point);
+		},
+		create: function(view) {
+			function getCenter(item) {
+				return {x:item.pos.x,y:item.pos.y,r:Math.hypot(item.dir.x,item.dir.y)*0.8};
+			}
+			var arrow = createCircularArrow(getCenter(view.item),getDecorAngle(view.item),0,true,{thickness:4});
+			setNoClick(arrow.lines);
+			return Object.assign(arrow, {
+				draw: function(item) {
+					arrow.move(getCenter(item),getDecorAngle(item),item.dtheta);
+				}
+			});
+		},
+		editLabel: function() {
+			return language ? "Edit ↗":"Modifier ↗";
+		},
+		edit: function(item,options) {
+			moveCircularArrow(null,{x:item.pos.x,y:item.pos.y,theta0:getDecorAngle(item)},item,options);
+		}
+	},
+	"circle": {
+		param: "r",
+		initialValue: 0,
+		valueAt: function(item,point) {
+			return Math.hypot(point.x-item.pos.x,point.y-item.pos.y);
+		},
+		create: function(view) {
+			var circle = createCircle({x:view.item.pos.x,y:view.item.pos.y,r:0});
+			circle.oncontextmenu = view.box.oncontextmenu;
+			return Object.assign(getDecorPartElement(circle), {
+				draw: function(item) {
+					setCircleBounds(circle,{x:item.pos.x,y:item.pos.y,r:item.r});
+				}
+			});
+		},
+		editLabel: function() {
+			return language ? "Resize":"Redimensionner";
+		},
+		edit: function(item,options) {
+			editCircle(null,item.pos, {
+				on_drag: function(nData) {
+					options.on_drag(nData.r);
+				},
+				on_apply: function(nData) {
+					return options.on_apply(nData.r);
+				}
+			});
+		}
+	}
+};
+// The parts of each type of decor, in the order of the clicks that set them
+var decorTypeParts = {
+	"cannonball": ["arrow"],
+	"snowball": ["arrow"],
+	"billball": ["arrow"],
+	"fullcustom": ["arrow"],
+	"movingthwomp": ["arrow"],
+	"firering": ["arrow"],
+	"fire3star": ["arrow"],
+	"pendulum": ["arrow"],
+	"assets/pivothand": ["line","turn"],
+	"assets/flipper": ["line","turn"],
+	"assets/bumper": ["circle"]
+};
+// Without a length, the arrow is as long as the direction that was drawn
+var decorArrows = {
+	"billball": {},
+	"movingthwomp": {},
+	"firering": {length:25,centered:true},
+	"fire3star": {length:25,centered:true},
+	"pendulum": {length:25,centered:true},
+	"fullcustom": {length:25,centered:true}
+};
+function getDecorParts(type) {
+	return (decorTypeParts[getActualDecorType(type)] || []).map(function(name) {
+		return decorParts[name];
+	});
+}
+function getDecorDirAt(item,point) {
+	return {x:point.x-item.pos.x,y:point.y-item.pos.y};
+}
+function getDecorAngle(item) {
+	return Math.atan2(item.dir.y,item.dir.x);
+}
+function setNoClick(elts) {
+	for (var i=0;i<elts.length;i++)
+		elts[i].classList.add("noclick");
+}
+function getDecorPartElement(elt) {
+	return {
+		show: function() {
+			elt.style.display = "";
+		},
+		hide: function() {
+			elt.style.display = "none";
+		},
+		remove: function() {
+			$editor.removeChild(elt);
+		}
+	};
+}
+function renderDecors(self) {
+	var items = self.data.decors[self.state.type];
+	var lastViews = self.state.views || new Map();
+	var views = new Map();
+	for (var i=0;i<items.length;i++) {
+		var view = lastViews.get(items[i]) || createDecorView(self,items[i]);
+		renderDecorView(self,view);
+		views.set(items[i],view);
+	}
+	lastViews.forEach(function(view,item) {
+		if (!views.has(item))
+			removeDecorView(view);
+	});
+	self.state.views = views;
+	// The cursor stays above the items
+	$editor.appendChild(self.state.point);
+}
+function createDecorView(self,item) {
+	var view = {item: item, type: getActualDecorType(self.state.type), box: createBox(self.state.boxSize), parts: new Map()};
+	view.box.oncontextmenu = function(e) {
+		if (isDrawingDecor(self,item)) return;
+		hideBox(self.state.point,self.state.boxSize);
+		return showContextOnElt(e,view.box, getDecorMenu(self,item));
+	};
+	return view;
+}
+function renderDecorView(self,view) {
+	var isDrawing = isDrawingDecor(self,view.item);
+	var preview = self.state.preview;
+	if (preview && preview.item !== view.item)
+		preview = null;
+	var item = Object.assign({}, view.item, isDrawing && self.state.drawing.params, preview && preview.params);
+	setBoxPos(view.box,item.pos,self.state.boxSize);
+	view.box.classList.toggle("noclick", isDrawing);
+	getDecorParts(self.state.type).forEach(function(part) {
+		if (item[part.param] == null) return;
+		if (!view.parts.has(part))
+			view.parts.set(part, part.create(view));
+		var drawnPart = view.parts.get(part);
+		drawnPart.draw(item);
+		if (preview && preview.hidden.indexOf(part) !== -1)
+			drawnPart.hide();
+		else
+			drawnPart.show();
+	});
+}
+function removeDecorView(view) {
+	$editor.removeChild(view.box);
+	view.parts.forEach(function(drawnPart) {
+		drawnPart.remove();
+	});
+}
+function isDrawingDecor(self,item) {
+	return !!self.state.drawing && self.state.drawing.item === item;
+}
+// Waits for the click that gives the next param of an item, if it needs more of them
+function drawDecorStep(self,item,step) {
+	var part = getDecorParts(self.state.type)[step];
+	if (part)
+		self.state.drawing = {item:item,step:step,params:getDecorParam(part.param,part.initialValue)};
+	else
+		delete self.state.drawing;
+	hideBox(self.state.point,self.state.boxSize);
+}
+function getDecorParam(name,value) {
+	var params = {};
+	params[name] = value;
+	return params;
+}
+// Draws the items of the selected type. Each click that placed them is a step in the history, as if
+// it had just been made: undoing right after selecting a type takes apart its last item.
+function resumeDecors(self) {
+	var parts = getDecorParts(self.state.type);
+	var items = self.data.decors[self.state.type] || [];
+	var placedItems = self.data.decors[self.state.type] = [];
+	items.forEach(function(item,i) {
+		var step = 0;
+		storeHistoryData(self.data);
+		while (step < parts.length && item[parts[step].param]) {
+			placedItems[i] = Object.assign({}, item);
+			for (var j=step;j<parts.length;j++)
+				delete placedItems[i][parts[j].param];
+			storeHistoryData(self.data);
+			step++;
+		}
+		placedItems[i] = item;
+		if (i === items.length-1)
+			drawDecorStep(self,item,step);
+	});
+	renderDecors(self);
+}
+function getDecorMenu(self,item) {
+	var menu = [{
+		text: (language ? "Move":"Déplacer"),
+		click: function() {
+			moveBox(null,item.pos,self.state.boxSize, getDecorGestureOptions(self,item,"pos",getDecorParts(self.state.type)));
+		}
+	}];
+	getDecorParts(self.state.type).forEach(function(part) {
+		if (item[part.param] == null) return;
+		menu.push({
+			text: part.editLabel(),
+			click: function() {
+				var hiddenParts = (part.hiddenOnEdit || []).map(function(name) {
+					return decorParts[name];
+				});
+				var options = getDecorGestureOptions(self,item,part.param,hiddenParts);
+				options.on_drag(item[part.param]);
+				part.edit(item,options);
+			}
+		});
+	});
+	if (item.traject !== undefined) {
+		menu.push({
+			text: (language ? "Route...":"Trajet..."),
+			click: function() {
+				var newTraject = prompt(language ? "Edit route number:":"Modifier n° trajet :", 1+item.traject)-1;
+				if ((newTraject != item.traject) && (newTraject >= 0) && (newTraject < self.data.extra.truck.route.length)) {
+					storeHistoryData(self.data);
+					item.traject = newTraject;
+				}
+			}
+		}, {
+			text: (language ? "Speed...":"Vitesse..."),
+			click: function() {
+				var newSpeed = prompt(language ? "Edit bus speed (Default is 1)":"Modifier la vitesse (Défaut 1)", item.speed);
+				if ((newSpeed != null) && (newSpeed !== "") && (newSpeed >= 0)) {
+					newSpeed = Math.min(newSpeed, 100);
+					if (newSpeed !== item.speed) {
+						storeHistoryData(self.data);
+						self.state.currentSpeed = newSpeed;
+						item.speed = newSpeed;
+					}
+				}
+			}
+		});
+	}
+	menu.push({
+		text: (language ? "Delete":"Supprimer"),
+		click: function() {
+			storeHistoryData(self.data);
+			removeFromArray(self.data.decors[self.state.type],item);
+			renderDecors(self);
+		}
+	});
+	return menu;
+}
+// Makes moveBox(), moveArrow(), moveCircularArrow() and editCircle() work on a param of an item
+function getDecorGestureOptions(self,item,param,hiddenParts) {
+	function preview(value) {
+		self.state.preview = {item:item,params:getDecorParam(param,value),hidden:hiddenParts};
+		renderDecors(self);
+	}
+	return {
+		on_start_move: function() {
+			preview(item[param]);
+		},
+		on_drag: preview,
+		on_apply: function(value) {
+			item[param] = value;
+			delete self.state.preview;
+			renderDecors(self);
+			return false;
+		}
+	};
+}
 function selectCustomDecor(decor) {
 	var decorCopy = {};
 	for (var key in decor)
@@ -7144,43 +7460,7 @@ var commonTools = {
 					break;
 				}
 				if (self.state.traject === undefined) {
-					var decorsData = self.data.decors[type]||[];
-					self.data.decors[type] = [];
-					for (var i=0;i<decorsData.length;i++) {
-						var decorData = decorsData[i];
-						switch (actualType) {
-						case "truck":
-							self.state.currentTraject = decorData.traject;
-							self.state.currentSpeed = decorData.speed;
-							break;
-						}
-						self.click(self,decorData.pos,{});
-						switch (actualType) {
-						case "cannonball":
-						case "snowball":
-						case "billball":
-						case "fullcustom":
-						case "movingthwomp":
-						case "assets/pivothand":
-						case "assets/flipper":
-						case "firering":
-						case "fire3star":
-						case "pendulum":
-							if (decorData.dir) {
-								self.click(self,{x:decorData.pos.x+decorData.dir.x,y:decorData.pos.y+decorData.dir.y},{});
-								if (decorData.dtheta) {
-									var angle0 = Math.atan2(decorData.dir.y,decorData.dir.x);
-									var angle1 = angle0 + decorData.dtheta;
-									self.click(self,{x:decorData.pos.x+Math.cos(angle1),y:decorData.pos.y+Math.sin(angle1)},{});
-								}
-							}
-							break;
-						case "assets/bumper":
-							if (decorData.r)
-								self.click(self,{x:decorData.pos.x+decorData.r,y:decorData.pos.y},{});
-							break;
-						}
-					}
+					resumeDecors(self);
 					switch (actualType) {
 					case "truck":
 						self.state.currentTraject = +document.getElementById("decor-bus-currenttraject").value;
@@ -7201,243 +7481,27 @@ var commonTools = {
 				alert(language ? "Please select a decor type first":"Sélectionnez un type de décor avant de commencer");
 				return;
 			}
-			var actualType = getActualDecorType(self.state.type);
 			self.move(self,point,extra);
-			if (self.state.traject === undefined)
-				storeHistoryData(self.data);
-			var over = true;
-			var typeData = self.data.decors[self.state.type];
-			var decorData;
-			if (self.state.carrow) {
-				decorData = typeData[typeData.length-1];
-				var theta0 = Math.atan2(decorData.dir.y,decorData.dir.x);
-				var decorPos = decorData.pos;
-				decorData.dtheta = getDeltaAngle(theta0,decorPos,point);
-			}
-			else if (self.state.arrow || self.state.line) {
-				decorData = typeData[typeData.length-1];
-				decorData.dir = {x:point.x-decorData.pos.x,y:point.y-decorData.pos.y};
-				switch (actualType) {
-					case "assets/pivothand":
-					case "assets/flipper":
-						over = false;
-						var arrowData = {x:decorData.pos.x,y:decorData.pos.y,r:self._arrowCircularRadius(decorData.dir)};
-						var carrow = createCircularArrow(arrowData,Math.atan2(decorData.dir.y,decorData.dir.x),0,true,{thickness:4});
-						for (var i=0;i<carrow.lines.length;i++)
-							carrow.lines[i].classList.add("noclick");
-						self.state.carrow = carrow;
-						break;
-				}
-			}
-			else if (self.state.circle) {
-				decorData = typeData[typeData.length-1];
-				decorData.r = Math.hypot(point.x-decorData.pos.x, point.y-decorData.pos.y);
-			}
-			else if (self.state.traject !== undefined) {
+			if (self.state.traject !== undefined) {
 				appendRouteBuilder(self,point,extra);
-				over = false;
+				return;
+			}
+			storeHistoryData(self.data);
+			var drawing = self.state.drawing;
+			if (drawing) {
+				Object.assign(drawing.item, drawing.params);
+				drawDecorStep(self,drawing.item,drawing.step+1);
 			}
 			else {
-				decorData = {pos:point};
-				typeData.push(decorData);
-				switch (actualType) {
-				case "cannonball":
-				case "snowball":
-				case "billball":
-				case "fullcustom":
-				case "movingthwomp":
-				case "firering":
-				case "fire3star":
-				case "pendulum":
-					over = false;
-					var arrow = createArrow({x:point.x,y:point.y},{x:point.x,y:point.y});
-					for (var i=0;i<arrow.lines.length;i++)
-						arrow.lines[i].classList.add("noclick");
-					self.state.arrow = arrow;
-					break;
-				case "assets/bumper":
-					over = false;
-					var circle = createCircle({x:point.x,y:point.y,r:0});
-					self.state.circle = circle;
-					break;
-				case "assets/pivothand":
-				case "assets/flipper":
-					over = false;
-					var line = createLine({x:point.x,y:point.y},{x:point.x,y:point.y});
-					line.classList.add("noclick");
-					var stroke = 3;
-					addZoomListener(line, function() {
-						this.setAttribute("stroke-width", stroke/zoomLevel);
-					});
-					self.state.line = line;
-					break;
-				case "truck":
-					decorData.traject = self.state.currentTraject;
-					decorData.speed = self.state.currentSpeed;
+				var item = {pos:point};
+				if (getActualDecorType(self.state.type) === "truck") {
+					item.traject = self.state.currentTraject;
+					item.speed = self.state.currentSpeed;
 				}
+				self.data.decors[self.state.type].push(item);
+				drawDecorStep(self,item,0);
 			}
-			if (over) {
-				var box = self.state.point;
-				var arrow = self.state.arrow;
-				delete self.state.arrow;
-				var circle = self.state.circle;
-				delete self.state.circle;
-				var line = self.state.line;
-				delete self.state.line;
-				var carrow = self.state.carrow;
-				delete self.state.carrow;
-				var moveOptions = {};
-				if (arrow) {
-					moveOptions.on_apply = function(nData) {
-						changeArrowDir(arrow,{x:nData.x,y:nData.y},decorData.dir,self._arrowLength(actualType),self._arrowOriginCenter(actualType));
-					}
-					moveOptions.on_start_move = arrow.hide;
-					moveOptions.on_end_move = arrow.show;
-				}
-				else if (circle) {
-					moveOptions.on_apply = function(nData) {
-						setCirclePos(circle,nData);
-					};
-					moveOptions.on_start_move = function() {
-						circle.style.display = "none";
-					};
-					moveOptions.on_end_move = function() {
-						circle.style.display = "";
-					};
-				}
-				else if (line) {
-					moveOptions.on_apply = function(nData) {
-						moveLine(line,{x:nData.x,y:nData.y},{x:nData.x+decorData.dir.x,y:nData.y+decorData.dir.y});
-						if (carrow)
-							carrow.move({x:nData.x,y:nData.y,r:self._arrowCircularRadius(decorData.dir)});
-					}
-					moveOptions.on_start_move = function() {
-						line.style.display = "none";
-						if (carrow)
-							carrow.hide();
-					};
-					moveOptions.on_end_move = function() {
-						line.style.display = "";
-						if (carrow)
-							carrow.show();
-					};
-				}
-				box.classList.remove("noclick");
-				box.oncontextmenu = function(e) {
-					hideBox(self.state.point,self.state.boxSize);
-					var menuOptions = [{
-						text: (language ? "Move":"Déplacer"),
-						click: function() {
-							moveBox(box,decorData.pos,self.state.boxSize,moveOptions);
-						}
-					}, {
-						text:(language ? "Delete":"Supprimer"),
-						click:function() {
-							$editor.removeChild(box);
-							if (arrow) arrow.remove();
-							else if (line) $editor.removeChild(line);
-							if (carrow) carrow.remove();
-							if (circle) $editor.removeChild(circle);
-							storeHistoryData(self.data);
-							removeFromArray(typeData,decorData);
-						}
-					}];
-					if (arrow) {
-						menuOptions.splice(1,0, {
-							text: (language ? "Edit ↗":"Modifier ↗"),
-							click: function() {
-								moveArrow(arrow,decorData.pos,decorData.dir,{fixed_length:self._arrowLength(actualType),from_center:self._arrowOriginCenter(actualType)});
-							}
-						});
-					}
-					else if (circle) {
-						menuOptions.splice(1,0, {
-							text: (language ? "Resize":"Redimensionner"),
-							click: function() {
-								editCircle(circle,decorData.pos,{
-									on_apply: function(nData) {
-										decorData.r = nData.r;
-									}
-								});
-							}
-						});
-					}
-					else if (line) {
-						menuOptions.splice(1,0, {
-							text: (language ? "Edit /":"Modifier /"),
-							click: function() {
-								if (carrow)
-									carrow.hide();
-								editLine(line,decorData.pos,decorData.dir, {
-									on_apply: function(nData) {
-										if (carrow) {
-											carrow.move({x:decorData.pos.x,y:decorData.pos.y,r:self._arrowCircularRadius(nData)},Math.atan2(nData.y,nData.x));
-											carrow.show();
-										}
-									}
-								});
-							}
-						});
-						if (carrow) {
-							menuOptions.splice(2,0, {
-								text: (language ? "Edit ↗":"Modifier ↗"),
-								click: function() {
-									var center = {x:decorData.pos.x,y:decorData.pos.y,theta0:Math.atan2(decorData.dir.y,decorData.dir.x)};
-									moveCircularArrow(carrow,center,decorData);
-								}
-							});
-						}
-					}
-					else if (decorData.traject !== undefined) {
-						menuOptions.splice(1,0, {
-							text: (language ? "Route...":"Trajet..."),
-							click: function() {
-								var newTraject = prompt(language ? "Edit route number:":"Modifier n° trajet :", 1+decorData.traject)-1;
-								if ((newTraject != decorData.traject) && (newTraject >= 0) && (newTraject < self.data.extra.truck.route.length)) {
-									storeHistoryData(self.data);
-									decorData.traject = newTraject;
-								}
-							}
-						});
-						menuOptions.splice(2,0, {
-							text: (language ? "Speed...":"Vitesse..."),
-							click: function() {
-								var newSpeed = prompt(language ? "Edit bus speed (Default is 1)":"Modifier la vitesse (Défaut 1)", decorData.speed);
-								if ((newSpeed != null) && (newSpeed !== "") && (newSpeed >= 0)) {
-									newSpeed = Math.min(newSpeed, 100);
-									if (newSpeed !== decorData.speed) {
-										storeHistoryData(self.data);
-										self.state.currentSpeed = newSpeed;
-										decorData.speed = newSpeed;
-									}
-								}
-							}
-						});
-					}
-					return showContextOnElt(e,box,menuOptions);
-				};
-				if (circle)
-					circle.oncontextmenu = box.oncontextmenu;
-				self.state.point = createBox(self.state.boxSize);
-				self.state.point.classList.add("noclick");
-			}
-		},
-		"_arrowLength": function(type) {
-			switch (type) {
-			case "billball":
-			case "movingthwomp":
-			case "assets/pivothand":
-			case "assets/flipper":
-				return null;
-			default:
-				return 25;
-			}
-		},
-		"_arrowCircularRadius": function(dir) {
-			return Math.hypot(dir.x,dir.y)*0.8;
-		},
-		"_arrowOriginCenter": function(type) {
-			return (["firering","fire3star","pendulum","fullcustom"].indexOf(type) !== -1);
+			renderDecors(self);
 		},
 		"_resourceToAssetKey": function(actualType) {
 			switch (actualType) {
@@ -7455,29 +7519,11 @@ var commonTools = {
 		"_rotFactor" : 15,
 		"_rotScale" : 1.5,
 		"move" : function(self,point,extra) {
-			var actualType = getActualDecorType(self.state.type);
-			if (self.state.carrow) {
-				var typeData = self.data.decors[self.state.type];
-				var decorData = typeData[typeData.length-1];
-				var theta0 = Math.atan2(decorData.dir.y,decorData.dir.x);
-				var decorPos = decorData.pos;
-				var dAngle = getDeltaAngle(theta0,decorPos,point);
-				self.state.carrow.move(null,null,dAngle);
-			}
-			else if (self.state.arrow) {
-				var typeData = self.data.decors[self.state.type];
-				var decorPos = typeData[typeData.length-1].pos;
-				var dir = {x:point.x-decorPos.x,y:point.y-decorPos.y};
-				changeArrowDir(self.state.arrow,decorPos,dir,self._arrowLength(actualType),self._arrowOriginCenter(actualType));
-			}
-			else if (self.state.circle) {
-				var typeData = self.data.decors[self.state.type];
-				var decorPos = typeData[typeData.length-1].pos;
-				var r = Math.hypot(point.x-decorPos.x,point.y-decorPos.y);
-				self.state.circle.setAttribute("r", r);
-			}
-			else if (self.state.line) {
-				moveLine(self.state.line,null,point);
+			var drawing = self.state.drawing;
+			if (drawing) {
+				var part = getDecorParts(self.state.type)[drawing.step];
+				drawing.params = getDecorParam(part.param,part.valueAt(drawing.item,point));
+				renderDecors(self);
 			}
 			else if (self.state.traject !== undefined) {
 				moveRouteBuilder(self,point,extra);
