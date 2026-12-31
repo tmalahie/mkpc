@@ -436,17 +436,10 @@ var decorBehaviors = {
 	fireplant:{
 		hitbox:7,
 		unbreaking:true,
-		preinit:function() {
-			var lMap = this.ctx.lMap;
-			if (!lMap.decor.fireball)
-				lMap.decor.fireball = new Array();
-			this.linkedSprite = {
-				type: "fireball",
-				start: lMap.decor.fireball.length
-			};
-			for (var i=0;i<lMap.decor[this.type].length;i++)
-				lMap.decor.fireball.push([-10000,-10000]);
-			this.linkedSprite.end = lMap.decor.fireball.length;
+		preinit:function(decorsData) {
+			initLinkedSprite(this, "fireball");
+			for (var i=0;i<decorsData.length;i++)
+				decorsData[i][8] = addLinkedItem(this, [-10000,-10000]);
 		},
 		init:function(decorData,i,iG) {
 			for (var j=0;j<strPlayer.length;j++) {
@@ -462,11 +455,10 @@ var decorBehaviors = {
 			decorData[6] = decorData[4];
 			decorData[7] = 0;
 		},
-		initcustom:function(lMap) {
-			initCustomDecorSprites(this, lMap);
+		initcustom:function() {
+			initCustomDecorSprites(this);
 		},
-		move:function(decorData,i) {
-			var lMap = this.ctx.lMap;
+		move:function(decorData) {
 			decorData[5]--;
 			decorData[4] = decorData[6] + 0.5*Math.sin(decorData[7]);
 			decorData[7] += 0.05;
@@ -476,7 +468,7 @@ var decorBehaviors = {
 					decorData[2][j].setState(decorData[2][j].getState()+1);
 			}
 			else if (decorData[5] == -7) {
-				var oFireball = lMap.decor.fireball[this.linkedSprite.start+i];
+				var oFireball = decorData[8];
 				oFireball[0] = decorData[0];
 				oFireball[1] = decorData[1];
 				for (var j=0;j<strPlayer.length;j++) {
@@ -623,13 +615,7 @@ var decorBehaviors = {
 		transparent:true,
 		hidden:true,
 		preinit:function(decorsData) {
-			var lMap = this.ctx.lMap;
-			if (!lMap.decor.fireballs)
-				lMap.decor.fireballs = new Array();
-			this.linkedSprite = {
-				type: "fireballs",
-				start: lMap.decor.fireballs.length
-			};
+			initLinkedSprite(this, "fireballs");
 			for (var i=0;i<decorsData.length;i++) {
 				var decorData = decorsData[i];
 				if (decorData[3] == undefined)
@@ -651,23 +637,22 @@ var decorBehaviors = {
 					var fireGroup = [];
 					for (var k=0;k<2;k++) {
 						var fireBall = [decorData[0],decorData[1],undefined,decorData[3]];
-						lMap.decor.fireballs.push(fireBall);
+						addLinkedItem(this, fireBall);
 						fireGroup.push(fireBall);
 					}
 					fireGroups.push(fireGroup);
 				}
 				var fireBall = [decorData[0],decorData[1],undefined,correctZInv(decorData[3])];
-				lMap.decor.fireballs.push(fireBall);
+				addLinkedItem(this, fireBall);
 				fireGroups.push([fireBall]);
 				decorData[7] = fireGroups;
 			}
-			this.linkedSprite.end = lMap.decor.fireballs.length;
 		},
 		init: function(decorData,i,iG) {
 			this.move(decorData,i,iG);
 		},
-		initcustom:function(lMap) {
-			initCustomDecorSprites(this, lMap);
+		initcustom:function() {
+			initCustomDecorSprites(this);
 		},
 		move: function(decorData,i) {
 			var x = decorData[0], y = decorData[1], z = decorData[3], phi = decorData[4], omega = decorData[5], theta = decorData[6];
@@ -694,13 +679,7 @@ var decorBehaviors = {
 		transparent:true,
 		hidden:true,
 		preinit:function(decorsData) {
-			var lMap = this.ctx.lMap;
-			if (!lMap.decor.fireballs)
-				lMap.decor.fireballs = new Array();
-			this.linkedSprite = {
-				type: "fireballs",
-				start: lMap.decor.fireballs.length
-			};
+			initLinkedSprite(this, "fireballs");
 			for (var i=0;i<decorsData.length;i++) {
 				var decorData = decorsData[i];
 				if (decorData[3] == undefined)
@@ -720,18 +699,17 @@ var decorBehaviors = {
 				var fireGroup = [];
 				for (var j=0;j<5;j++) {
 					var fireBall = [decorData[0],decorData[1],undefined,decorData[3]];
-					lMap.decor.fireballs.push(fireBall);
+					addLinkedItem(this, fireBall);
 					fireGroup.push(fireBall);
 				}
 				decorData[7] = fireGroup;
 			}
-			this.linkedSprite.end = lMap.decor.fireballs.length;
 		},
 		init: function(decorData,i,iG) {
 			this.move(decorData,i,iG);
 		},
-		initcustom:function(lMap) {
-			initCustomDecorSprites(this, lMap);
+		initcustom:function() {
+			initCustomDecorSprites(this);
 		},
 		move: function(decorData,i) {
 			var x = decorData[0], y = decorData[1], z = decorData[3], phi = decorData[4], omega = decorData[5], theta = decorData[6];
@@ -773,7 +751,7 @@ var decorBehaviors = {
 		rotatable:true,
 		dodgable:true,
 		preinit:function(decorsData) {
-			var lMap = this.ctx.lMap;
+			var setDecor = this.set.decor;
 			for (var i=0;i<decorsData.length;i++) {
 				var iExtra = getDecorParams(this,i);
 				var decorData = decorsData[i];
@@ -786,7 +764,7 @@ var decorBehaviors = {
 				}
 			}
 			for (var i=1;i<4;i++) {
-				var decorsData2 = lMap.decor["billball"+i];
+				var decorsData2 = setDecor["billball"+i];
 				if (decorsData2) {
 					for (var j=0;j<decorsData2.length;j++) {
 						var decorData = decorsData2[j];
@@ -795,7 +773,7 @@ var decorBehaviors = {
 					decorsData2.length = 0;
 				}
 			}
-			var extraParams = getDecorExtra(this,true);
+			var extraParams = getDecorExtra(this);
 			var nbPos = 0;
 			if (extraParams.nb) {
 				nbPos = decorsData.length;
@@ -904,10 +882,12 @@ var decorBehaviors = {
 	},
 	tortitaupe:{
 		spin: 20,
+		shouldCollide: function(decorData) {
+			return decorBehaviors.taupe.shouldCollide(decorData);
+		},
 		preinit:function(decorsData) {
 			this.init_ = decorBehaviors.taupe.init.bind(this);
 			this.move = decorBehaviors.taupe.move.bind(this);
-			this.shouldCollide = decorBehaviors.taupe.shouldCollide.bind(this);
 		},
 		init:function(decorData,i,iG) {
 			this.init_(decorData,i,iG);
@@ -920,10 +900,12 @@ var decorBehaviors = {
 	},
 	topitaupe:{
 		spin: 20,
+		shouldCollide: function(decorData) {
+			return decorBehaviors.taupe.shouldCollide(decorData);
+		},
 		preinit:function(decorsData) {
 			this.init = decorBehaviors.taupe.init.bind(this);
 			this.move = decorBehaviors.taupe.move.bind(this);
-			this.shouldCollide = decorBehaviors.taupe.shouldCollide.bind(this);
 		}
 	},
 	coconut:{
@@ -1156,7 +1138,6 @@ var decorBehaviors = {
 				}
 				this.setdir = decorBehaviors.cannonball.setdir.bind(this);
 				this.autojump = decorBehaviors.cannonball.autojump.bind(this);
-				this.shouldCollide = decorBehaviors.cannonball.shouldCollide.bind(this);
 			}
 		},
 		init:function(decorData) {
@@ -1231,6 +1212,8 @@ var decorBehaviors = {
 			}
 		},
 		shouldCollide: function(decorData) {
+			if (decorData[6]) // moves like a cannonball, see preinit
+				return decorBehaviors.cannonball.shouldCollide(decorData);
 			return (decorData[5][1] === 0);
 		}
 	},
@@ -1250,7 +1233,7 @@ var decorBehaviors = {
 			return "suppr";
 		},
 		setdir:function(decorData,ux,uy,pos) {
-			var lMap = this.ctx.lMap;
+			var lMap = this.set.lMap;
 			pos = pos||decorData;
 			var r = lMap.w + lMap.h;
 			decorData[4][0][0] = pos[0] + r*ux;
@@ -1296,7 +1279,7 @@ var decorBehaviors = {
 			decorData[6] = [0,0,5];
 		},
 		move:function(decorData,i,iG) {
-			var lMap = this.ctx.lMap;
+			var lMap = this.set.lMap;
 			var dSpeed = decorData[6][2];
 			if (decorData[6][4]) {
 				dSpeed = Math.max(this.boostspeed,dSpeed);
@@ -1361,8 +1344,7 @@ var decorBehaviors = {
 										decorData[6][1]--;
 										break;
 									case "suppr":
-										lMap.decor[this.type][i][2][0].suppr();
-										lMap.decor[this.type].splice(i,1);
+										removeDecorItem(this.type, decorData);
 										break;
 									case "respawn":
 										for (var j=0;j<oPlayers.length;j++)
@@ -1395,7 +1377,7 @@ var decorBehaviors = {
 									var pAsset;
 									collisionFloor = null;
 									collisionItem = null;
-									collisionLap = lMaps.indexOf(lMap);
+									collisionLap = this.set.lapId;
 									if (pJump) {
 										var nSpeed = this.jumpspeed(pJump), nMove = 32*pJump;
 										var nMoveX = diffX*nMove/diffL, nMoveY = diffY*nMove/diffL;
@@ -1535,14 +1517,14 @@ var decorBehaviors = {
 			}
 		},
 		init:function(decorData) {
-			var lMap = this.ctx.lMap;
+			var lMap = this.set.lMap;
 			for (var j=0;j<strPlayer.length;j++) {
 				decorData[2][j].nbSprites = 22;
 				decorData[2][j].w = 118;
 				decorData[2][j].h = decorData[2][j].w*56/111;
 				decorData[2][j].z = 0.72;
 			}
-			var extraParams = getDecorExtra(this,true);
+			var extraParams = getDecorExtra(this);
 			if (!extraParams.path)
 				extraParams.path = lMap.aipoints.slice(0, lMap.airoutesmeta.cpu);
 			if (decorData[6] == undefined) {
@@ -1584,10 +1566,10 @@ var decorBehaviors = {
 			decorData[4] = Math.atan2(aimX,aimY)*180/Math.PI;
 		},
 		move:function(decorData) {
-			var lMap = this.ctx.lMap;
+			var lMap = this.set.lMap;
 			var speed = decorData[7]*4;
 			var x = decorData[0], y = decorData[1], aimX, aimY;
-			var extraParams = getDecorExtra(this,true);
+			var extraParams = getDecorExtra(this);
 			if (!extraParams.path)
 				extraParams.path = lMap.aipoints.slice(0, lMap.airoutesmeta.cpu);
 			var aipoints = extraParams.path[decorData[5]];
@@ -1884,7 +1866,17 @@ var decorBehaviors = {
 };
 var DEFAULT_DECOR_HITBOX = 5;
 var DEFAULT_DECOR_HITBOX_H = 4;
-for (var type in decorBehaviors) {
+for (var type in decorBehaviors)
 	decorBehaviors[type].type = type;
-	decorBehaviors[type].ctx = {};
+
+// The fireballs of a plant, star or ring are items too. A custom one can change their image
+function initLinkedSprite(self, linkedType) {
+	if (!self.set.decor[linkedType])
+		self.set.decor[linkedType] = [];
+	self.linkedSprite = {type:linkedType,items:[]};
+}
+function addLinkedItem(self, decorData) {
+	self.linkedSprite.items.push(decorData);
+	self.set.decor[self.linkedSprite.type].push(decorData);
+	return decorData;
 }

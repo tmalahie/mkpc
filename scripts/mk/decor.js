@@ -1,32 +1,20 @@
 function getDecorParams(self,i) {
-	var type = self.type;
-	var lMap = self.ctx.lMap;
-	if (lMap.decorparams && lMap.decorparams[type] && lMap.decorparams[type][i])
-		return lMap.decorparams[type][i];
-	return {};
+	var params = self.set.params[self.type];
+	return (params && params[i]) || {};
 }
-function getDecorExtraParams(type, lMap) {
-	if (lMap.decorparams && lMap.decorparams.extra && lMap.decorparams.extra[type])
-		return lMap.decorparams.extra[type];
-	return {};
+function getDecorExtraParams(type, params) {
+	return (params && params.extra && params.extra[type]) || {};
 }
-function getDecorExtra(self,actualType) {
-	var type = self.type;
-	var lMap = self.ctx.lMap;
-	var res = getDecorExtraParams(type, lMap);
-	if (actualType && res.custom)
-		res = getDecorExtra(decorBehaviors[res.custom.type]);
-	return res;
+// Those of the original type for a custom decor
+function getDecorExtra(self) {
+	return getDecorExtraParams(getDecorActualType(self), self.set.params);
 }
-function getDecorCustomData(type, lMap) {
-	return getDecorExtraParams(type, lMap).custom;
+function getDecorCustomData(type, params) {
+	return getDecorExtraParams(type, params).custom;
 }
 
 function getDecorActualType(self) {
-	var extra = getDecorExtra(decorBehaviors[self.type]);
-	if (extra.custom)
-		return extra.custom.type;
-	return self.type;
+	return self.custom ? self.custom.type : self.type;
 }
 function getCustomDecorData(customData,callback) {
 	var id = customData.id, type = customData.type;
@@ -70,10 +58,10 @@ function getCustomDecorData(customData,callback) {
 	});
 }
 
-function initCustomDecorSprites(self, lMap) {
+function initCustomDecorSprites(self) {
 	if (!self.linkedSprite) return;
 	var linkedType = self.linkedSprite.type;
-	var extra = self.ctx.extra;
+	var extra = self.extra;
 	if (!extra || !extra[linkedType]) return;
 	var linkedData = extra[linkedType];
 	var sizeRatio = {
@@ -82,13 +70,13 @@ function initCustomDecorSprites(self, lMap) {
 	};
 	var tObjWidth = oObjWidth*sizeRatio.w;
 	var tObjWidth2 = oObjWidth2*sizeRatio.w;
-	for (var i=self.linkedSprite.start;i<self.linkedSprite.end;i++) {
-		var oDecor = lMap.decor[linkedType][i];
-		if (oDecor)
-			updateCustomDecorSprites(oDecor, linkedData, sizeRatio);
-	}
+	self.linkedSprite.items.forEach(function(oDecor) {
+		updateCustomDecorSprites(oDecor, linkedData, sizeRatio);
+	});
 	function syncMapIcons() {
-		for (var i=self.linkedSprite.start;i<self.linkedSprite.end;i++) {
+		if (self.set !== oPlanDecorSet) return;
+		self.linkedSprite.items.forEach(function(oDecor) {
+			var i = self.set.decor[linkedType].indexOf(oDecor);
 			var iDecor = oPlanDecor[linkedType] && oPlanDecor[linkedType][i];
 			if (iDecor) {
 				if (linkedData.map) {
@@ -114,7 +102,7 @@ function initCustomDecorSprites(self, lMap) {
 				}
 				iDecor.style.width = tObjWidth2 +"px";
 			}
-		}
+		});
 	}
 	syncMapIcons();
 	setTimeout(syncMapIcons, 300);
@@ -139,116 +127,21 @@ function initCustomDecorsSprites(lMap) {
 	if (!lMap.decor) return;
 	setTimeout(function() {
 		for (var type in lMap.decor) {
-			var decorBehavior = decorBehaviors[type];
+			var decorBehavior = getSetBehavior(lMap.decorSet, type);
 			if (decorBehavior.initcustom)
-				decorBehavior.initcustom(lMap);
+				decorBehavior.initcustom();
 		}
 	});
 }
 function moveDecor() {
 	decorPos = [];
 	var tau = 2*Math.PI;
+	decorSets.forEach(function(set) {
+		moveDecorItems(set);
+		moveDecorAssets(set.assets);
+	});
 	foreachLMap(function(lMap,pMap, lapId) {
-		var lDecorPos = {};
-		if (pMap.decor) {
-			for (var type in lMap.decor) {
-				if (decorBehaviors[type].dodgable) {
-					lDecorPos[type] = [];
-					var decor = lMap.decor[type];
-					for (var i=0;i<decor.length;i++)
-						lDecorPos[type].push({aX:decor[i][0],aY:decor[i][1],x:decor[i][0],y:decor[i][1],vX:0,vY:0});
-				}
-			}
-			for (var type in decorBehaviors)
-				decorBehaviors[type].ctx.lMap = lMap;
-			var decorIncs = {};
-			for (var type in lMap.decor) {
-				var decor = lMap.decor[type];
-				var decorBehavior = decorBehaviors[type];
-				if (decorBehavior.move) {
-					var actualType = getDecorActualType(decorBehavior);
-					var inc = 0;
-					if (decorIncs[actualType])
-						inc = decorIncs[actualType];
-					else
-						decorIncs[actualType] = 0;
-
-					for (var i=0;i<decor.length;i++)
-						decorBehavior.move(decor[i],i,i+inc,decorBehavior.scope);
-
-					decorIncs[actualType] += decor.length;
-				}
-			}
-			for (var type in lDecorPos) {
-				var decor = lMap.decor[type];
-				for (var i=0;i<decor.length;i++) {
-					lDecorPos[type][i].x = decor[i][0];
-					lDecorPos[type][i].y = decor[i][1];
-					lDecorPos[type][i].vX = lDecorPos[type][i].x - lDecorPos[type][i].aX;
-					lDecorPos[type][i].vY = lDecorPos[type][i].y - lDecorPos[type][i].aY;
-				}
-			}
-		}
-		decorPos[lapId] = lDecorPos;
-		if (pMap.pointers) {
-			for (var i=0;i<lMap.pointers.length;i++) {
-				var pointer = lMap.pointers[i];
-				pointer[2][2] += pointer[2][3];
-				pointer[2][2] %= tau;
-				pointer[0].redraw(pointer);
-			}
-		}
-		if (pMap.flippers) {
-			for (var i=0;i<lMap.flippers.length;i++) {
-				var flipper = lMap.flippers[i];
-				var state = flipper[3][0];
-				switch (state) {
-				case 0:
-					if (--flipper[3][1] <= 0) {
-						flipper[3][0] = 1;
-						flipper[3][1] = flipper[2][2];
-						flipper[2][3] = flipper[2][4]*0.13;
-					}
-					break;
-				case 1:
-				case 2:
-					var aim = (state==1) ? flipper[3][1]+flipper[2][4] : flipper[3][1];
-					flipper[2][2] += flipper[2][3];
-					if (flipper[2][2]*flipper[2][3] >= aim*flipper[2][3]) {
-						flipper[2][2] = aim;
-						if (state == 1) {
-							flipper[3][0] = 2;
-							flipper[2][3] = -flipper[2][3];
-						}
-						else {
-							flipper[3][0] = 0;
-							flipper[2][3] = 0;
-							flipper[3][1] = 1 + Math.floor(Math.random()*50);
-						}
-					}
-					break;
-				}
-				if (state)
-					flipper[0].redraw(flipper);
-			}
-		}
-		if (pMap.bumpers) {
-			for (var i=0;i<lMap.bumpers.length;i++) {
-				var bumper = lMap.bumpers[i];
-				if (bumper[2][5]) {
-					if (!bumper[3]) {
-						var distanceToCenter = Math.hypot(bumper[1][0]-bumper[2][3],bumper[1][1]-bumper[2][4]);
-						var angleToCenter = Math.atan2(bumper[1][1]-bumper[2][4],bumper[1][0]-bumper[2][3]);
-						bumper[3] = [distanceToCenter,angleToCenter];
-					}
-					bumper[3][1] += bumper[2][5];
-					bumper[3][1] %= tau;
-					bumper[1][0] = bumper[2][3] + bumper[3][0]*Math.cos(bumper[3][1]);
-					bumper[1][1] = bumper[2][4] + bumper[3][0]*Math.sin(bumper[3][1]);
-					bumper[0].redraw(bumper);
-				}
-			}
-		}
+		decorPos[lapId] = pMap.decorSet ? pMap.decorSet.positions : {};
 		if (pMap.sea) {
 			var oSea = lMap.sea;
 			var lastProgress = oSea.progress;
@@ -283,6 +176,94 @@ function moveDecor() {
 		}
 	}
 }
+function moveDecorItems(set) {
+	var positions = {};
+	set.positions = positions;
+	for (var type in set.decor) {
+		if (getSetBehavior(set, type).dodgable) {
+			positions[type] = set.decor[type].map(function(decorData) {
+				return {aX:decorData[0],aY:decorData[1],x:decorData[0],y:decorData[1],vX:0,vY:0};
+			});
+		}
+	}
+	foreachDecorType(set, function(decorBehavior, decorsData, nbPrev) {
+		if (!decorBehavior.move) return;
+		for (var i=0;i<decorsData.length;i++)
+			decorBehavior.move(decorsData[i],i,i+nbPrev,decorBehavior.scope);
+	});
+	for (var type in positions) {
+		var decorsData = set.decor[type];
+		for (var i=0;i<decorsData.length;i++) {
+			var position = positions[type][i];
+			position.x = decorsData[i][0];
+			position.y = decorsData[i][1];
+			position.vX = position.x - position.aX;
+			position.vY = position.y - position.aY;
+		}
+	}
+}
+function moveDecorAssets(assets) {
+	var tau = 2*Math.PI;
+	if (assets.pointers) {
+		for (var i=0;i<assets.pointers.length;i++) {
+			var pointer = assets.pointers[i];
+			pointer[2][2] += pointer[2][3];
+			pointer[2][2] %= tau;
+			pointer[0].redraw(pointer);
+		}
+	}
+	if (assets.flippers) {
+		for (var i=0;i<assets.flippers.length;i++) {
+			var flipper = assets.flippers[i];
+			var state = flipper[3][0];
+			switch (state) {
+			case 0:
+				if (--flipper[3][1] <= 0) {
+					flipper[3][0] = 1;
+					flipper[3][1] = flipper[2][2];
+					flipper[2][3] = flipper[2][4]*0.13;
+				}
+				break;
+			case 1:
+			case 2:
+				var aim = (state==1) ? flipper[3][1]+flipper[2][4] : flipper[3][1];
+				flipper[2][2] += flipper[2][3];
+				if (flipper[2][2]*flipper[2][3] >= aim*flipper[2][3]) {
+					flipper[2][2] = aim;
+					if (state == 1) {
+						flipper[3][0] = 2;
+						flipper[2][3] = -flipper[2][3];
+					}
+					else {
+						flipper[3][0] = 0;
+						flipper[2][3] = 0;
+						flipper[3][1] = 1 + Math.floor(Math.random()*50);
+					}
+				}
+				break;
+			}
+			if (state)
+				flipper[0].redraw(flipper);
+		}
+	}
+	if (assets.bumpers) {
+		for (var i=0;i<assets.bumpers.length;i++) {
+			var bumper = assets.bumpers[i];
+			if (bumper[2][5]) {
+				if (!bumper[3]) {
+					var distanceToCenter = Math.hypot(bumper[1][0]-bumper[2][3],bumper[1][1]-bumper[2][4]);
+					var angleToCenter = Math.atan2(bumper[1][1]-bumper[2][4],bumper[1][0]-bumper[2][3]);
+					bumper[3] = [distanceToCenter,angleToCenter];
+				}
+				bumper[3][1] += bumper[2][5];
+				bumper[3][1] %= tau;
+				bumper[1][0] = bumper[2][3] + bumper[3][0]*Math.cos(bumper[3][1]);
+				bumper[1][1] = bumper[2][4] + bumper[3][0]*Math.sin(bumper[3][1]);
+				bumper[0].redraw(bumper);
+			}
+		}
+	}
+}
 function isBreakingItem(decorBehavior) {
 	if (!decorBehavior.damagingItems) return true;
 	if (decorBehavior.damagingItems.megachampi && collisionPlayer.megachampi) return true;
@@ -290,10 +271,9 @@ function isBreakingItem(decorBehavior) {
 	if (decorBehavior.damagingItems.etoile && collisionPlayer.etoile) return true;
 	if (decorBehavior.damagingItems.champi && collisionPlayer.champi && collisionPlayer.champiType === CHAMPI_TYPE_ITEM) return true;
 }
-function handleDecorHit(i,type, lMap) {
+function handleDecorHit(type, decorData) {
 	collisionDecorHit = true;
-	lMap.decor[type][i][2][0].suppr();
-	lMap.decor[type].splice(i,1);
+	removeDecorItem(type, decorData);
 
 	//if (clLocalVars.decorsHit && (collisionPlayer == oPlayers[0]))
 	//	clLocalVars.decorsHit[type] = true;
@@ -305,24 +285,21 @@ function handleDecorHit(i,type, lMap) {
 }
 
 function handleDecorExplosions(fSprite, callback) {
-	foreachLMap(function(lMap,pMap) {
-		if (!pMap.decor) return;
-		for (var type in lMap.decor) {
+	decorSets.forEach(function(set) {
+		for (var type in set.decor) {
 			var decorBehavior = decorBehaviors[type];
 
 			if (decorBehavior.unbreaking)
 				continue;
 
 			if (decorBehavior.damagingItems && decorBehavior.damagingItems[fSprite.type]) {
-				for (var i=0;i<lMap.decor[type].length;i++) {
-					var oBox = lMap.decor[type][i];
+				for (var i=0;i<set.decor[type].length;i++) {
+					var oBox = set.decor[type][i];
 					if (callback(oBox[0],oBox[1], fSprite))
-						handleDecorHit(i,type, lMap);
+						handleDecorHit(type, oBox);
 				}
 			}
 		}
-	}, {
-		subOverrides: false
 	});
 }
 

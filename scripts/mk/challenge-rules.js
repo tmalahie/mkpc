@@ -260,16 +260,12 @@ var challengeRules = {
 			allDecors.forEach(function(decorData) {
 				clLocalVars.nbDecorHits[decorData.key] = 0;
 				if (!decorData.nb) {
-					decorData.nb = countInLMap(function(pMap) {
-						return pMap.decor && pMap.decor[decorData.key] && pMap.decor[decorData.key].length;
-					});
+					decorData.nb = countDecorItems(decorData.key);
 					decorData.shouldInitToAll = true;
 				}
 				if (decorData.shouldInitToAll) {
 					setTimeout(function() {
-						decorData.nb = countInLMap(function(pMap) {
-							return pMap.decor && pMap.decor[decorData.key] && pMap.decor[decorData.key].length;
-						});
+						decorData.nb = countDecorItems(decorData.key);
 					});
 				}
 			});
@@ -286,9 +282,7 @@ var challengeRules = {
 					});
 					var decorBehavior = decorBehaviors[decorData.key];
 					if (!decorBehavior) return;
-					var decorExtra = getDecorExtra(decorBehavior);
-					if (!decorExtra) return;
-					var customDecor = decorExtra.custom;
+					var customDecor = decorBehavior.custom;
 					function addDecorIcon(src) {
 						var dIcon = document.createElement("img");
 						dIcon.src = src;
@@ -649,7 +643,7 @@ var challengeRules = {
 
 			for (let decorType in scope.value) {
 				if (decorType.startsWith("custom-")) {
-					const customData = getDecorCustomData(decorType, oMap);
+					const customData = getDecorCustomData(decorType, oMap.decorparams);
 					if (customData)
 						decorType = customData.type;
 					else
@@ -1016,28 +1010,15 @@ var challengeRules = {
 			clLocalVars.isSetup = true;
 			var customDecors = scope.custom_decors || {};
 
-			foreachLMap(function(lMap,pMap) {
-				if (!pMap.decor)
-					return;
-
+			decorSets.forEach(function(set) {
 				if (scope.clear_other) {
-					const remKeys = ["oils", "pointers", "flippers", "bumpers"];
-					for (let i = 0; i < remKeys.length; i++) {
-						const key = remKeys[i];
-	
-						if (key in lMap)
-							delete lMap[key];
-					}
-	
-					Object.keys(lMap.decor).forEach(function(key) {
-						delete lMap.decor[key];
+					["oils", "pointers", "flippers", "bumpers"].forEach(function(key) {
+						delete set.assets[key];
 					});
-
-					if (pMap.decorparams) {
-						Object.keys(lMap.decorparams).forEach(function(key) {
-							delete lMap.decorparams[key];
-						});
-					}
+					Object.keys(set.decor).forEach(function(key) {
+						delete set.decor[key];
+					});
+					set.params = {};
 				}
 
 				for (var i=0;i<scope.value.length;i++) {
@@ -1047,18 +1028,12 @@ var challengeRules = {
 					var customDecor = customDecors[actualType];
 					if (customDecor) {
 						actualType = customDecor.type;
-						if (!lMap.decorparams) {
-							lMap.decorparams = {};
-							foreachDMap(lMap,pMap,function(nMap) {
-								nMap.decorparams = lMap.decorparams;
-							});
-						}
-						if (!lMap.decorparams.extra)
-							lMap.decorparams.extra = {};
-						if (!lMap.decorparams.extra[type])
-							lMap.decorparams.extra[type] = {};
-						if (!lMap.decorparams.extra[type].custom)
-							lMap.decorparams.extra[type].custom = customDecor;
+						if (!set.params.extra)
+							set.params.extra = {};
+						if (!set.params.extra[type])
+							set.params.extra[type] = {};
+						if (!set.params.extra[type].custom)
+							set.params.extra[type].custom = customDecor;
 					}
 					var isAsset = actualType.startsWith("assets/");
 					if (isAsset) {
@@ -1085,21 +1060,17 @@ var challengeRules = {
 								break;
 						}
 						if (assetParams) {
-							if (!pMap[assetKey]) {
-								lMap[assetKey] = [];
-								foreachDMap(lMap,pMap,function(nMap) {
-									nMap[assetKey] = lMap[assetKey];
-								});
-							}
+							if (!set.assets[assetKey])
+								set.assets[assetKey] = [];
 							if (customDecor)
 								assetParams[0] = type;
-							lMap[assetKey].push(assetParams);
+							set.assets[assetKey].push(assetParams);
 						}
 					}
 					else {
-						if (!lMap.decor[type])
-							lMap.decor[type] = [];
-						lMap.decor[type].push(decorData.pos.slice(0));
+						if (!set.decor[type])
+							set.decor[type] = [];
+						set.decor[type].push(decorData.pos.slice(0));
 					}
 				}
 			});

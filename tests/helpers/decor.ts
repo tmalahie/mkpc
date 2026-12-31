@@ -12,6 +12,8 @@ export type Race = {
   challenge?: Record<string, any>;
   // What getDecorData.php answers, by id of custom decor
   customDecors?: Record<number, any>;
+  // Played by the game itself instead of frame by frame
+  live?: boolean;
 };
 
 // Two items of every decor type. The coordinates are the ones of map 1, a 512x512 track.
@@ -68,7 +70,7 @@ export async function openRace(page: Page, race: Race) {
 // From a menu screen
 export async function startRace(page: Page, race: Race) {
   const map = race.mode === 'BB' ? 57 : 1;
-  const nbStarts = await page.evaluate(({ race: { map: changes, challenge, mode, mirror, player2 }, map }) => {
+  const nbStarts = await page.evaluate(({ race: { map: changes, challenge, mode, mirror, player2, live }, map }) => {
     const w = window as any;
     w.originalListMaps ??= w.listMaps;
     w.listMaps = () => {
@@ -80,7 +82,7 @@ export async function startRace(page: Page, race: Race) {
       w.challenges.track = { [map]: { list: [structuredClone(challenge)] } };
     const nbStarts = w.mkDev.events('raceStart').length;
     w.mkDev.startRace({ map, mode, mirror, player2, challenge: challenge?.id });
-    w.mkDevEval(`(() => {
+    if (!live) w.mkDevEval(`(() => {
       runOneFrame = () => {};
       let seed;
       Math.random = () => {
@@ -96,6 +98,7 @@ export async function startRace(page: Page, race: Race) {
     return nbStarts;
   }, { race, map });
   await page.waitForFunction((nb) => (window as any).mkDev.events('raceStart').length > nb, nbStarts);
+  if (race.live) return;
   await page.waitForLoadState('networkidle');
   await page.evaluate(() => (window as any).mkDevEval(`(() => {
     timer = 0;
