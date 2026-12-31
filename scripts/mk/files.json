@@ -25,6 +25,7 @@
 		"item-behaviors.js",
 		"items.js",
 		"decor-behaviors.js",
+		"decor-sets.js",
 		"decor.js",
 		"render.js",
 		"battle.js",
