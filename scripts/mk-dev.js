@@ -167,6 +167,8 @@ window.mkDev = {
 	//   opponents   CPU characters, instead of a random roster
 	//   difficulty  CPU level from the menu: 0 easy, 1 medium, 2 hard (default)
 	//   doubleItems false to disable double items
+	//   player2     the character of a second local player
+	//   challenge   the id of the challenge to play, among those of the track
 	startRace: function(options) {
 		options = options || {};
 		if (mkDevEval("isOnline"))
@@ -180,6 +182,8 @@ window.mkDev = {
 			}
 			course = options.mode || "VS";
 			strPlayer = [options.character || "mario"];
+			if (options.player2)
+				strPlayer.push(options.player2);
 			var map = options.map;
 			if (map == null) {
 				var mapKey = aAvailableMaps.find(function(key) {
@@ -198,6 +202,11 @@ window.mkDev = {
 				ptsdistrib: ptDistributions[0],
 				perso: []
 			};
+			if (options.challenge != null) {
+				fInfos.cl = challenges.track[getMapId(oMaps["map"+map])].list.find(function(challenge) {
+					return challenge.id === options.challenge;
+				});
+			}
 			selectedTeams = 0;
 			if (course == "CM")
 				aPlayers = [];

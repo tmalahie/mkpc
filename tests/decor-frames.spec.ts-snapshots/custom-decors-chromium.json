@@ -1,0 +1,182 @@
+{
+	"lists": {
+		"0": {
+			"custom-1": [
+				"0 100 100",
+				"1 200 100"
+			],
+			"fireplant": [
+				"2 300 100"
+			],
+			"custom-2": [
+				"3 100 200"
+			],
+			"fire3star": [
+				"4 200 200"
+			],
+			"custom-3": [
+				"6 316.03 189.63"
+			],
+			"goomba": [
+				"7 406.33 204.56"
+			],
+			"custom-4": [
+				"8 417.52 403.7"
+			],
+			"custom-6": [
+				"9 670 350",
+				"10 550 350"
+			],
+			"billball": [
+				"11 850 400"
+			],
+			"fireball": [
+				"12 -10000 -10000",
+				"13 257.54 250.37",
+				"14 240.97 30.75"
+			],
+			"fireballs": [
+				"15 97.92 205.43",
+				"16 95.84 210.86",
+				"17 102.51 193.45",
+				"18 105.01 186.91",
+				"19 99.57 201.12",
+				"20 99.14 202.24",
+				"21 100 200",
+				"22 197.92 205.43",
+				"23 195.84 210.86",
+				"24 202.51 193.45",
+				"25 205.01 186.91",
+				"26 199.57 201.12",
+				"27 199.14 202.24",
+				"28 200 200"
+			]
+		}
+	},
+	"maps": [
+		{
+			"decor": 0,
+			"nbAssets": 1,
+			"assets": "oils"
+		}
+	],
+	"types": {
+		"custom-1": {
+			"hitbox": 10,
+			"hitboxH": 7.2,
+			"unbreaking": true,
+			"size_ratio": {
+				"w": 1.5,
+				"h": 2
+			}
+		},
+		"fireplant": {
+			"hitbox": 7,
+			"unbreaking": true
+		},
+		"custom-2": {
+			"hitbox": 7,
+			"hitboxH": 7.2,
+			"transparent": true,
+			"unbreaking": true,
+			"hidden": true,
+			"size_ratio": {
+				"w": 1.5,
+				"h": 2
+			}
+		},
+		"fire3star": {
+			"transparent": true,
+			"unbreaking": true,
+			"hidden": true
+		},
+		"custom-3": {
+			"hitbox": 7,
+			"hitboxH": 7.2,
+			"breaking": true,
+			"movable": true,
+			"size_ratio": {
+				"w": 1.5,
+				"h": 2
+			},
+			"damagingItems": {
+				"bobomb": true
+			}
+		},
+		"goomba": {
+			"spin": 20,
+			"transparent": true,
+			"movable": true
+		},
+		"custom-4": {
+			"hitbox": 11.5,
+			"hitboxH": 7.2,
+			"spin": 42,
+			"unbreaking": true,
+			"movable": true,
+			"size_ratio": {
+				"w": 1.5,
+				"h": 2
+			},
+			"solid": [
+				true
+			]
+		},
+		"custom-6": {
+			"hitbox": 15,
+			"hitboxH": 7.2,
+			"hitboxW": 30,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true,
+			"size_ratio": {
+				"w": 1.5,
+				"h": 2
+			},
+			"solid": [
+				true,
+				true
+			]
+		},
+		"billball": {
+			"hitbox": 10,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true,
+			"solid": [
+				true
+			]
+		},
+		"fireball": {
+			"hitboxH": 6,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true
+		},
+		"fireballs": {
+			"hitboxH": 6,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true
+		}
+	},
+	"hashes": {
+		"0 custom-1": 3407629106,
+		"0 fireplant": 2404529310,
+		"0 custom-2": 2275719471,
+		"0 fire3star": 1541109583,
+		"0 custom-3": 1995454230,
+		"0 goomba": 2111408497,
+		"0 custom-4": 3745614828,
+		"0 custom-6": 1436245174,
+		"0 billball": 1155180078,
+		"0 fireball": 1141129921,
+		"0 fireballs": 2991163191,
+		"assets 0": 1055632133,
+		"positions 0": 1009920176
+	}
+}

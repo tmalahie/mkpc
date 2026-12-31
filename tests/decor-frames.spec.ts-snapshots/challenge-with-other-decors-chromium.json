@@ -1,0 +1,109 @@
+{
+	"lists": {
+		"0": {
+			"taupe": [
+				"0 250 60",
+				"1 250 90"
+			],
+			"custom-3": [
+				"2 250 120"
+			],
+			"fireplant": [
+				"3 250 150"
+			],
+			"fireball": [
+				"4 -10000 -10000"
+			]
+		},
+		"4": {
+			"taupe": [
+				"5 250 60",
+				"6 250 90"
+			],
+			"custom-3": [
+				"7 250 120"
+			],
+			"fireplant": [
+				"8 250 150"
+			],
+			"fireball": [
+				"9 -10000 -10000"
+			]
+		}
+	},
+	"maps": [
+		{
+			"decor": 0,
+			"nbAssets": 3,
+			"assets": "oils flippers bumpers"
+		},
+		{
+			"decor": 4,
+			"nbAssets": 3,
+			"assets": "oils flippers bumpers"
+		},
+		{
+			"decor": 4,
+			"nbAssets": 3,
+			"assets": "oils flippers bumpers"
+		},
+		{
+			"decor": 0,
+			"nbAssets": 3,
+			"assets": "oils flippers bumpers"
+		},
+		{
+			"decor": 4,
+			"nbAssets": 3,
+			"assets": "oils flippers bumpers"
+		}
+	],
+	"types": {
+		"taupe": {
+			"spin": 20,
+			"solid": [
+				false,
+				false
+			]
+		},
+		"custom-3": {
+			"hitbox": 7,
+			"hitboxH": 7.2,
+			"spin": 20,
+			"transparent": true,
+			"movable": true,
+			"size_ratio": {
+				"w": 1.5,
+				"h": 2
+			}
+		},
+		"fireplant": {
+			"hitbox": 7,
+			"unbreaking": true
+		},
+		"fireball": {
+			"hitboxH": 6,
+			"spin": 42,
+			"transparent": true,
+			"unbreaking": true,
+			"movable": true
+		}
+	},
+	"hashes": {
+		"0 taupe": 849101589,
+		"0 custom-3": 2077230609,
+		"0 fireplant": 4131808766,
+		"0 fireball": 3207326877,
+		"4 taupe": 2028415557,
+		"4 custom-3": 2891032259,
+		"4 fireplant": 2898149742,
+		"4 fireball": 1990816917,
+		"assets 0": 653985358,
+		"assets 1": 3380788210,
+		"assets 2": 3380788210,
+		"assets 3": 653985358,
+		"positions 0": 1789443393,
+		"positions 1": 1789443393,
+		"assets 4": 1578707052
+	}
+}
