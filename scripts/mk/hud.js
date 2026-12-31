@@ -3,25 +3,31 @@ var $speedometers = [], $speedometerVals = [];
 var oLapTimeDiv;
 
 function showTimer(timeMS) {
-	setTimerDisplay(timeStr(timeMS), false);
+	setTimerDisplay(timeStr(timeMS));
 }
 function showRaceTimer(timeMS) {
-	var timeLimitMS = getChallengeTimeLimitMS();
-	if (timeLimitMS == null) {
+	var countdown = getChallengeCountdown(timeMS);
+	if (!countdown) {
 		showTimer(timeMS);
 		return;
 	}
-	setTimerDisplay(timeStr(Math.max(timeLimitMS-timeMS, 0)), timeMS > timeLimitMS);
+	setTimerDisplay(timeStr(countdown.timeLeftMS), countdown.state);
 }
 function showElapsedTimerAfterCountdown() {
-	if (getChallengeTimeLimitMS() != null)
-		showTimer(getActualGameTimeMS());
+	var timeMS = getActualGameTimeMS();
+	if (getChallengeCountdown(timeMS))
+		showTimer(timeMS);
 }
-function setTimerDisplay(tps, expired) {
+var timerStateClasses = {
+	"expired": "timer-expired",
+	"reached": "timer-reached"
+};
+function setTimerDisplay(tps, state) {
 	for (var i=0;i<strPlayer.length;i++) {
 		var oTemps = document.getElementById("temps"+i);
 		oTemps.innerHTML = tps;
-		oTemps.classList.toggle("timer-expired", expired);
+		for (var key in timerStateClasses)
+			oTemps.classList.toggle(timerStateClasses[key], key === state);
 	}
 }
 

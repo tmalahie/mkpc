@@ -4,8 +4,8 @@ import { sql } from './helpers/db';
 import { CHALLENGER, ensureChallenger, newMember, loginAs } from './helpers/challenges';
 
 // A challenge with a time limit turns the in-game chrono into a countdown of the
-// time left, which stops at zero and turns red. The finish screen still shows the
-// real race time.
+// time left, which stops at zero and turns red ("Survive more than X": green).
+// Time trial keeps the normal chrono, and the end of a race shows the real time.
 
 const TIME_LIMIT = 2;
 
@@ -45,7 +45,7 @@ test('a time-limited challenge counts down to a red zero, and the finish shows t
   const challengeId = await addActiveChallenge(circuitId, { goal: { type: 'finish_circuit_time', value: TIME_LIMIT }, constraints: [] });
   const timer = page.locator('#temps0');
 
-  await startChallengeRace(page, '/circuit.php?id=' + circuitId, 'CM', challengeId);
+  await startChallengeRace(page, '/circuit.php?id=' + circuitId, 'VS', challengeId);
 
   await test.step('the chrono shows the time left', async () => {
     await expect.poll(async () => timerMS(await timer.innerText())).toBeGreaterThan(0);
@@ -63,28 +63,46 @@ test('a time-limited challenge counts down to a red zero, and the finish shows t
     await page.screenshot({ path: test.info().outputPath('countdown-expired.png') });
   });
 
-  await test.step('at the finish, the chrono and the finish panel show the real race time', async () => {
+  await test.step('at the finish, the chrono shows the real race time', async () => {
     await page.evaluate(() => (window as any).mkDev.finishRace());
     await expect(page.locator('#infos0')).toBeVisible();
     const raceTime = await page.evaluate(() => (window as any).mkDevEval('getActualGameTimeMS()'));
     expect(raceTime).toBeGreaterThan(TIME_LIMIT * 1000);
     await expect(timer).not.toHaveClass(/timer-expired/);
     expect(timerMS(await timer.innerText())).toBe(raceTime);
-    expect(timerMS(await page.locator('#infos0').innerText())).toBe(raceTime);
   });
 });
 
-test('a battle with a time limit ends on the elapsed time, not the red zero', async ({ page }) => {
+test('time trial keeps the normal chrono, even with a time limit', async ({ browser }) => {
+  const page = await newMember(browser);
+  await loginAs(page.request, CHALLENGER.name, CHALLENGER.password);
+  const circuitId = await createCircuit(page.request, { author: 'e2e-challenge-countdown-tt' });
+  const challengeId = await addActiveChallenge(circuitId, { goal: { type: 'finish_circuit_time', value: TIME_LIMIT }, constraints: [] });
+  const timer = page.locator('#temps0');
+
+  await startChallengeRace(page, '/circuit.php?id=' + circuitId, 'CM', challengeId);
+  await expect.poll(async () => timerMS(await timer.innerText()), { timeout: 10_000 }).toBeGreaterThan(TIME_LIMIT * 1000);
+  await expect(timer).not.toHaveClass(/timer-expired/);
+
+  await page.evaluate(() => (window as any).mkDev.finishRace());
+  await expect(page.locator('#infos0')).toBeVisible();
+  const raceTime = await page.evaluate(() => (window as any).mkDevEval('getActualGameTimeMS()'));
+  expect(timerMS(await page.locator('#infos0').innerText())).toBe(raceTime);
+});
+
+// Built-in arena 57, with a challenge added to the page's list: no arena to create.
+async function startBattleChallenge(page: Page, data: object) {
   await page.goto('/mariokart.php');
   await page.waitForFunction(() => (window as any).mkDevEvents.some((e: any) => e.type === 'screen'));
-  await page.evaluate(() => (window as any).mkDevEval(`
-    challenges.track[getMapId(oMaps.map57)] = {list: [{
-      id: -1, status: "active", clkey: "e2e",
-      data: {goal: {type: "finish_arena"}, constraints: [{type: "time", value: 1}]}
-    }]};
-  `));
+  await page.evaluate((data) => (window as any).mkDevEval(`
+    challenges.track[getMapId(oMaps.map57)] = {list: [{id: -1, status: "active", clkey: "e2e", data: ${JSON.stringify(data)}}]};
+  `), data);
   await page.evaluate(() => (window as any).mkDev.startRace({ mode: 'BB', map: 57, challenge: -1 }));
   await page.waitForFunction(() => (window as any).mkDevEvents.some((e: any) => e.type === 'raceStart'));
+}
+
+test('a battle with a time limit ends on the elapsed time, not the red zero', async ({ page }) => {
+  await startBattleChallenge(page, { goal: { type: 'finish_arena' }, constraints: [{ type: 'time', value: 1 }] });
   const timer = page.locator('#temps0');
   await expect(timer).toHaveClass(/timer-expired/, { timeout: 6000 });
   await expect(timer).toHaveText(`0'00"000`);
@@ -97,6 +115,20 @@ test('a battle with a time limit ends on the elapsed time, not the red zero', as
   expect(timerMS(await timer.innerText())).toBe(raceTime);
 });
 
+test('"Survive more than X" counts down to a green zero, which stays after the success', async ({ page }) => {
+  await startBattleChallenge(page, { goal: { type: 'survive', value: 1 }, constraints: [] });
+  const timer = page.locator('#temps0');
+  await expect.poll(async () => timerMS(await timer.innerText())).toBeGreaterThan(0);
+  await expect(timer).toHaveClass(/timer-reached/, { timeout: 6000 });
+  await expect(timer).toHaveText(`0'00"000`);
+  expect(await timer.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(51, 238, 51)');
+  await page.screenshot({ path: test.info().outputPath('survive-reached.png') });
+  expect(await page.evaluate(() => (window as any).mkDevEval('clSelected'))).toBeUndefined();
+  await page.waitForTimeout(500);
+  await expect(timer).toHaveText(`0'00"000`);
+  await expect(timer).toHaveClass(/timer-reached/);
+});
+
 test('a race without a time limit keeps the normal chrono', async ({ browser }) => {
   const page = await newMember(browser);
   await loginAs(page.request, CHALLENGER.name, CHALLENGER.password);
@@ -104,7 +136,7 @@ test('a race without a time limit keeps the normal chrono', async ({ browser }) 
   const challengeId = await addActiveChallenge(circuitId, { goal: { type: 'finish_circuit' }, constraints: [] });
   const timer = page.locator('#temps0');
 
-  await startChallengeRace(page, '/circuit.php?id=' + circuitId, 'CM', challengeId);
+  await startChallengeRace(page, '/circuit.php?id=' + circuitId, 'VS', challengeId);
   await expect.poll(async () => timerMS(await timer.innerText()), { timeout: 10_000 }).toBeGreaterThan(TIME_LIMIT * 1000);
   await expect(timer).not.toHaveClass(/timer-expired/);
 });

@@ -443,6 +443,9 @@ button.control-close:active {
 #temps0.timer-expired,#temps1.timer-expired {
 	color: #F33;
 }
+#temps0.timer-reached,#temps1.timer-reached {
+	color: #3E3;
+}
 #lakitu0,#lakitu1 {
 	visibility: visible;
 	display: none;
