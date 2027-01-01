@@ -121,9 +121,35 @@
 	display: block;
 }
 @media (hover: hover) {
-	.cotxtmenu2 .coranked:not(.codisabled):hover > .cotiers {
+	.cotxtmenu2 .coranked:hover > .cotiers:not(:empty) {
 		display: block;
 	}
+}
+.cotxtmenu2 .coavailable {
+	background-color: #FFC533;
+}
+.cotxtmenu2 .coavailable:hover {
+	background-color: #FFAE1A;
+}
+.cotxtmenu2 .coavailable > .copts {
+	color: #5C4200;
+}
+.cotiers.coreqs {
+	width: max-content;
+	max-width: 260px;
+}
+.cotiers.coreqs > div {
+	min-width: 0;
+	white-space: normal;
+	color: #333;
+	cursor: default;
+}
+.cotiers.coreqs > div:hover {
+	background-color: white;
+}
+.cotiers.coreqs > .coreqstitle {
+	font-weight: bold;
+	color: black;
 }
 .cotiers > div {
 	min-width: 130px;
@@ -149,6 +175,10 @@
 		right: -1px;
 		top: 100%;
 		z-index: 1;
+	}
+	.cotxtmenu2 .cotiers.coreqs {
+		left: -1px;
+		right: auto;
 	}
 }
 #cotable .coselectable {
