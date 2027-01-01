@@ -95,7 +95,7 @@ async function startBattleChallenge(page: Page, data: object) {
   await page.goto('/mariokart.php');
   await page.waitForFunction(() => (window as any).mkDevEvents.some((e: any) => e.type === 'screen'));
   await page.evaluate((data) => (window as any).mkDevEval(`
-    challenges.track[getMapId(oMaps.map57)] = {list: [{id: -1, status: "active", clkey: "e2e", data: ${JSON.stringify(data)}}]};
+    challenges.track[getMapId(oMaps.map57)] = {list: [{id: -1, status: "active", clkey: "e2e", description: {main: "e2e"}, data: ${JSON.stringify(data)}}]};
   `), data);
   await page.evaluate(() => (window as any).mkDev.startRace({ mode: 'BB', map: 57, challenge: -1 }));
   await page.waitForFunction(() => (window as any).mkDevEvents.some((e: any) => e.type === 'raceStart'));
@@ -113,6 +113,47 @@ test('a battle with a time limit ends on the elapsed time, not the red zero', as
   expect(raceTime).toBeGreaterThan(1000);
   await expect(timer).not.toHaveClass(/timer-expired/);
   expect(timerMS(await timer.innerText())).toBe(raceTime);
+});
+
+test('a challenge won before its time limit keeps the countdown until its popup is closed', async ({ page }) => {
+  await startBattleChallenge(page, { goal: { type: 'hit', value: 1 }, constraints: [{ type: 'time', value: 60 }] });
+  const timer = page.locator('#temps0');
+  const gameTimeMS = () => page.evaluate(() => (window as any).mkDevEval('getActualGameTimeMS()'));
+  await expect.poll(async () => timerMS(await timer.innerText())).toBeLessThan(59_500);
+
+  await page.evaluate(() => (window as any).mkDevEval('challengeSucceeded(clSelected)'));
+  const popup = page.locator('#challenge-popup--1');
+  await expect(popup).toBeVisible();
+  expect(await page.evaluate(() => (window as any).mkDevEval('pause'))).toBe(true);
+  const timeLeft = timerMS(await timer.innerText());
+  expect(timeLeft).toBeGreaterThan(55_000);
+  await page.screenshot({ path: test.info().outputPath('won-popup.png') });
+
+  await test.step('resuming with the popup still open keeps the time left', async () => {
+    await page.evaluate(() => (window as any).mkDevEval('reprendre(true)'));
+    const resumedAt = await gameTimeMS();
+    await expect.poll(gameTimeMS).toBeGreaterThan(resumedAt + 500);
+    expect(timerMS(await timer.innerText())).toBe(timeLeft);
+  });
+
+  await test.step('closing the popup brings back the elapsed time', async () => {
+    await page.evaluate(() => (window as any).closeChallengePopup(-1));
+    await expect.poll(async () => Math.abs(timerMS(await timer.innerText()) - await gameTimeMS())).toBeLessThan(300);
+    await expect(timer).not.toHaveClass(/timer-expired|timer-reached/);
+  });
+});
+
+test('closing the success popup during the pause brings back the elapsed time at once', async ({ page }) => {
+  await startBattleChallenge(page, { goal: { type: 'hit', value: 1 }, constraints: [{ type: 'time', value: 60 }] });
+  const timer = page.locator('#temps0');
+  await expect.poll(async () => timerMS(await timer.innerText())).toBeLessThan(59_500);
+  await page.evaluate(() => (window as any).mkDevEval('challengeSucceeded(clSelected)'));
+  await expect(page.locator('#challenge-popup--1')).toBeVisible();
+
+  await page.evaluate(() => (window as any).closeChallengePopup(-1));
+  expect(await page.evaluate(() => (window as any).mkDevEval('pause'))).toBe(true);
+  const gameTime = await page.evaluate(() => (window as any).mkDevEval('getActualGameTimeMS()'));
+  expect(timerMS(await timer.innerText())).toBe(gameTime);
 });
 
 test('"Survive more than X" counts down to a green zero, which stays after the success', async ({ page }) => {
