@@ -68,6 +68,17 @@ function inGame(fn) {
 	return mkDevEval("(" + fn + ")");
 }
 
+// mkDev.activeOverrides, compiled with inGame
+function readKartOverrides(oKart) {
+	var conditionOverrides = oKart.conditionOverrides || [];
+	return {
+		lap: getCurrentLapId({ tours: oKart.tours, demitours: oKart.demitours }),
+		overrides: conditionOverrides.map(function(i) {
+			return oMap.conditionPayloadIds[i];
+		})
+	};
+}
+
 function goToFinishLine() {
 	var finishLine = inGame(function() {
 		var oPlayer = oPlayers[0];
@@ -153,6 +164,93 @@ window.mkDev = {
 	finishLap: function() {
 		cheatOrThrow("/lap " + mkDevEval("oPlayers[0].tours"));
 		goToFinishLine();
+	},
+
+	// The overrides of the track that apply to a kart: lap is the index of the lap and checkpoint
+	// overrides it is on (0 before the first one), overrides the numbers of the zone, time and
+	// challenge overrides active for it, as the editor numbers them (from 1).
+	activeOverrides: function(id) {
+		return inGame(readKartOverrides)(this.kart(id));
+	},
+	// Moves a kart point by point along a path, and runs at each point the code that gives its
+	// floor height and its overrides in a race, without the physics: no walls, no speed.
+	// As a Bullet Bill if options.bill, otherwise driving on the floor like a kart on the ground.
+	// options.start sets the kart first: tours, demitours (see activeOverrides for the lap they
+	// give), overrides (the numbers of the active ones), z0 (in floor levels, 1 = height 1), and
+	// clears what zone overrides share between karts (impactAll, end delays).
+	// Game time is 0 during the path. Returns at each point the floor level z0 of the kart and
+	// what activeOverrides returns. Call it on a CPU kart: it is driven between two calls.
+	followPath: function(id, points, options) {
+		options = options || {};
+		var move = inGame(function(id, points, options, readKartOverrides) {
+			var getId = aKarts.findIndex(function(kart) {
+				return kart.id === id;
+			});
+			var oKart = aKarts[getId];
+			var start = options.start;
+			if (start) {
+				oKart.x = points[0][0];
+				oKart.y = points[0][1];
+				if (start.tours != null) oKart.tours = start.tours;
+				if (start.demitours != null) oKart.demitours = start.demitours;
+				oKart.conditionOverrides = (start.overrides || []).map(function(n) {
+					return oMap.conditionPayloadIds.indexOf(n);
+				}).sort(function(a,b) { return a-b; });
+				oKart.conditionOverridesHash = oKart.conditionOverrides.join(",") || undefined;
+				if (start.z0)
+					oKart.z0 = getPointHeight(start.z0);
+				else
+					delete oKart.z0;
+				oMap.conditionOverrides.forEach(function(oOverride) {
+					delete oOverride.activatedForAll;
+					delete oOverride.endTimers;
+					if (oOverride.zone && oOverride.endDelay != null)
+						delete oOverride.endTime;
+				});
+			}
+			function level(z0) {
+				return z0 ? Math.round(z0/getPointHeight(1)*100)/100 : 0;
+			}
+			var realGameTime = getActualGameTimeMS;
+			getActualGameTimeMS = function() {
+				return 0;
+			};
+			try {
+				return points.map(function(point) {
+					var aX = oKart.x, aY = oKart.y;
+					oKart.x = point[0];
+					oKart.y = point[1];
+					collisionLap = getCurrentLapId(oKart);
+					if (options.bill) {
+						oKart.z = 2;
+						oKart.billball = 1;
+						// Before it (#242), a Bill kept the z0 it had on the ground
+						if (typeof followFloorUnderBulletBill !== "undefined")
+							followFloorUnderBulletBill(oKart);
+					}
+					else {
+						oKart.z = 0;
+						oKart.billball = 0;
+						collisionFloor = null;
+						canMoveTo(oKart.x,oKart.y,0, 0,0, 0, oKart.z0);
+						if (collisionFloor && collisionFloor.z)
+							oKart.z0 = collisionFloor.z;
+						else
+							delete oKart.z0;
+					}
+					handleConditionalOverrides(aX,aY, getId);
+					var res = readKartOverrides(oKart);
+					res.z0 = level(oKart.z0);
+					return res;
+				});
+			}
+			finally {
+				getActualGameTimeMS = realGameTime;
+				oKart.billball = 0;
+				oKart.z = 0;
+			}
+		});
+		return move(id, points, options, inGame(readKartOverrides));
 	},
 
 	// Skips the menus and starts a local race, as if picked from the menus. Call it from a menu
