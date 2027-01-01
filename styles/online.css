@@ -134,22 +134,51 @@
 .cotxtmenu2 .coavailable > .copts {
 	color: #5C4200;
 }
-.cotiers.coreqs {
+.cotxtmenu2 .coreqs {
+	display: none;
+	position: absolute;
+	right: calc(100% + 8px);
+	top: 50%;
+	transform: translateY(-50%);
+	z-index: 1;
 	width: max-content;
-	max-width: 260px;
-}
-.cotiers.coreqs > div {
-	min-width: 0;
+	max-width: 240px;
+	padding: 6px 10px;
+	border-radius: 4px;
+	background-color: #333;
+	box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+	color: white;
+	font-size: 0.85em;
+	line-height: 1.35;
 	white-space: normal;
-	color: #333;
 	cursor: default;
 }
-.cotiers.coreqs > div:hover {
-	background-color: white;
+.cotxtmenu2 .coreqs::after {
+	content: "";
+	position: absolute;
+	left: 100%;
+	top: 50%;
+	margin-top: -6px;
+	border: solid 6px transparent;
+	border-left-color: #333;
 }
-.cotiers.coreqs > .coreqstitle {
+.cotxtmenu2 .coopen > .coreqs {
+	display: block;
+}
+@media (hover: hover) {
+	.cotxtmenu2 .coranked:hover > .coreqs {
+		display: block;
+	}
+}
+.cotxtmenu2 .coreqstitle {
 	font-weight: bold;
-	color: black;
+}
+.cotxtmenu2 .coreqs > div:not(.coreqstitle) {
+	padding-left: 10px;
+	text-indent: -10px;
+}
+.cotxtmenu2 .coreqs > div:not(.coreqstitle)::before {
+	content: "\2022\00a0";
 }
 .cotiers > div {
 	min-width: 130px;
@@ -177,13 +206,21 @@
 		z-index: 1;
 	}
 }
-/* the requirements are wider than the tiers */
+/* no room on the left for the requirements: they show below the row */
 @media screen and (max-width: 640px) {
-	.cotxtmenu2 .cotiers.coreqs {
-		left: -1px;
+	.cotxtmenu2 .coreqs {
 		right: auto;
-		top: 100%;
-		z-index: 1;
+		left: 4px;
+		top: calc(100% + 8px);
+		transform: none;
+	}
+	.cotxtmenu2 .coreqs::after {
+		left: 16px;
+		top: auto;
+		bottom: 100%;
+		margin-top: 0;
+		border-left-color: transparent;
+		border-bottom-color: #333;
 	}
 }
 #cotable .coselectable {

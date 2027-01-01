@@ -152,7 +152,7 @@ function o_rankedinvite(memberID, onSent) {
 }
 // What an inviter who cannot play ranked is missing, worded as on the lounge page.
 function o_rankedrequirements(o_panel, access) {
-	o_panel.className += " coreqs";
+	o_panel.className = "coreqs";
 	var o_title = document.createElement("div");
 	o_title.className = "coreqstitle";
 	o_title.textContent = o_language ? "Not open to you yet":"Pas encore accessible";

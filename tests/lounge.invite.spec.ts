@@ -149,15 +149,15 @@ test('a player who cannot play ranked is greyed out, and an inviter who cannot i
 	const locked = menu2.locator('.coranked');
 	await expect(menu2.locator(':scope > div').first()).toContainText('Classé');
 	await expect(locked).toHaveClass(/codisabled/);
-	const requirements = locked.locator('.cotiers > div');
+	const requirements = locked.locator('.coreqs > div');
 	await expect(requirements).toHaveText([
 		'Pas encore accessible',
 		'5000 points en mode en ligne VS — vous en avez 1200',
 		'un compte d\'au moins 7 jours — 2 jours',
 	]);
-	await expect(locked.locator('.cotiers')).toBeHidden();
+	await expect(locked.locator('.coreqs')).toBeHidden();
 	await locked.hover();
-	await expect(locked.locator('.cotiers')).toBeVisible();
+	await expect(locked.locator('.coreqs')).toBeVisible();
 	// nothing is sent from the greyed row
 	await requirements.nth(1).click();
 	await expect(menu2).toBeVisible();
@@ -169,7 +169,7 @@ test('an inviter banned from ranked is told until when', async ({ browser }) => 
 	await loggedIn(browser, 2);
 	const menu = await openInviteMenu(inviterPage, loungeBotName(TAG, 2));
 	const ranked = menu.locator('.coranked');
-	const requirements = ranked.locator('.cotiers > div');
+	const requirements = ranked.locator('.coreqs > div');
 	await expect(requirements).toHaveText(['Not open to you yet', 'You are banned from ranked until 2099-01-01 12:00:00']);
 	// a tap opens and closes it on a touch screen
 	await ranked.click();
