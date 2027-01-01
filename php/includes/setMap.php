@@ -288,6 +288,7 @@ if ($course) {
 			$joueursData = listPlayers();
 			$getMap = getMapData();
 			$map = $getMap['map'];
+			$time = $getMap['time'];
 			$now = round(microtime(true)*1000);
 		}
 		elseif (($map == -1) && $spectatorId)
