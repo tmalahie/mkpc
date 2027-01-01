@@ -1654,16 +1654,19 @@
 		var box = document.createElement('div');
 		box.className = 'lounge-access-block';
 		var title = document.createElement('h2');
-		title.textContent = toLanguage('Not open to you yet', 'Pas encore accessible');
+		title.textContent = toLanguage('Ranked mode isn\'t open to you yet', 'Le mode classé ne vous est pas encore accessible');
 		box.appendChild(title);
 
+		var intro = document.createElement('p');
+		intro.textContent = toLanguage('Requirements:', 'Conditions\u00a0:');
+		box.appendChild(intro);
 		var list = document.createElement('ul');
 		var req = data.requirements || {};
 		if (req.min_vs_points) {
 			list.appendChild(requirementRow(
 				toLanguage(
-					req.min_vs_points + ' points in online VS mode',
-					req.min_vs_points + ' points en mode en ligne VS'
+					req.min_vs_points + '+ points in online VS mode',
+					req.min_vs_points + '+ points en mode en ligne VS'
 				),
 				toLanguage('you have ' + data.vs_points, 'vous en avez ' + data.vs_points),
 				data.vs_points >= req.min_vs_points
@@ -1673,10 +1676,10 @@
 			var age = data.account_age_days;
 			list.appendChild(requirementRow(
 				toLanguage(
-					'an account at least ' + req.min_account_age_days + ' days old',
-					'un compte d\'au moins ' + req.min_account_age_days + ' jours'
+					'an account at least ' + daysOld(req.min_account_age_days),
+					'un compte d\'au moins ' + daysOld(req.min_account_age_days)
 				),
-				age === null ? '' : toLanguage(age + ' days', age + ' jours'),
+				age === null ? '' : toLanguage('yours is ' + daysOld(age), 'le vôtre a ' + daysOld(age)),
 				(age === null) || (age >= req.min_account_age_days)
 			));
 		}
@@ -1694,8 +1697,13 @@
 	function requirementRow(what, have, met) {
 		var li = document.createElement('li');
 		li.className = met ? 'is-met' : 'is-unmet';
-		li.textContent = what + (have ? ' — ' + have : '');
+		li.textContent = what + (have ? ' - ' + have : '');
 		return li;
+	}
+
+	function daysOld(days) {
+		var plural = days > 1 ? 's' : '';
+		return toLanguage(days + ' day' + plural + ' old', days + ' jour' + plural);
 	}
 
 	function tierCard(tier) {

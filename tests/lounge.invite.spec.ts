@@ -151,9 +151,10 @@ test('a player who cannot play ranked is greyed out, and an inviter who cannot i
 	await expect(locked).toHaveClass(/codisabled/);
 	const requirements = locked.locator('.coreqs > div');
 	await expect(requirements).toHaveText([
-		'Pas encore accessible',
-		'5000 points en mode en ligne VS — vous en avez 1200',
-		'un compte d\'au moins 7 jours — 2 jours',
+		'Le mode classé ne vous est pas encore accessible. Conditions\u00a0:',
+		'5000+ points en mode en ligne VS - vous en avez 1200',
+		'un compte d\'au moins 7 jours - le vôtre a 2 jours',
+		'Pour plus d\'infos sur le mode classé, cliquez ici.',
 	]);
 	await expect(locked.locator('.coreqs')).toBeHidden();
 	await locked.hover();
@@ -170,12 +171,20 @@ test('an inviter banned from ranked is told until when', async ({ browser }) => 
 	const menu = await openInviteMenu(inviterPage, loungeBotName(TAG, 2));
 	const ranked = menu.locator('.coranked');
 	const requirements = ranked.locator('.coreqs > div');
-	await expect(requirements).toHaveText(['Not open to you yet', 'You are banned from ranked until 2099-01-01 12:00:00']);
+	await expect(requirements).toHaveText([
+		'Ranked mode isn\'t open to you yet.',
+		'You are banned from ranked until 2099-01-01 12:00:00',
+		'For more info about ranked mode, click here.',
+	]);
 	// a tap opens and closes it on a touch screen
 	await ranked.click();
 	await expect(ranked).toHaveClass(/coopen/);
 	await ranked.click();
 	await expect(ranked).not.toHaveClass(/coopen/);
+	await ranked.hover();
+	await ranked.locator('.coreqs a').click();
+	await expect(inviterPage).toHaveURL(/lounge\.php\?tab=howitworks$/);
+	await expect(inviterPage.locator('[data-panel="howitworks"]')).toBeVisible();
 });
 
 test('an invited player who has not accepted the lounge rules joins once they have', async ({ browser }) => {
