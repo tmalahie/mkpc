@@ -33,7 +33,7 @@ export class CompleteEditor {
     this.errors = watchErrors(page);
   }
 
-  static async create(page: Page, mode: Mode, baseURL: string): Promise<CompleteEditor> {
+  static async create(page: Page, mode: Mode, baseURL: string, image: { w: number, h: number } = IMAGE): Promise<CompleteEditor> {
     await page.context().addCookies([{ name: 'language', value: '1', url: baseURL }]);
     const url = await page.evaluate(({ w, h }) => {
       const canvas = document.createElement('canvas');
@@ -43,7 +43,7 @@ export class CompleteEditor {
       ctx.fillStyle = '#999';
       ctx.fillRect(0, 0, w, h);
       return canvas.toDataURL('image/png');
-    }, IMAGE);
+    }, image);
     // One upload at a time: every test has the same owner, and uploadCircuit.php chokes on the
     // half-created track of a concurrent upload when it adds up the owner's files
     const release = await holdLock('e2e_complete_editor_upload', 30);
