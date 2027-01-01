@@ -152,7 +152,7 @@ test('a player who cannot play ranked is greyed out, and an inviter who cannot i
 	const requirements = locked.locator('.coreqs > div');
 	await expect(requirements).toHaveText([
 		'Le mode classé ne vous est pas encore accessible. Conditions\u00a0:',
-		'5000+ points en mode en ligne VS - vous en avez 1200',
+		'5000+ pts en mode en ligne VS - vous en avez 1200',
 		'un compte d\'au moins 7 jours - le vôtre a 2 jours',
 		'Pour plus d\'infos sur le mode classé, cliquez ici.',
 	]);

@@ -142,7 +142,7 @@
 	transform: translateY(-50%);
 	z-index: 1;
 	width: max-content;
-	max-width: 300px;
+	max-width: 320px;
 	padding: 6px 10px;
 	border-radius: 4px;
 	background-color: #333;
@@ -222,7 +222,7 @@
 	}
 }
 /* no room on the left for the requirements: they show below the row */
-@media screen and (max-width: 680px) {
+@media screen and (max-width: 700px) {
 	.cotxtmenu2 .coreqs {
 		right: auto;
 		left: 4px;

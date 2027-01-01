@@ -176,8 +176,8 @@ function o_rankedrequirements(o_panel, access) {
 		o_title.textContent += o_language ? " Requirements:":" Conditions\u00a0:";
 	if (missingPoints) {
 		addRow(o_language
-			? req.min_vs_points +"+ points in online VS mode - you have "+ access.vs_points
-			: req.min_vs_points +"+ points en mode en ligne VS - vous en avez "+ access.vs_points
+			? req.min_vs_points +"+ pts in online VS mode - you have "+ access.vs_points
+			: req.min_vs_points +"+ pts en mode en ligne VS - vous en avez "+ access.vs_points
 		, "coreqitem");
 	}
 	if (missingAge) {
