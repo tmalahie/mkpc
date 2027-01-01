@@ -222,7 +222,7 @@
 	}
 }
 /* no room on the left for the requirements: they show below the row */
-@media screen and (max-width: 640px) {
+@media screen and (max-width: 680px) {
 	.cotxtmenu2 .coreqs {
 		right: auto;
 		left: 4px;
