@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
 import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, serializeLoungeSpec, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 import { BASE_URL } from './helpers/environment';
+import { expectNoOverlap } from './helpers/layout';
 
 // Inviting a member to a ranked queue from the online chat's "Invite online" menu. Serial
 // because the two players join real tier queues, which every lounge spec shares.
@@ -120,6 +121,25 @@ test('a ranked invitation takes both players to the character screen, then into 
 	await expect.poll(() => queuedTier(inviter)).toEqual(['B:mario']);
 	// the link is spent: the accepted message does not come back
 	expect(await sql(`SELECT * FROM mkinvitations WHERE demandeur = ?`, [inviter])).toEqual([]);
+});
+
+// The rows follow their content, so the menus are checked with the widest values players have.
+test('the invite menus stay side by side with 5-digit points', async ({ browser }) => {
+	await sql(`UPDATE mkjoueurs SET pts_vs = 40205, pts_battle = 13603 WHERE id IN (?)`, [[inviter, invitee]]);
+	await sql(`UPDATE mklounge_players SET mmr = 1234 WHERE player IN (?) AND season = 1`, [[inviter, invitee]]);
+	const inviterPage = await loggedIn(browser, 1, '0');
+	await loggedIn(browser, 2);
+	const menu = await openInviteMenu(inviterPage, loungeBotName(TAG, 2));
+	const ranked = menu.locator('.coranked');
+	await expect(ranked.locator(':scope > .copts')).toHaveText('1234 MMR');
+	await expect(menu).toContainText('40205 pts');
+	const firstMenu = inviterPage.locator('.cotxtmenu');
+	await expectNoOverlap(firstMenu, menu);
+	await ranked.hover();
+	const tiers = ranked.locator('.cotiers');
+	await expect(tiers).toBeVisible();
+	await expectNoOverlap(tiers, menu);
+	await expectNoOverlap(tiers, firstMenu);
 });
 
 test('an invitation to a tier one of the players cannot queue in is refused by the server', async ({ browser }) => {
