@@ -62,7 +62,8 @@ async function matchAnnouncement() {
 
 async function expectWatchLink(announcement: string, queueId: number) {
 	const [queue]: any = await sql(`SELECT privgame_key FROM mklounge_queues WHERE id = ?`, [queueId]);
-	expect(announcement).toMatch(new RegExp(`\\[Watch\\]\\(https://mkpc\\.malahieude\\.net/online\\.php\\?mid=\\d+&ranked&key=${queue.privgame_key}\\)$`));
+	const [header] = announcement.split('\n');
+	expect(header).toMatch(new RegExp(`^\\*\\*(Teams|Players) — [^*]+\\*\\* \\(\\[Watch\\]\\(https://mkpc\\.malahieude\\.net/online\\.php\\?mid=\\d+&ranked&key=${queue.privgame_key}\\)\\)$`));
 }
 
 // Dry run records every message, which is what these cases assert on, and never sends one.
