@@ -718,8 +718,10 @@ function holdChallengeCountdown(challenge) {
 }
 function releaseChallengeCountdown(challengeId) {
 	var countdown = clLocalVars.countdown;
-	if (countdown && countdown.held && (countdown.held.challengeId == challengeId))
+	if (countdown && countdown.held && (countdown.held.challengeId == challengeId)) {
 		delete countdown.held;
+		showRaceTimer(getActualGameTimeMS());
+	}
 }
 function getChallengeCountdown(timeMS) {
 	var countdown = clLocalVars.countdown;

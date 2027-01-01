@@ -143,6 +143,19 @@ test('a challenge won before its time limit keeps the countdown until its popup 
   });
 });
 
+test('closing the success popup during the pause brings back the elapsed time at once', async ({ page }) => {
+  await startBattleChallenge(page, { goal: { type: 'hit', value: 1 }, constraints: [{ type: 'time', value: 60 }] });
+  const timer = page.locator('#temps0');
+  await expect.poll(async () => timerMS(await timer.innerText())).toBeLessThan(59_500);
+  await page.evaluate(() => (window as any).mkDevEval('challengeSucceeded(clSelected)'));
+  await expect(page.locator('#challenge-popup--1')).toBeVisible();
+
+  await page.evaluate(() => (window as any).closeChallengePopup(-1));
+  expect(await page.evaluate(() => (window as any).mkDevEval('pause'))).toBe(true);
+  const gameTime = await page.evaluate(() => (window as any).mkDevEval('getActualGameTimeMS()'));
+  expect(timerMS(await timer.innerText())).toBe(gameTime);
+});
+
 test('"Survive more than X" counts down to a green zero, which stays after the success', async ({ page }) => {
   await startBattleChallenge(page, { goal: { type: 'survive', value: 1 }, constraints: [] });
   const timer = page.locator('#temps0');
