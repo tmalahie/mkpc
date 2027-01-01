@@ -167,6 +167,7 @@ window.mkDev = {
 	//   opponents   CPU characters, instead of a random roster
 	//   difficulty  CPU level from the menu: 0 easy, 1 medium, 2 hard (default)
 	//   doubleItems false to disable double items
+	//   challenge   id of a challenge of this page to play as the selected one
 	startRace: function(options) {
 		options = options || {};
 		if (mkDevEval("isOnline"))
@@ -198,6 +199,20 @@ window.mkDev = {
 				ptsdistrib: ptDistributions[0],
 				perso: []
 			};
+			if (options.challenge != null)
+				fInfos.cl = findChallenge(options.challenge);
+			function findChallenge(id) {
+				for (var type in challenges) {
+					for (var cid in challenges[type]) {
+						var challengesList = challenges[type][cid].list;
+						for (var i=0;i<challengesList.length;i++) {
+							if (challengesList[i].id == id)
+								return challengesList[i];
+						}
+					}
+				}
+				throw new Error("mkDev.startRace: no challenge " + id + " on this page");
+			}
 			selectedTeams = 0;
 			if (course == "CM")
 				aPlayers = [];

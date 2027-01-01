@@ -704,6 +704,28 @@ function handleChallengeEvents() {
 	}
 	challengeCheck("each_frame");
 }
+function setChallengeCountdown(seconds, reachedIsSuccess) {
+	var countdown = clLocalVars.countdown;
+	if (countdown && (countdown.seconds <= seconds))
+		return;
+	clLocalVars.countdown = {seconds: seconds, reachedIsSuccess: reachedIsSuccess};
+}
+function getChallengeCountdown(timeMS) {
+	var countdown = clLocalVars.countdown;
+	if (!countdown || (course == "CM") || (strPlayer.length > 1))
+		return null;
+	var limitMS = Math.round(countdown.seconds*1000);
+	var res = {timeLeftMS: Math.max(limitMS-timeMS, 0)};
+	if (countdown.reachedIsSuccess) {
+		if ((timeMS >= limitMS) && !clSelectionFail)
+			res.state = "reached";
+	}
+	else if (timeMS > limitMS)
+		res.state = "expired";
+	if (!clSelected && (res.state !== "reached"))
+		return null;
+	return res;
+}
 function hasChallenges() {
 	for (var type in challenges) {
 		for (var cid in challenges[type])
