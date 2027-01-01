@@ -349,13 +349,14 @@ function getWallFloorHeight(zH, wallHeight, maxWallHeight) {
 	return Math.max(zH, wallHeight);
 }
 // The Bullet Bill flies above the floor but follows the road, so it goes up and down
-// the elevators a kart would drive on. Holes are flown over like a jump.
+// the elevators a kart would drive on. Walls lower than the Bill are flown over like a roof
+// it is on, taller ones are ignored. Holes are flown over like a jump.
 function followFloorUnderBulletBill(oKart) {
 	var lMap = getCurrentLMap(collisionLap);
 	if (!lMap.collision || !lMap.collisionProps) return;
 	if (tombe(oKart.x,oKart.y)) return;
 	var z0 = oKart.z0||0;
-	oKart.z0 = getFloorHeight(lMap, oKart.x,oKart.y, z0, z0);
+	oKart.z0 = getFloorHeight(lMap, oKart.x,oKart.y, z0, z0+oKart.z);
 }
 
 function getHorizontality(iX,iY,iZ, iI,iJ, options) {
