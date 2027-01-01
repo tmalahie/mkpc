@@ -297,12 +297,17 @@ function lounge_discord_announce_match($queueId) {
 
 	$members = $queue['members'];
 	usort($members, 'lounge_discord_compare_mmr');
-	if (lounge_mode_team_count($queue['mode'], count($members)))
-		$lines = lounge_discord_team_lines($queue['mode'], $members);
-	else
-		$lines = lounge_discord_ffa_lines($queue['mode'], $members);
-	$lines[] = '[Watch]('. lounge_discord_watch_url($queue['multicup_id'], $queue['privgame_key']) .')';
-	lounge_discord_post($channel, implode("\n", $lines));
+	if (lounge_mode_team_count($queue['mode'], count($members))) {
+		$title = 'Teams';
+		$rows = lounge_discord_team_rows($members);
+	}
+	else {
+		$title = 'Players';
+		$rows = lounge_discord_ffa_rows($members);
+	}
+	$watchUrl = lounge_discord_watch_url($queue['multicup_id'], $queue['privgame_key']);
+	$header = '**'. $title .' — '. $queue['mode'] .'** ([Watch]('. $watchUrl .'))';
+	lounge_discord_post($channel, implode("\n", array_merge(array($header), $rows)));
 	lounge_discord_sync_mllu();
 }
 
@@ -312,14 +317,14 @@ function lounge_discord_compare_mmr($a, $b) {
 	return $b['mmr'] - $a['mmr'];
 }
 
-function lounge_discord_ffa_lines($mode, $members) {
-	$lines = array('**Players — '. $mode .'**');
+function lounge_discord_ffa_rows($members) {
+	$lines = array();
 	foreach ($members as $i => $member)
 		$lines[] = '`'. ($i + 1) .'.` '. lounge_discord_player_link($member) .' (MMR: '. $member['mmr'] .')';
 	return $lines;
 }
 
-function lounge_discord_team_lines($mode, $members) {
+function lounge_discord_team_rows($members) {
 	$teams = array();
 	foreach ($members as $member)
 		$teams[intval($member['team'])][] = $member;
@@ -337,7 +342,7 @@ function lounge_discord_team_lines($mode, $members) {
 		return ($a['mmr'] < $b['mmr']) ? 1 : -1;
 	});
 
-	$lines = array('**Teams — '. $mode .'**');
+	$lines = array();
 	foreach ($sides as $team) {
 		$names = array();
 		foreach ($team['members'] as $member)
