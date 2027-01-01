@@ -74,7 +74,7 @@
 }
 #coliste .cotxtmenu2 {
 	position: absolute;
-	left: -120px;
+	right: calc(100% - 11px);
 	background-color: white;
 	border: solid 1px black;
 	text-align: left;
