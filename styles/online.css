@@ -176,9 +176,14 @@
 		top: 100%;
 		z-index: 1;
 	}
+}
+/* the requirements are wider than the tiers */
+@media screen and (max-width: 640px) {
 	.cotxtmenu2 .cotiers.coreqs {
 		left: -1px;
 		right: auto;
+		top: 100%;
+		z-index: 1;
 	}
 }
 #cotable .coselectable {
