@@ -176,7 +176,8 @@ window.mkDev = {
 	// floor height and its overrides in a race, without the physics: no walls, no speed.
 	// As a Bullet Bill if options.bill, otherwise driving on the floor like a kart on the ground.
 	// options.start sets the kart first: tours, demitours (see activeOverrides for the lap they
-	// give), overrides (the numbers of the active ones), z0 (in floor levels, 1 = height 1).
+	// give), overrides (the numbers of the active ones), z0 (in floor levels, 1 = height 1), and
+	// clears what zone overrides share between karts (impactAll, end delays).
 	// Game time is 0 during the path. Returns at each point the floor level z0 of the kart and
 	// what activeOverrides returns. Call it on a CPU kart: it is driven between two calls.
 	followPath: function(id, points, options) {
@@ -200,6 +201,12 @@ window.mkDev = {
 					oKart.z0 = getPointHeight(start.z0);
 				else
 					delete oKart.z0;
+				oMap.conditionOverrides.forEach(function(oOverride) {
+					delete oOverride.activatedForAll;
+					delete oOverride.endTimers;
+					if (oOverride.zone && oOverride.endDelay != null)
+						delete oOverride.endTime;
+				});
 			}
 			function level(z0) {
 				return z0 ? Math.round(z0/getPointHeight(1)*100)/100 : 0;

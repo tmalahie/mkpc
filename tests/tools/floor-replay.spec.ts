@@ -13,16 +13,17 @@ import { sql } from '../helpers/db';
 // Each track is copied into the throwaway site and played twice: with the runtime of this checkout
 // (or of FLOOR_REPLAY_HEAD), and with the runtime of FLOOR_REPLAY_BASE (scripts/mk/ at that ref,
 // served instead of scripts/mk.php). In each, mkDev.followPath walks every CPU route as a kart on
-// the ground and every Bullet Bill route as a Bill, for each lap override and each zone, time or
-// challenge override alone, and the report lists each stretch of route where the floor level or
-// the active overrides differ between the two. It walks point by point, without the physics.
+// the ground and every Bullet Bill route as a Bill, for each lap override and each zone or time
+// override alone (not the challenge ones), and the report lists each stretch of route where the
+// floor level or the active overrides differ between the two. It walks point by point, without
+// the physics.
 //
 // 1. Fetch the tracks (read-only) with the query of floor-replay-tracks.sql, as TSV: the CT Lounge
 //    pool, plus any ids added to it. Keep the file out of the repository.
 // 2. FLOOR_REPLAY_TRACKS=<tsv> FLOOR_REPLAY_BASE=origin/development npm test -- tests/tools/floor-replay.spec.ts
 //    The report is printed and written to test-results/floor-replay/<id>.txt (FLOOR_REPLAY_OUT).
 //    Each line reads "before -> after": z0 is the floor level, lap the lap override, overrides the
-//    zone, time and challenge overrides active, numbered as in the editor.
+//    zone and time overrides active, numbered as in the editor.
 // Without FLOOR_REPLAY_TRACKS, npm test skips it.
 
 const TRACKS = process.env.FLOOR_REPLAY_TRACKS || '';
@@ -68,7 +69,8 @@ function sample(route: number[][]): number[][] {
   return points;
 }
 
-// Every route of every combination of a lap and at most one zone, time or challenge override
+// Every route of every combination of a lap and at most one zone or time override (challenge
+// overrides only exist for their selected challenge, so they are not replayed)
 function listWalks(page: Page): Promise<Walk[]> {
   return page.evaluate(() => (window as any).mkDevEval(`(() => {
     const starts = [{ tours: 1, demitours: 0 }].concat((oMap.lapOverrides || []).map((o) => ({ tours: o.lap + 1, demitours: o.cp || 0 })));
@@ -77,12 +79,13 @@ function listWalks(page: Page): Promise<Walk[]> {
     for (const start of starts) {
       for (const overrides of conditions) {
         const indexes = overrides.map((n) => oMap.conditionPayloadIds.indexOf(n));
-        const lMap = getCurrentLMap(getCurrentLapId({ tours: start.tours, demitours: start.demitours, conditionOverrides: indexes, conditionOverridesHash: indexes.join(',') || undefined }));
+        const lapId = getCurrentLapId({ tours: start.tours, demitours: start.demitours, conditionOverrides: indexes, conditionOverridesHash: indexes.join(',') || undefined });
+        const lMap = getCurrentLMap(lapId);
         if (!lMap.aipoints || !lMap.airoutesmeta) continue;
         const routes = { cpu: lMap.aipoints.slice(0, lMap.airoutesmeta.cpu), bill: getBillRoutes(lMap) };
         for (const kind in routes) {
           routes[kind].forEach((route, index) => {
-            const key = kind + JSON.stringify(route);
+            const key = kind + lapId + JSON.stringify(route);
             if (route.length < 2 || seen.has(key)) return;
             seen.add(key);
             walks.push({ kind, index, start: { ...start, overrides }, route });
