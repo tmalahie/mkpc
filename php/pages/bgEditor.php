@@ -1,6 +1,7 @@
 <?php
 include('../includes/language.php');
 include('../includes/getId.php');
+require_once('../includes/session-config.php');
 session_start();
 include('../includes/tokens.php');
 assign_token();
@@ -35,7 +36,7 @@ if (isset($_FILES['layer'])) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-<link rel="stylesheet" href="styles/editor.css" />
+<link rel="stylesheet" href="styles/editor.css?reload=4" />
 <link rel="stylesheet" href="styles/collabs.css" />
 <link rel="stylesheet" href="styles/bg-editor.css" />
 <script type="text/javascript" src="scripts/collabs.js"></script>
@@ -115,6 +116,7 @@ document.addEventListener("DOMContentLoaded", function() {
     addLayer();
 });
 </script>
+<?php include('../includes/lounge/widget.php'); ?>
 </head>
 <body>
 <?php
@@ -161,7 +163,7 @@ if (isset($error))
             ?></div>
         <?php
         $total_size = file_total_size();
-        echo '<div class="file-quotas">'. ($language ? 'You use '.filesize_str($total_size).' out of '.filesize_str(MAX_FILE_SIZE).' ('. filesize_percent($total_size) .')' : 'Vous utilisez '.filesize_str($total_size).' sur '.filesize_str(MAX_FILE_SIZE).' ('.filesize_percent($total_size).')') .'</div>';
+        echo '<div class="file-quotas">'. ($language ? 'You have used '.filesize_str($total_size).' out of '.filesize_str(MAX_FILE_SIZE).' ('. filesize_percent($total_size) .')' : 'Vous utilisez '.filesize_str($total_size).' sur '.filesize_str(MAX_FILE_SIZE).' ('.filesize_percent($total_size).')') .'</div>';
         ?>
         </div>
         <?php

@@ -1,4 +1,8 @@
 <?php
+require_once('../includes/session-config.php');
+session_start();
+require_once('../includes/tokens.php');
+assign_token();
 if (isset($_GET['id'])) {
 	include('../includes/initdb.php');
 	$decorId = intval($_GET['id']);
@@ -104,7 +108,7 @@ if (isset($_GET['id'])) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-<link rel="stylesheet" href="styles/editor.css" />
+<link rel="stylesheet" href="styles/editor.css?reload=4" />
 <link rel="stylesheet" href="styles/decor-editor.css?reload=1" />
 <?php
 include('../includes/o_online.php');
@@ -159,7 +163,7 @@ var spriteSrc = "<?php echo $spriteSrc; ?>", spriteW = <?php echo $spriteW; ?>, 
 						<input type="file" accept="image/png,image/gif,image/jpeg" name="sprites"<?php if (!$isUrl) echo ' required="required"'; ?> />
 					</div>
 					<div class="editor-upload-input<?php if ($isUrl) echo ' editor-upload-input-selected'; ?>">
-                        <input type="url" name="sprites-url" placeholder="https://mario.wiki.gallery/images/b/be/Warp_Pipe_SMB.png"<?php if ($isUrl) echo ' value="'. $decor['imgdata']['url'] .'" required="required"'; ?> />
+                        <input type="url" name="sprites-url" placeholder="https://mario.wiki.gallery/images/b/be/Warp_Pipe_SMB.png"<?php if ($isUrl) echo ' value="'. htmlspecialchars($decor['imgdata']['url']) .'" required="required"'; ?> />
 					</div>
 				</div>
 			</div>
@@ -192,9 +196,9 @@ var spriteSrc = "<?php echo $spriteSrc; ?>", spriteW = <?php echo $spriteW; ?>, 
 			</div>
 			<div id="map-icon-toggle">
 			<?php if ($noMapIcon): ?>
-				<a class="map-icon-enable" href="toggleDecorMapIcon.php?id=<?php echo $decorId . htmlspecialchars($collabSuffix); ?>&amp;enable"><?php echo $language ? 'Re-enable minimap icon':'Réactiver l\'icône de la mini-map'; ?></a>
+				<a class="map-icon-enable" href="toggleDecorMapIcon.php?id=<?php echo $decorId . htmlspecialchars($collabSuffix); ?>&amp;enable&amp;token=<?php echo $_SESSION['csrf']; ?>"><?php echo $language ? 'Re-enable minimap icon':'Réactiver l\'icône de la mini-map'; ?></a>
 			<?php else: ?>
-				<a class="map-icon-disable" href="toggleDecorMapIcon.php?id=<?php echo $decorId . htmlspecialchars($collabSuffix); ?>" onclick="return confirm('<?php echo addslashes($language ? 'The decor icon will no longer appear on the minimap. Confirm?' : "L'icone du décor n'apparaitra plus sur la minimap. Confirmer ?"); ?>')"><?php echo $language ? 'Disable minimap icon':'Désactiver l\'icône de la mini-map'; ?></a>
+				<a class="map-icon-disable" href="toggleDecorMapIcon.php?id=<?php echo $decorId . htmlspecialchars($collabSuffix); ?>&amp;token=<?php echo $_SESSION['csrf']; ?>" onclick="return confirm('<?php echo addslashes($language ? 'The decor icon will no longer appear on the minimap. Confirm?' : "L'icone du décor n'apparaitra plus sur la minimap. Confirmer ?"); ?>')"><?php echo $language ? 'Disable minimap icon':'Désactiver l\'icône de la mini-map'; ?></a>
 			<?php endif; ?>
 			</div>
 			<?php

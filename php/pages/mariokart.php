@@ -1,6 +1,15 @@
 <?php
 include('../includes/language.php');
+include('../includes/session.php');
 include('../includes/initdb.php');
+// The online menu inside mk.js is where most players choose how to play, so ranked is only
+// offered there to those who have already queued for it, or whom staff placed for the season:
+// it must not crowd out normal online for everyone else. The entry criteria still apply, so a
+// player who has since fallen short of them gets no button rather than one that turns them away.
+// Until 2026-12-19 it is also offered to every eligible player who has not dismissed the unlock
+// banner, since the Season 1 announcement points newcomers to this screen.
+require_once('../includes/lounge/common.php');
+$loungeRegular = lounge_is_eligible($id) && (lounge_has_ever_queued($id) || lounge_get_player_state($id)['placed'] || lounge_should_show_unlock_banner($id));
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">
@@ -23,10 +32,12 @@ include('../includes/o_online.php');
 ?>
 <script type="text/javascript">
 var page = "MK";
-var selectedPlayers = <?php echo (isset($_COOKIE['mkplayers']) ? $_COOKIE['mkplayers']:8); ?>;
-var selectedTeams = <?php echo (isset($_COOKIE['mkteam']) ? $_COOKIE['mkteam']:0); ?>;
-var selectedDifficulty = <?php echo (isset($_COOKIE['mkdifficulty']) ? $_COOKIE['mkdifficulty']:1); ?>;
+var selectedPlayers = <?php echo (isset($_COOKIE['mkplayers']) && preg_match('#^[0-9]+$#', $_COOKIE['mkplayers']) ? $_COOKIE['mkplayers']:8); ?>;
+var selectedTeams = <?php echo (isset($_COOKIE['mkteam']) ? intval($_COOKIE['mkteam']):0); ?>;
+var knockoutAvailable = <?php require_once('../includes/knockout.php'); echo isKnockoutAvailable() ? 'true':'false'; ?>;
+var selectedDifficulty = <?php echo (isset($_COOKIE['mkdifficulty']) ? intval($_COOKIE['mkdifficulty']):1); ?>;
 var language = <?php echo ($language ? 'true':'false'); ?>;
+var loungeRegular = <?php echo $loungeRegular ? 'true':'false'; ?>;
 var lCircuits = <?php
 include_once('circuitNames.php');
 echo json_encode($circuitNames);

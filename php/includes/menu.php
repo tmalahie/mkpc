@@ -71,13 +71,14 @@
 			}
 		}
 		while ($myNotif = mysql_fetch_array($myNotifications)) {
+			$myNotif['link'] = mysql_real_escape_string($myNotif['link']);
 			$notifData = Array();
 			$toDelete = false;
 			switch ($myNotif['type']) {
 			case 'new_reaction':
 				if ($notifReaction = mysql_fetch_array(mysql_query('SELECT type,member,link FROM `mkreactions` WHERE id="'. $myNotif['link'] .'"'))) {
 					$notifData['reaction'] = $notifReaction;
-					$myNotif['link'] = $notifData['reaction']['link'];
+					$myNotif['link'] = mysql_real_escape_string($notifData['reaction']['link']);
 					switch ($notifReaction['type']) {
 					case 'topic':
 						$myNotif['type'] = 'reaction_topic';
@@ -169,7 +170,7 @@
 								else {
 									if (isset($notifData['reaction']))
 										$notifData['sender'] = $notifData['reaction']['member'];
-									$notifData['link'] = 'topic.php?topic='. $notifMsg['topic'] .'&amp;page='. ceil(mysql_numrows(mysql_query('SELECT * FROM `mkmessages` WHERE topic="'. $linkData[0] .'" AND id<='. $linkData[1]))/20);
+									$notifData['link'] = 'topic.php?topic='. $notifMsg['topic'] .'&amp;page='. ceil(mysql_numrows(mysql_query('SELECT * FROM `mkmessages` WHERE topic="'. $linkData[0] .'" AND id<='. intval($linkData[1])))/20);
 								}
 							}
 							else
@@ -265,8 +266,8 @@
 						if ($clData = mysql_fetch_array(mysql_query('SELECT * FROM `mkchallenges` WHERE id="'. $myNotif['link'] .'" AND status="active"'))) {
 							$notifData['link'] = 'challengeTry.php?challenge='. $clData['id'];
 							$notifData['challenge'] = $clData;
-							if ($clRaceData = mysql_fetch_array(mysql_query('SELECT identifiant,identifiant2,identifiant3,identifiant4 FROM `mkclrace` WHERE id="'. $clData['clist'] .'"')))
-								$notifData['sender'] = getFollowerFromIp($clRaceData);
+							if ($clPublisher = mysql_fetch_array(mysql_query('SELECT last_editor FROM `mkpublishers` WHERE type="mkchallenges" AND creation_id="'. $clData['id'] .'"')))
+								$notifData['sender'] = $clPublisher['last_editor'];
 						}
 						else
 							$toDelete = true;
@@ -337,7 +338,8 @@
 							$toDelete = true;
 						break;
 					case 'new_followuser' :
-						if ($getFollower = mysql_fetch_array(mysql_query('SELECT * FROM `mkfollowusers` WHERE follower="'. $myNotif['link'] .'" AND followed="'. $id .'"'))) {
+						require_once('banUtils.php');
+						if (($getFollower = mysql_fetch_array(mysql_query('SELECT * FROM `mkfollowusers` WHERE follower="'. $myNotif['link'] .'" AND followed="'. $id .'"'))) && isVisibleFollower($getFollower['follower'])) {
 							$notifData['link'] = 'listFollowers.php';
 							$notifData['sender'] = $getFollower['follower'];
 						}
@@ -359,7 +361,7 @@
 							$toDelete = true;
 						break;
 					case 'currently_online' :
-						$onlineUserId = $myNotif['link'];
+						$onlineUserId = intval($myNotif['link']);
 						$currentCoTime = time();
 						$minCoTime = floor(($currentCoTime-15)*1000/67);
 
@@ -400,6 +402,31 @@
 							}
 							$notifData['battle'] = $isBattle;
 							$notifData['sender'] = $onlineUserId;
+						}
+						else
+							$toDelete = true;
+						break;
+					case 'lounge_queue' :
+						$linkData = explode(',', $myNotif['link']);
+						require_once('lounge/common.php');
+						$loungeQueue = mysql_fetch_array(mysql_query(
+							'SELECT q.status, t.code, t.label, t.min_mmr, t.max_mmr,
+								SUM(m.player="'. $linkData[1] .'") AS joiner_still_in
+							FROM `mklounge_queues` q
+							INNER JOIN `mklounge_tiers` t ON t.id=q.tier
+							LEFT JOIN `mklounge_queue_members` m ON m.queue=q.id AND m.dropped_at IS NULL
+							WHERE q.id="'. $linkData[0] .'" AND q.status IN ("open","locked","voting","drafting")
+							GROUP BY q.id'
+						));
+						// gone once the lineup breaks up or starts, and never shown to someone who
+						// has since stopped being able to join it
+						$loungeState = lounge_get_player_state($id);
+						if ($loungeQueue && intval($loungeQueue['joiner_still_in'])
+							&& lounge_is_eligible($id)
+							&& lounge_tier_eligible($loungeQueue, $loungeState['mmr'])) {
+							$notifData['sender'] = $linkData[1];
+							$notifData['title'] = $loungeQueue['label'];
+							$notifData['link'] = 'lounge.php#tier-'. $loungeQueue['code'];
 						}
 						else
 							$toDelete = true;
@@ -675,6 +702,12 @@
 					$additionnal = $language ? ' in <strong>battle</strong> mode':' en mode <strong>bataille</strong>';
 				$notifsData[$i]['content'] = $namesJoined .' '. $verb .' '. ($language ? 'currently playing online':'actuellement en ligne') . $additionnal;
 				break;
+			case 'lounge_queue':
+				$verb = $language
+					? ((count($names)>1) ? 'are queueing for a ranked game in':'is queueing for a ranked game in')
+					: ((count($names)>1) ? 'ont rejoint une partie classée en':'a rejoint une partie classée en');
+				$notifsData[$i]['content'] = $namesJoined .' '. $verb .' <strong>'. htmlspecialchars($notifData['title']) .'</strong>';
+				break;
 			case 'new_record':
 				include_once('circuitNames.php');
 				$verb = ($language ? 'broke':((count($names)>1) ? 'ont battu':' a battu'));
@@ -742,3 +775,13 @@
 		<a href="forum.php"<?php if ($page=='forum') echo ' id="thispage"'; ?> role="menuitem">Forum</a>
 	</div>
 </nav>
+<?php
+// Queued from another device, where the browser's own record of it says nothing.
+if ($id && mysql_fetch_array(mysql_query(
+	'SELECT 1 FROM `mklounge_queue_members` m
+	INNER JOIN `mklounge_queues` q ON q.id=m.queue
+		AND q.status IN ("open","locked","voting","drafting","launching","launched")
+	WHERE m.player="'. intval($id) .'" AND m.dropped_at IS NULL LIMIT 1'
+)))
+	echo '<script type="text/javascript">if (window.mkLoungeWidget) mkLoungeWidget.show();</script>';
+?>

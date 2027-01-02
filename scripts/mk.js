@@ -5,16 +5,38 @@ var formulaire;
 var baseCp, baseCp0, pUnlockMap;
 var customDecorData = {};
 var customBgData = {};
+var customOffroadData = {};
 var nBasePersos, customPersos;
+// set by online.php only; declared here so the other pages loading mk.js keep them undefined
+var isRanked, rankedPerso;
 var selectedDifficulty;
 var updateCtnFullScreen;
 var isFirstLoad = true;
+var webGLContextUnrecoverable = false;
+var webGLContextLossCount = 0;
+var webGLCanvases = [];
+var webGLTextureOutOfMemoryLogged = false;
 var selectedCc = localStorage.getItem("cc") || "150";
 var selectedMirror = !!localStorage.getItem("mirror");
 var selectedNbTeams = localStorage.getItem("nbTeams") || "2";
 var selectedFriendlyFire = !!localStorage.getItem("friendlyFire");
 var selectedTeamOpts = 0;
 var selectedDoubleItems = (localStorage.getItem("doubleitems") != 0);
+var knockoutOptions = getStoredKnockoutOptions();
+var selectedKnockout = localStorage.getItem("knockout") ? knockoutOptions : null;
+if (typeof knockoutAvailable === 'undefined') {
+	var knockoutAvailable = false;
+}
+function getStoredKnockoutOptions() {
+	try {
+		var storedValue = JSON.parse(localStorage.getItem("knockoutOpts"));
+		if (storedValue)
+			return {elims: +storedValue.elims || 0, laps: +storedValue.laps || 0, interval: +storedValue.interval || 1};
+	}
+	catch (e) {
+	}
+	return {elims: 0, laps: 0, interval: 1};
+}
 if (typeof edittingCircuit === 'undefined') {
 	var edittingCircuit = false;
 }
@@ -110,6 +132,7 @@ var gamepadMenuEventsHandler;
 var updateVolumeSettings;
 
 function MarioKart() {
+if (typeof MK_DEV !== "undefined" && MK_DEV) eval(mkDevAttach);
 
 var oMaps = listMaps();
 
@@ -182,6 +205,7 @@ if (typeof shareLink !== "undefined") {
 }
 var $changeRace = document.getElementById("changeRace");
 var myCircuit = ($changeRace != null) && (!$changeRace.dataset || !$changeRace.dataset.collab);
+var canManageChallenges = myCircuit || !!challengesCollabParam();
 
 function setFps(iValue) {
 	if (iValue == -2) {
@@ -195,7 +219,7 @@ function setFps(iValue) {
 			'<input type="range" min="1" max="16" step="1" class="customOptionDialog-cursor" />'+
 			'<div class="customOptionDialog-textValue"></div>' +
 			'<div class="customOptionDialog-submit">'+
-				'<input type="submit" value="'+ toLanguage("Validate", "Valider") +'" />'+
+				'<input type="submit" value="'+ toLanguage("Confirm", "Valider") +'" />'+
 				'<a href="#null" class="customOptionDialog-cancel">'+ toLanguage("Cancel", "Annuler") +'</a>'+
 			'</div>' +
 		'</form>';
@@ -386,7 +410,7 @@ function setScreenScale(iValue, triggered) {
 			'<input type="range" min="2" max="36" step="2" class="customOptionDialog-cursor" />'+
 			'<div class="customOptionDialog-textValue"></div>' +
 			'<div class="customOptionDialog-submit">'+
-				'<input type="submit" value="'+ toLanguage("Validate", "Valider") +'" />'+
+				'<input type="submit" value="'+ toLanguage("Confirm", "Valider") +'" />'+
 				'<a href="#null" class="customOptionDialog-cancel">'+ toLanguage("Cancel", "Annuler") +'</a>'+
 			'</div>' +
 		'</form>';
@@ -720,6 +744,24 @@ function fadeOutMusic(embed, volume, ratio, remove, vSnd) {
 
 var oMusicHandler;
 var muteOnBlur, unmuteOnResume;
+var loungeVoteMusicOn = false;
+var loungeVotePausedMusic = null;
+function setLoungeVoteMusic(on) {
+	if (on === loungeVoteMusicOn) return;
+	loungeVoteMusicOn = on;
+	if (on) {
+		if (oMusicEmbed && !oMusicEmbed.paused) {
+			clearTimeout(oMusicHandler);
+			oMusicEmbed.pause();
+			loungeVotePausedMusic = oMusicEmbed;
+		}
+	}
+	else {
+		if (loungeVotePausedMusic && (loungeVotePausedMusic === oMusicEmbed) && bMusic)
+			loungeVotePausedMusic.play();
+		loungeVotePausedMusic = null;
+	}
+}
 function updateMenuMusic(menu, forceUpdate) {
 	if ((menu != gameMenu) || forceUpdate) {
 		gameMenu = menu;
@@ -737,7 +779,7 @@ function updateMenuMusic(menu, forceUpdate) {
 			};
 			window.addEventListener("blur", muteOnBlur);
 			unmuteOnResume = function() {
-				if (oMusicEmbed == cMusicEmbed)
+				if ((oMusicEmbed == cMusicEmbed) && !loungeVoteMusicOn)
 					cMusicEmbed.play();
 			};
 			window.addEventListener("focus", unmuteOnResume);
@@ -825,7 +867,91 @@ var strPlayer = new Array();
 var timerElements = [];
 var oMap;
 var lMaps, pMaps;
-var iDificulty = 5, iTeamPlay = selectedTeams, fSelectedClass, bSelectedMirror;
+var iDificulty = (cupOpts && cupOpts.gp && cupOpts.gp.difficulty != null) ? (4 + cupOpts.gp.difficulty * 0.5) : 5, iTeamPlay = selectedTeams, fSelectedClass, bSelectedMirror;
+var gpDefaultRoster = false;
+function buildCpuRoster() {
+	aPlayers = [];
+	for (var joueurs in cp) {
+		if (pUnlockMap[joueurs])
+			aPlayers.push(joueurs);
+	}
+	aPlayers.sort(function(){return 0.5-Math.random()});
+	var gpNbPlayers = (cupOpts && cupOpts.gp && cupOpts.gp.cpus && cupOpts.gp.cpus.length) ? (cupOpts.gp.cpus.length + 1) : 8;
+	var nbPlayers = (course!="GP") ? fInfos.nbPlayers : gpNbPlayers;
+	if (aPlayers.length < nbPlayers) {
+		var aLength = aPlayers.length;
+		aPlayers.length = aPlayers.length*Math.ceil(nbPlayers/aPlayers.length);
+		for (var i=aLength;i<aPlayers.length;i++)
+			aPlayers[i] = aPlayers[i%aLength];
+	}
+	else {
+		for (var i=0;i<aPlayers.length;i++) {
+			var joueur = aPlayers[i];
+			for (var j=0;j<strPlayer.length;j++) {
+				if (strPlayer[j] == joueur) {
+					aPlayers.splice(i,1);
+					i--;
+					break;
+				}
+			}
+		}
+	}
+	var oSuppr = aPlayers.length-nbPlayers+strPlayer.length;
+	aPlayers.splice(0,oSuppr);
+	if (course == "GP" && cupOpts && cupOpts.gp && cupOpts.gp.cpus) {
+		var cpus = cupOpts.gp.cpus;
+		function assignDriver(i, perso) {
+			if (aPlayers[i] === perso)
+				return;
+			for (var j=0;j<aPlayers.length;j++) {
+				if (j != i && aPlayers[j] === perso) {
+					if (j < i && cpus[j] && cpus[j].driver)
+						continue;
+					aPlayers[j] = aPlayers[i];
+					aPlayers[i] = perso;
+					return;
+				}
+			}
+			aPlayers[i] = perso;
+		}
+		for (var i=0;i<cpus.length && i<aPlayers.length;i++) {
+			var pickedDriver = cpus[i].driver;
+			if (typeof pickedDriver === "number") {
+				var cc = (typeof cupCustomChars !== "undefined") ? cupCustomChars[pickedDriver] : null;
+				if (cc) {
+					if (!cp[cc.sprites]) {
+						cp[cc.sprites] = [cc.acceleration,cc.speed,cc.handling,cc.mass];
+						if (typeof customPersos !== "undefined")
+							customPersos[cc.sprites] = cc;
+					}
+					assignDriver(i, cc.sprites);
+				}
+			}
+			else if (pickedDriver && (cp[pickedDriver] || isCustomPerso(pickedDriver)))
+				assignDriver(i, pickedDriver);
+		}
+	}
+}
+function applyMulticupCupOpts(cupIdx) {
+	if (typeof cupPayloads === 'undefined' || !cupPayloads[cupIdx]) return;
+	var cupOptions = cupPayloads[cupIdx].options || {};
+	cupOpts.gp = cupOptions.gp;
+	if (course == "GP") {
+		if (cupOpts.gp && cupOpts.gp.cc != null) {
+			fSelectedClass = getRelSpeedFromCc(cupOpts.gp.cc);
+			bSelectedMirror = !!cupOpts.gp.mirror;
+		}
+		else {
+			fSelectedClass = getRelSpeedFromCc(+selectedCc);
+			bSelectedMirror = selectedMirror;
+		}
+		iDificulty = (cupOpts.gp && cupOpts.gp.difficulty != null) ? (4 + cupOpts.gp.difficulty * 0.5) : 5;
+		if (gpDefaultRoster) {
+			buildCpuRoster();
+			resetScores();
+		}
+	}
+}
 var iRecord;
 var iTrajet;
 var jTrajets;
@@ -872,23 +998,18 @@ var oPlanWidth, oPlanSize, oPlanRealSize, oCharWidth, oObjWidth, oCoinWidth, oEx
 var oPlanWidth2, oPlanSize2, oCharWidth2, oObjWidth2, oCoinWidth2, oExpWidth2, oExpBWidth2;
 var oCharRatio, oPlanRatio;
 var oPlanCharacters = new Array(), oPlanObjects = new Array(), oPlanCoins = new Array(), oPlanPoisons = new Array(), oPlanDecor = {}, oPlanAssets = {}, oPlanSea,
-	oPlanFauxObjets = new Array(), oPlanBananes = new Array(), oPlanBobOmbs = new Array(), oPlanChampis = new Array(), oPlanEtoilesDrop = new Array(),
+	oPlanFauxObjets = new Array(), oPlanBananes = new Array(), oPlanBobOmbs = new Array(), oPlanChampis = new Array(), oPlanEtoilesDrop = new Array(), oPlanBoomerangs = new Array(),
 	oPlanCarapaces = new Array(), oPlanCarapacesRouges = new Array(), oPlanCarapacesBleues = new Array(), oPlanCarapacesNoires = new Array(),
 	oPlanEtoiles = new Array(), oPlanMegas = new Array(), oPlanBillballs = new Array(), oPlanTeams = new Array();
 var oPlanCharacters2 = new Array(), oPlanObjects2 = new Array(), oPlanCoins2 = new Array(), oPlanDecor2 = {}, oPlanAssets2 = {}, oPlanSea2,
-	oPlanFauxObjets2 = new Array(), oPlanBananes2 = new Array(), oPlanBobOmbs2 = new Array(), oPlanPoisons2 = new Array(), oPlanChampis2 = new Array(), oPlanEtoilesDrop2 = new Array(),
+	oPlanFauxObjets2 = new Array(), oPlanBananes2 = new Array(), oPlanBobOmbs2 = new Array(), oPlanPoisons2 = new Array(), oPlanChampis2 = new Array(), oPlanEtoilesDrop2 = new Array(), oPlanBoomerangs2 = new Array(),
 	oPlanCarapaces2 = new Array(), oPlanCarapacesRouges2 = new Array(), oPlanCarapacesBleues2 = new Array(), oPlanCarapacesNoires2 = new Array(),
 	oPlanEtoiles2 = new Array(), oPlanMegas2 = new Array(), oPlanBillballs2 = new Array(), oPlanTeams2 = new Array();
 var customDecorFetchHandlers = [{plan:oPlanDecor,list:{}},{plan:oPlanDecor2,list:{}}];
+var planDecorLayers = [{plan:oPlanDecor},{plan:oPlanDecor2}];
 
 function posImg(elt, eltX,eltY,eltR, eltW, mapW) {
-	if (bSelectedMirror) {
-		eltX = oMap.w - eltX;
-		eltR = -eltR;
-	}
-	var fRelX = eltX/oPlanRealSize, fRelY = eltY/oPlanRealSize;
-	elt.style.transform = elt.style.WebkitTransform = elt.style.MozTransform = "translate("+ Math.round(mapW*fRelX - eltW/2) +"px, "+ Math.round(mapW*fRelY - eltW/2) +"px) rotate("+ Math.round(180-eltR) +"deg)";
-	return elt;
+	return posImgRel(elt, eltX,eltY,eltR, eltW, mapW, 0,0);
 }
 function posImgRel(elt, eltX,eltY,eltR, eltW, mapW, relX,relY) {
 	if (bSelectedMirror) {
@@ -896,8 +1017,96 @@ function posImgRel(elt, eltX,eltY,eltR, eltW, mapW, relX,relY) {
 		eltR = -eltR;
 	}
 	var fRelX = eltX/oPlanRealSize, fRelY = eltY/oPlanRealSize;
-	elt.style.transform = elt.style.WebkitTransform = elt.style.MozTransform = "translate("+ (Math.round(relX)+Math.round(mapW*fRelX - eltW/2)) +"px, "+ (Math.round(relY)+Math.round(mapW*fRelY - eltW/2)) +"px) rotate("+ Math.round(180-eltR) +"deg)";
+	var posX = Math.round(relX)+Math.round(mapW*fRelX - eltW/2), posY = Math.round(relY)+Math.round(mapW*fRelY - eltW/2), rotation = Math.round(180-eltR);
+	elt.planPos = [posX,posY,rotation];
+	elt.style.transform = elt.style.WebkitTransform = elt.style.MozTransform = "translate("+ posX +"px, "+ posY +"px) rotate("+ rotation +"deg)";
 	return elt;
+}
+
+// Minimap icons of static decors are drawn on one canvas: hundreds of <img> icons get repainted every frame.
+// The <img> elements stay off-DOM as the icons' model, so the code that updates them is unchanged.
+function getPlanDecorLayer(iPlanDecor, iPlanCtn) {
+	var layer = planDecorLayers.find(function(l) {return l.plan === iPlanDecor});
+	if (!layer.canvas) {
+		layer.canvas = document.createElement("canvas");
+		layer.canvas.className = "pixelated";
+		layer.canvas.style.position = "absolute";
+		iPlanCtn.appendChild(layer.canvas);
+		layer.types = [];
+		layer.dirty = true;
+		layer.markDirty = function() {
+			layer.dirty = true;
+		};
+		layer.observer = new MutationObserver(layer.markDirty);
+	}
+	return layer;
+}
+function createPlanDecorIcon(layer, src, eltW) {
+	var res = document.createElement("img");
+	res.addEventListener("load", layer.markDirty);
+	res.addEventListener("error", layer.markDirty);
+	res.src = "images/map_icons/"+ src +".png";
+	res.style.width = eltW+"px";
+	layer.observer.observe(res, {attributes:true, attributeFilter:["src","style"]});
+	return res;
+}
+function drawPlanDecorLayers() {
+	for (var i=0;i<planDecorLayers.length;i++) {
+		var layer = planDecorLayers[i];
+		if (!layer.canvas) continue;
+		if (layer.observer.takeRecords().length)
+			layer.dirty = true;
+		if (layer.dirty)
+			drawPlanDecorLayer(layer);
+	}
+}
+function drawPlanDecorLayer(layer) {
+	layer.dirty = false;
+	var icons = [];
+	var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+	for (var i=0;i<layer.types.length;i++) {
+		var elts = layer.plan[layer.types[i]];
+		for (var j=0;j<elts.length;j++) {
+			var elt = elts[j];
+			if (!elt.planPos || (elt.style.display === "none") || !elt.complete || !elt.naturalWidth)
+				continue;
+			var w = parseFloat(elt.style.width) || elt.naturalWidth;
+			var h = parseFloat(elt.style.height) || w*elt.naturalHeight/elt.naturalWidth;
+			var cX = elt.planPos[0] + w/2, cY = elt.planPos[1] + h/2;
+			var r = Math.hypot(w,h)/2;
+			minX = Math.min(minX, cX-r);
+			minY = Math.min(minY, cY-r);
+			maxX = Math.max(maxX, cX+r);
+			maxY = Math.max(maxY, cY+r);
+			icons.push([elt, cX,cY, w,h, elt.planPos[2]]);
+		}
+	}
+	var canvas = layer.canvas;
+	if (!icons.length) {
+		canvas.width = canvas.height = 0;
+		return;
+	}
+	var left = Math.floor(minX), top = Math.floor(minY);
+	var cssW = Math.ceil(maxX) - left, cssH = Math.ceil(maxY) - top;
+	var dpr = window.devicePixelRatio || 1;
+	canvas.width = Math.round(cssW*dpr);
+	canvas.height = Math.round(cssH*dpr);
+	canvas.style.left = left +"px";
+	canvas.style.top = top +"px";
+	canvas.style.width = cssW +"px";
+	canvas.style.height = cssH +"px";
+	var ctx = canvas.getContext("2d");
+	ctx.imageSmoothingEnabled = false;
+	ctx.setTransform(canvas.width/cssW,0,0,canvas.height/cssH, 0,0);
+	ctx.translate(-left,-top);
+	for (var i=0;i<icons.length;i++) {
+		var icon = icons[i];
+		ctx.save();
+		ctx.translate(icon[1],icon[2]);
+		ctx.rotate(icon[5]*Math.PI/180);
+		ctx.drawImage(icon[0], -icon[3]/2,-icon[4]/2, icon[3],icon[4]);
+		ctx.restore();
+	}
 }
 var oTeamColors = {
 	primary: ["blue","red","green","#db1","#f80","magenta"],
@@ -940,12 +1149,15 @@ function setPlanPos(frameState, lMap) {
 		}
 		return elt;
 	}
-	function syncObjects(elts,objs,src, eltW,iPlanCtn) {
+	function syncObjects(elts,objs,src, eltW,iPlanCtn, iPlanLayer) {
 		if (elts.length != objs.length) {
 			while (elts.length < objs.length)
-				elts.push(createObject(src, eltW,iPlanCtn));
+				elts.push(iPlanLayer ? createPlanDecorIcon(iPlanLayer, src, eltW) : createObject(src, eltW,iPlanCtn));
 			while (elts.length > objs.length) {
-				iPlanCtn.removeChild(elts[0]);
+				if (iPlanLayer)
+					iPlanLayer.dirty = true;
+				else
+					iPlanCtn.removeChild(elts[0]);
 				elts.shift();
 			}
 		}
@@ -1072,16 +1284,23 @@ function setPlanPos(frameState, lMap) {
 	setKartsPos(oPlanCharacters, oCharWidth, oPlanSize);
 	setKartsPos(oPlanCharacters2, oCharWidth2, oPlanSize2);
 
-	function setObjPos(iPlanObjects) {
+	var frameStateArme = (frameState.arme && (frameState.arme[0])) || null;
+	function setObjPos(iPlanObjects,iObjWidth,iPlanSize) {
 		for (var i=0;i<lMap.arme.length;i++) {
 			if (lMap.arme[i][2].active)
 				iPlanObjects[i].style.display = "block";
 			else
 				iPlanObjects[i].style.display = "none";
+			if (lMap.arme[i][3] != null) {
+				var fArme = frameStateArme && frameStateArme[i];
+				var aX = fArme ? fArme.x : lMap.arme[i][0];
+				var aY = fArme ? fArme.y : lMap.arme[i][1];
+				posImg(iPlanObjects[i], aX,aY,180, iObjWidth, iPlanSize);
+			}
 		}
 	}
-	setObjPos(oPlanObjects);
-	setObjPos(oPlanObjects2);
+	setObjPos(oPlanObjects,oObjWidth,oPlanSize);
+	setObjPos(oPlanObjects2,oObjWidth2,oPlanSize2);
 
 	function setCoinPos(iPlanCoins,iObjWidth,iPlanCtn,iPlanSize) {
 		if (iPlanCoins.length != lMap.coins.length) {
@@ -1109,17 +1328,23 @@ function setPlanPos(frameState, lMap) {
 				if ((frameDecorType.length!=iPlanDecor[type].length) || decorBehavior.movable) {
 					var tObjWidth = iObjWidth;
 					if (decorBehavior.size_ratio) tObjWidth *= decorBehavior.size_ratio.w;
-					syncObjects(iPlanDecor[type],frameDecorType,type, tObjWidth,iPlanCtn);
+					var iPlanLayer = null;
+					if (!decorBehavior.movable) {
+						iPlanLayer = getPlanDecorLayer(iPlanDecor, iPlanCtn);
+						if (iPlanLayer.types.indexOf(type) === -1)
+							iPlanLayer.types.push(type);
+					}
+					syncObjects(iPlanDecor[type],frameDecorType,type, tObjWidth,iPlanCtn, iPlanLayer);
 					if (customDecor && (iFetchHandler[type] !== iPlanDecor[type].length)) {
 						iFetchHandler[type] = iPlanDecor[type].length;
 						for (var i=0;i<iPlanDecor[type].length;i++) {
 							var iDecor = iPlanDecor[type][i];
 							iDecor.src = "images/map_icons/empty.png";
 						}
-						(function(type,decorBehavior,frameDecorType) {
+						(function(type,decorBehavior,frameDecorType,iPlanLayer) {
 							getCustomDecorData(customDecor, function(res) {
 								tObjWidth = iObjWidth*decorBehavior.size_ratio.w;
-								syncObjects(iPlanDecor[type],frameDecorType,type, tObjWidth,iPlanCtn);
+								syncObjects(iPlanDecor[type],frameDecorType,type, tObjWidth,iPlanCtn, iPlanLayer);
 								for (var i=0;i<iPlanDecor[type].length;i++) {
 									var iDecor = iPlanDecor[type][i];
 									if (res.map) {
@@ -1133,7 +1358,7 @@ function setPlanPos(frameState, lMap) {
 									iDecor.style.width = tObjWidth +"px";
 								}
 							});
-						})(type,decorBehavior,frameDecorType);
+						})(type,decorBehavior,frameDecorType,iPlanLayer);
 					}
 					var rotatable = decorBehavior.rotatable;
 					var relY;
@@ -1154,6 +1379,7 @@ function setPlanPos(frameState, lMap) {
 	}
 	setDecorPos(oPlanDecor, oObjWidth, oPlanCtn, oPlanSize);
 	setDecorPos(oPlanDecor2, oObjWidth2, oPlanCtn2, oPlanSize2);
+	drawPlanDecorLayers();
 
 	syncObjects(oPlanFauxObjets,frameItems["fauxobjet"],"objet", oObjWidth,oPlanCtn);
 	syncObjects(oPlanFauxObjets2,frameItems["fauxobjet"],"objet", oObjWidth2,oPlanCtn2);
@@ -1194,6 +1420,14 @@ function setPlanPos(frameState, lMap) {
 		setObject(oPlanEtoilesDrop[i],etoile.x,etoile.y, oObjWidth,oPlanSize, -1,100);
 		setObject(oPlanEtoilesDrop2[i],etoile.x,etoile.y, oObjWidth2,oPlanSize2, -1,100);
 		oPlanEtoilesDrop[i].style.zIndex = oPlanEtoilesDrop2[i].style.zIndex = 2;
+	}
+	syncObjects(oPlanBoomerangs,frameItems["boomerang"],"boomerang", oObjWidth,oPlanCtn);
+	syncObjects(oPlanBoomerangs2,frameItems["boomerang"],"boomerang", oObjWidth2,oPlanCtn2);
+	for (var i=0;i<frameItems["boomerang"].length;i++) {
+		var boomerang = frameItems["boomerang"][i];
+		setObject(oPlanBoomerangs[i],boomerang.x,boomerang.y, oObjWidth,oPlanSize, boomerang.ref.team,100);
+		setObject(oPlanBoomerangs2[i],boomerang.x,boomerang.y, oObjWidth2,oPlanSize2, boomerang.ref.team,100);
+		oPlanBoomerangs[i].style.zIndex = oPlanBoomerangs2[i].style.zIndex = 2;
 	}
 
 	function getExplosionSrc(src,team,defaultTeam) {
@@ -1347,6 +1581,11 @@ function initPlan(lMap) {
 	oPlanCtn2.style.width = oPlanWidth2 +"px";
 	oPlanCtn2.style.height = oPlanHeight2 +"px";
 
+	function drawPlanImg(oPlanCanvas) {
+		var ctx = oPlanCanvas.getContext("2d");
+		ctx.imageSmoothingQuality = "high";
+		ctx.drawImage(oMapImg, 0,0, oPlanSize,oPlanHeight);
+	}
 	var oMapImg = lMap.mapImg;
 	if (oMapImg.src) {
 		oPlanImg = document.createElement("img");
@@ -1358,7 +1597,7 @@ function initPlan(lMap) {
 		oPlanImg = document.createElement("canvas");
 		oPlanImg.width = oPlanSize;
 		oPlanImg.height = oPlanHeight;
-		oPlanImg.getContext("2d").drawImage(oMapImg, 0,0, oPlanSize,oPlanHeight);
+		drawPlanImg(oPlanImg);
 	}
 	oPlanImg.className = "mkplanimg";
 	oPlanCtn.appendChild(oPlanImg);
@@ -1371,7 +1610,7 @@ function initPlan(lMap) {
 		oPlanImg2 = document.createElement("canvas");
 		oPlanImg2.width = oPlanSize;
 		oPlanImg2.height = oPlanHeight;
-		oPlanImg2.getContext("2d").drawImage(oMapImg, 0,0, oPlanSize,oPlanHeight);
+		drawPlanImg(oPlanImg2);
 	}
 	oPlanImg2.className = "mkplanimg";
 	oPlanImg2.style.width = oPlanWidth2 +"px";
@@ -1538,6 +1777,7 @@ function resetPlan(lMap) {
 	oPlanBobOmbs.length = 0;
 	oPlanChampis.length = 0;
 	oPlanEtoilesDrop.length = 0;
+	oPlanBoomerangs.length = 0;
 
 	oPlanCarapaces.length = 0;
 	oPlanCarapacesRouges.length = 0;
@@ -1560,6 +1800,7 @@ function resetPlan(lMap) {
 	oPlanPoisons2.length = 0;
 	oPlanChampis2.length = 0;
 	oPlanEtoilesDrop2.length = 0;
+	oPlanBoomerangs2.length = 0;
 
 	oPlanCarapaces2.length = 0;
 	oPlanCarapacesRouges2.length = 0;
@@ -1571,6 +1812,7 @@ function resetPlan(lMap) {
 	oPlanBillballs2.length = 0;
 	oPlanTeams2.length = 0;
 	customDecorFetchHandlers = [{plan:oPlanDecor,list:{}},{plan:oPlanDecor2,list:{}}];
+	planDecorLayers = [{plan:oPlanDecor},{plan:oPlanDecor2}];
 
 	removePlan();
 	initPlan(lMap);
@@ -1595,11 +1837,13 @@ var oChallengeCpts;
 var $speedometers = [], $speedometerVals = [];
 var assetKeys = ["oils","pivots","pointers", "flippers","bumpers","flowers"];
 function loadMap() {
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "loading", map: oMap.ref});
+	applyKnockoutLaps();
 	gameSettings = localStorage.getItem("settings");
 	gameSettings = gameSettings ? JSON.parse(gameSettings) : {};
 	ctrlSettings = localStorage.getItem("settings.ctrl");
 	ctrlSettings = ctrlSettings ? JSON.parse(ctrlSettings) : {};
-	bLegacyEngine = localStorage.getItem("settings.engine") === "canvas";
+	bLegacyEngine = webGLContextUnrecoverable || (localStorage.getItem("settings.engine") === "canvas");
 	if (isMobile()) {
 		if (ctrlSettings.autoacc === undefined)
 			ctrlSettings.autoacc = 1;
@@ -1750,7 +1994,7 @@ function loadMap() {
 		hudScreen.appendChild(lakitu);
 		var infoPlace = document.createElement("div");
 		infoPlace.id = "infoPlace"+i;
-		infoPlace.style.right = Math.round(iScreenScale/2) +"px";
+		infoPlace.style.right = Math.round(iScreenScale*0.7) +"px";
 		infoPlace.style.bottom = 0 +"px";
 		infoPlace.style.fontSize = iScreenScale * 8 +"px";
 		hudScreen.appendChild(infoPlace);
@@ -1927,8 +2171,47 @@ function initMap() {
 	if (oMap.lapOverrides) {
 		var mapOverrides = oMap.lapOverrides;
 		var lapOverrides = [];
+		var conditionPayloadIds = [];
+		var overridesReachability = [];
+		function isOverrideReachable(i) {
+			if (overridesReachability[i] !== undefined)
+				return overridesReachability[i];
+			overridesReachability[i] = true;
+			var lapOverride = mapOverrides[i];
+			var res = true;
+			if (lapOverride.challenge !== undefined)
+				res = !!(clSelected && clSelected.id === lapOverride.challenge);
+			else if (lapOverride.requiredOverrides) {
+				for (var j=0;j<lapOverride.requiredOverrides.length;j++) {
+					var requiredId = lapOverride.requiredOverrides[j]-1;
+					if (mapOverrides[requiredId] && !isOverrideReachable(requiredId)) {
+						res = false;
+						break;
+					}
+				}
+			}
+			overridesReachability[i] = res;
+			return res;
+		}
 		for (var i=0;i<mapOverrides.length;i++) {
 			var lapOverride = mapOverrides[i];
+			if (lapOverride.lap === undefined && lapOverride.challenge === undefined && !isOverrideReachable(i))
+				continue;
+			if (lapOverride.challenge !== undefined) {
+				if (clSelected && clSelected.id === lapOverride.challenge) {
+					oMap.conditionOverrides.push(lapOverride);
+					conditionPayloadIds.push(i+1);
+				}
+				var creationChallenges = challenges.track[oMap.map];
+				if (creationChallenges) {
+					var challengesList = creationChallenges.list;
+					for (var j=0;j<challengesList.length;j++) {
+						if (challengesList[j].id === lapOverride.challenge)
+							challengesList[j].isOverride = true;
+					}
+				}
+				continue;
+			}
 			if (lapOverride.lap !== undefined) {
 				var prevId = lMaps.length-1;
 				lMaps.push(Object.assign({}, lMaps[prevId], lapOverride));
@@ -1945,8 +2228,10 @@ function initMap() {
 					processZoneMeta(lapOverride.endZoneMeta);
 				}
 				oMap.conditionOverrides.push(lapOverride);
+				conditionPayloadIds.push(i+1);
 			}
 		}
+		oMap.conditionPayloadIds = conditionPayloadIds;
 		oMap.lapOverrides = lapOverrides;
 		var sMaps = [];
 		for (var i=0;i<lMaps.length;i++)
@@ -2007,7 +2292,7 @@ function initMap() {
 			if (res !== undefined) return res;
 
 			res = lMaps.length;
-			var lMap = Object.assign({ parentOverrideId: lapId, conditionOverrideIds: conditionOverrides }, sMaps[lapId]);
+			var lMap = Object.assign({ parentOverrideId: lapId, conditionOverrideIds: conditionOverrides.slice() }, sMaps[lapId]);
 			var pMap = {};
 			for (var i=0;i<conditionOverrides.length;i++) {
 				var oId = conditionOverrides[i];
@@ -2051,14 +2336,13 @@ function initMap() {
 		function initDisabledInteractions() {
 			var _disabledLapsInteractions = {};
 			var allOverrides = [{}].concat(mapOverrides);
-			var nbLapOverrides = 1 + oMap.lapOverrides.length;
 			function getAllOverridesIds(i) {
 				var lMap = lMaps[i];
 				var lapIds = [];
 				if (lMap.parentOverrideId !== undefined) {
 					lapIds.push(lMap.parentOverrideId);
 					for (var j=0;j<lMap.conditionOverrideIds.length;j++)
-						lapIds.push(nbLapOverrides + lMap.conditionOverrideIds[j]);
+						lapIds.push(conditionPayloadIds[lMap.conditionOverrideIds[j]]);
 				}
 				else
 					lapIds.push(i);
@@ -2108,8 +2392,17 @@ function initMap() {
 		initDisabledInteractions();
 
 		if (oMap.conditionOverrides.length) {
-			for (var i=0;i<oMap.conditionOverrides.length;i++)
+			var initialConditionOverrides = [];
+			for (var i=0;i<oMap.conditionOverrides.length;i++) {
 				initSubOverrides(0, [i],i.toString(), true);
+				if (oMap.conditionOverrides[i].challenge != null)
+					initialConditionOverrides.push(i);
+			}
+			if (initialConditionOverrides.length) {
+				oMap.initialConditionOverrides = initialConditionOverrides;
+				oMap.initialConditionOverridesHash = initialConditionOverrides.join(",");
+				initSubOverrides(0, initialConditionOverrides, oMap.initialConditionOverridesHash, true);
+			}
 		}
 		isOverrideActive = function(oKart, i) {
 			var lapOverride = i ? mapOverrides[i-1] : { lap: 1 };
@@ -2120,6 +2413,9 @@ function initMap() {
 				var lMap = getCurrentLMap(lapId);
 				if (lMap.parentOverrideId === i) return true;
 				return false;
+			}
+			else if (lapOverride.challenge !== undefined) {
+				return !!(clSelected && clSelected.id === lapOverride.challenge);
 			}
 			else {
 				return oKart.conditionOverrides && oKart.conditionOverrides.some(function(i) {
@@ -2175,33 +2471,33 @@ function initMap() {
 			if (lMap.ext ? ("gif" === lMap.ext) : mapSrc.match(/\.gif$/g)) {
 				if (gameSettings.nogif) {
 					var oGif = new Image();
-					if (isMain) {
+					if (isMain)
 						lMap.mapImg = oGif;
-						oGif.onload = function() {
-							oMapImg = document.createElement("canvas");
-							oMapImg.width = oGif.naturalWidth;
-							oMapImg.height = oGif.naturalHeight;
-							lMap.mapImg = oMapImg;
-							var oMapCtx = oMapImg.getContext("2d");
-							oMapCtx.drawImage(oGif, 0,0);
-							resolve(oMapImg);
-							startGame();
-						};
-					}
-					else {
-						oGif.onload = function() {
-							oMapImg = document.createElement("canvas");
-							oMapImg.width = oGif.naturalWidth;
-							oMapImg.height = oGif.naturalHeight;
-							var oMapCtx = oMapImg.getContext("2d");
-							oMapCtx.drawImage(oGif, 0,0);
-							handleMapLoad(resolve);
-						};
-					}
+					oGif.onload = function() {
+						prepareMapImg(oGif, function(oPreparedImg) {
+							if (oPreparedImg === oGif) {
+								oMapImg = document.createElement("canvas");
+								oMapImg.width = oGif.naturalWidth;
+								oMapImg.height = oGif.naturalHeight;
+								var oMapCtx = oMapImg.getContext("2d");
+								oMapCtx.drawImage(oGif, 0,0);
+							}
+							else
+								oMapImg = oPreparedImg;
+							if (isMain) {
+								replaceMapImg(oGif, oMapImg);
+								resolve(oMapImg);
+								startGame();
+							}
+							else
+								handleMapLoad(resolve);
+						});
+					};
 					loadImageWithCorsProxyFallback(oGif, mapSrc);
 				}
 				else {
 					oMapImg = GIF();
+					oMapImg.getFactor = getMapImgFactor;
 					if (isMain) {
 						lMap.mapImg = oMapImg;
 						oMapImg.onloadone = startGame;
@@ -2220,20 +2516,24 @@ function initMap() {
 				}
 			}
 			else {
-				oMapImg = new Image();
-				if (isMain) {
-					lMap.mapImg = oMapImg;
-					oMapImg.onload = function() {
-						resolve(oMapImg);
-						startGame();
-					};
-				}
-				else {
-					oMapImg.onload = function() {
-						handleMapLoad(resolve);
-					};
-				}
-				loadImageWithCorsProxyFallback(oMapImg, mapSrc);
+				var oFullImg = new Image();
+				oMapImg = oFullImg;
+				if (isMain)
+					lMap.mapImg = oFullImg;
+				oFullImg.onload = function() {
+					oFullImg.onload = null;
+					prepareMapImg(oFullImg, function(oPreparedImg) {
+						oMapImg = oPreparedImg;
+						if (isMain) {
+							replaceMapImg(oFullImg, oMapImg);
+							resolve(oMapImg);
+							startGame();
+						}
+						else
+							handleMapLoad(resolve);
+					});
+				};
+				loadImageWithCorsProxyFallback(oFullImg, mapSrc);
 			}
 		});
 	});
@@ -2254,8 +2554,16 @@ function initMap() {
 		}
 		if (lMap.horspistes) {
 			var nOffRoad = {};
-			for (var type in lMap.horspistes)
+			lMap.customOffroadProfiles = {};
+			for (var type in lMap.horspistes) {
 				nOffRoad[type] = classifyByShape(lMap.horspistes[type]);
+				if (type.indexOf("custom-") === 0) {
+					var customId = parseInt(type.slice(7), 10);
+					lMap.customOffroadProfiles[type] = {};
+					if (customId)
+						loadCustomOffroadProfile(customId, lMap, type);
+				}
+			}
 			lMap.horspistes = nOffRoad;
 		}
 		if (lMap.checkpoint) {
@@ -2551,6 +2859,7 @@ function throwItem(oKart,newItem,k) {
 		if (isOnline)
 			syncItems.push(lastItem);
 		oKart.using.shift();
+		updateUsingItemsHud(oKart);
 	}
 	return lastItem;
 }
@@ -2587,7 +2896,7 @@ function addNewItem(kart,item) {
 	}
 	items[collection].push(item);
 	if (isOnline) {
-		if (kart && (kart.id == identifiant || kart.controller == identifiant))
+		if (kart && isOwnKart(kart))
 			syncItems.push(item);
 	}
 	else {
@@ -2906,6 +3215,33 @@ function arme(ID, backwards, forwards) {
 			case "pow" :
 			addNewItem(oKart, {type:"pow", owner:oKart.id});
 			break;
+
+			case "boomerang" :
+			const [velX, velY] = dirShoot(oKart, backwards, 6.7 * (fSelectedClass + 0.5));
+			const [shiftX, shiftY] = dirShoot(oKart, backwards, 3.2);
+
+			const uL = Math.hypot(shiftX, shiftY) || 1;
+			const shiftDist = backwards ? 0 : (6 + uL);
+			
+			const boomerang = {
+				type: "boomerang",
+				owner: oKart.id,
+				team: oKart.team,
+				x: oKart.x + shiftDist * shiftX / uL,
+				y: oKart.y + shiftDist * shiftY / uL,
+				z: oKart.z + 2,
+				vx: velX,
+				vy: velY,
+				throw: oKart.boomerangArme ?? itemBehaviors.boomerang.MAX_USES,
+				frame: 0,
+				collideFrame: null,
+				maxSpeed: Math.sqrt(velX * velX + velY * velY)
+			};
+			delete oKart.boomerangArme;
+
+			addNewItem(oKart, boomerang);
+			playDistSound(oKart, "musics/events/throw.mp3", 50);
+			break;
 		}
 
 		if (tpsUse)
@@ -2924,6 +3260,7 @@ function arme(ID, backwards, forwards) {
 			break;
 		case "billball":
 			newItem = "billball";
+			break;
 		}
 		if (newItem) {
 			if (oKart.arme !== newItem) {
@@ -2953,6 +3290,7 @@ function arme(ID, backwards, forwards) {
 						break;
 					case "billball":
 						updateItemCountdownHud(ID,oKart.billball/oKart.billball0);
+						break;
 					}
 				}
 			}
@@ -3581,18 +3919,54 @@ function startEndMusic() {
 			}
 		}, 200);
 	}
-	if (iSfx && course != "BB") {
+	if (iSfx && course != "BB" && !(knockoutState && knockoutState.goalPlayed)) {
 		var goalSound = playSoundEffect("musics/events/goal.mp3");
 		goalSound.className = "";
 	}
 }
 function handleEndRace() {
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("raceEnd", {race: iRaceCount, online: false});
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "results"});
 	if (bMusic||iSfx)
 		startEndMusic();
 	var events = ["next_circuit"];
 	challengeCheck("end_game", events);
 	challengeCheck("end_gp", events);
 	clGlobalVars.nbcircuits++;
+
+	if (raceLog.items.length > 0) {
+		let text = "";
+
+		// single items
+		for (let spot = 1; spot <= aKarts.length; spot++) {
+			if (Object.keys(raceLog.getDefinedItemAtSpot(spot)).length === 0) {
+				text += `${spot}: -\n`;
+				continue;
+			}
+
+			text += `${spot}: `;
+			for (const itemName in raceLog.getDefinedItemAtSpot(spot)) {
+				const itemCount = raceLog.getItemSpot(spot, itemName);
+				const spotTotal = raceLog.getTotalSpot(spot);
+				const percent = ((itemCount / spotTotal) * 100).toFixed(2);
+				text += `${itemName}(${itemCount} / ${spotTotal} -> ${percent}%)  `;
+			}
+			text += "\n";
+		}
+
+		// totals
+		text += "\nTotal:\n";
+		for (let i = 0; i < raceLog.items.length; i++) {
+			const itemName = raceLog.items[i];
+			const itemTotal = raceLog.getItemTotal(itemName);
+			const allTotal = raceLog.data.total.all;
+			const percent = ((itemTotal / allTotal) * 100).toFixed(2);
+			text += `${itemName}: ${itemTotal} / ${allTotal} -> ${percent}%\n`;
+		}
+
+		alert(text);
+	}
+	raceLog.reset();
 }
 
 function startGame() {
@@ -3662,7 +4036,7 @@ function startGame() {
 			size : 1,
 			sprite : new Sprite(joueur),
 			cpu : false,
-			aipoints : oMap.aipoints[0],
+			aipoints : oMap.aipoints[0] || [],
 			conditionOverrides : [],
 
 			tourne : 0,
@@ -3733,11 +4107,15 @@ function startGame() {
 		var joueur = aPlayers[i];
 		var inc = i+nbPlayers;
 		var oPlace = aPlaces[inc];
-		var depart = (iDificulty-4)*2+Math.round(Math.random());
+		var kartDifficulty = iDificulty;
+		if (course == "GP" && cupOpts && cupOpts.gp && cupOpts.gp.cpus && cupOpts.gp.cpus[i] && cupOpts.gp.cpus[i].difficulty != null)
+			kartDifficulty = 4 + cupOpts.gp.cpus[i].difficulty * 0.5;
+		var depart = (kartDifficulty-4)*2+Math.round(Math.random());
 		if (course == "BB")
 			depart = 2;
 		var oEnemy = {
 			id : inc,
+			difficulty : kartDifficulty,
 
 			speed : 0,
 			speedinc : 0.5,
@@ -3778,10 +4156,11 @@ function startGame() {
 			cpu : true,
 			aipoint : 0,
 			lastAItime : 0,
-			aipoints : oMap.aipoints[0],
+			aipoints : oMap.aipoints[0] || [],
 			maxspeed : 5.7,
 			maxspeed0: 5.7,
-			conditionOverrides: []
+			conditionOverrides: oMap.initialConditionOverrides ? oMap.initialConditionOverrides.slice() : [],
+			conditionOverridesHash: oMap.initialConditionOverridesHash
 		};
 		if (isOnline) {
 			oEnemy.id = aIDs[i];
@@ -3915,8 +4294,6 @@ function startGame() {
 		if (!this.driftinc && !this.tourne && !this.fell && this.ctrl && !this.cannon && (!this.rail || this.rail.exitCooldown)) {
 			if (this.jumped)
 				this.driftinc = dir;
-			if (this.driftinc)
-				clLocalVars.drifted = true;
 		}
 	}
 	function spinKart(nb) {
@@ -3944,8 +4321,6 @@ function startGame() {
 				hopKart(this);
 				if (this.rotincdir)
 					this.driftinc = (this.rotincdir>0) ? 1:-1;
-				if (this.driftinc)
-					clLocalVars.drifted = true;
 			}
 		}
 		else if (canTrick(this))
@@ -3956,11 +4331,20 @@ function startGame() {
 	}
 
 	itemDistribution = selectedItemDistrib;
+	if (course == "GP" && cupOpts && cupOpts.gp && cupOpts.gp.items) {
+		var pickedItems = cupOpts.gp.items;
+		if (pickedItems.index != null)
+			itemDistribution = itemDistributions[getItemMode()][pickedItems.index];
+		else if (pickedItems.value)
+			itemDistribution = { name: pickedItems.name, value: pickedItems.value };
+	}
 	if (!itemDistribution)
 		itemDistribution = itemDistributions[getItemMode()][0];
 	if (!itemDistribution.value)
 		itemDistribution = { value: itemDistribution };
 	ptsDistribution = selectedPtDistrib;
+	if (course == "GP" && cupOpts && cupOpts.gp && cupOpts.gp.points && cupOpts.gp.points.length)
+		ptsDistribution = { value: cupOpts.gp.points.slice() };
 
 	if (!isTT) {
 		foreachLMap(function(lMap,pMap) {
@@ -4028,10 +4412,11 @@ function startGame() {
 
 					cpu : false,
 					aipoint : 0,
-					aipoints : oMap.aipoints[0],
+					aipoints : oMap.aipoints[0] || [],
 					maxspeed : 5.7,
 					maxspeed0 : 5.7,
-					conditionOverrides: [],
+					conditionOverrides: oMap.initialConditionOverrides ? oMap.initialConditionOverrides.slice() : [],
+					conditionOverridesHash: oMap.initialConditionOverridesHash,
 
 					place : 1
 				});
@@ -4233,6 +4618,7 @@ function startGame() {
 	gameControls = getGameControls();
 	for (var i=0;i<oPlayers.length;i++)
 		previouslyPressedBtns[i] = new Array();
+	initKnockout();
 
 	challengesForCircuit = {
 		"end_game": [],
@@ -4391,6 +4777,8 @@ function startGame() {
 			for (var i=0;i<decorsData.length;i++) {
 				var decorData = decorsData[i];
 				decorData[2] = new Sprite(type);
+				for (var j=0;j<strPlayer.length;j++)
+					decorData[2][j].cullOffscreen = true;
 				if (decorBehavior.init)
 					decorBehavior.init(decorData,i,i+inc);
 				if (gameSettings.ld && decorBehavior.hidable)
@@ -4609,6 +4997,8 @@ function startGame() {
 			}
 			else {
 				clearTimeout(fncHandler);
+				if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("raceStart", {race: iRaceCount, map: oMap.ref, replay: !!willReplay});
+				if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "race"});
 				var currentPressedKeys = {};
 				if (oPlayers[0].speedinc > 0)
 					currentPressedKeys.up = true;
@@ -4959,21 +5349,7 @@ function startGame() {
 								delete oPlayers[0].ctrl;
 								if (oPlayers[0].driftinc) {
 									oPlayers[0].driftinc = 0;
-									if (oPlayers[0].driftcpt >= fTurboDriftCpt) {
-										oPlayers[0].turbodrift = 15;
-										clLocalVars.miniTurbo++;
-										var ruleVars;
-										if (clSelected && clRuleVars[clSelected.id] && (ruleVars = clRuleVars[clSelected.id].mini_turbo))
-											updateChallengeHud("miniTurbo", clLocalVars.miniTurbo+ruleVars.miniTurbo);
-										if (oPlayers[0].driftcpt >= fTurboDriftCpt2) {
-											oPlayers[0].turbodrift += 15;
-											clLocalVars.superTurbo++;
-											if (clSelected && clRuleVars[clSelected.id] && (ruleVars = clRuleVars[clSelected.id].super_turbo))
-												updateChallengeHud("superTurbo", clLocalVars.superTurbo+ruleVars.superTurbo);
-										}
-										oPlayers[0].turbodrift0 = oPlayers[0].turbodrift;
-										resetDriftSprite(oPlayers[0]);
-									}
+									releaseDriftTurbo(oPlayers[0]);
 									oPlayers[0].driftcpt = 0;
 									if (oPlayers[0].driftSound) {
 										oPlayers[0].driftSound.pause();
@@ -5018,13 +5394,7 @@ function startGame() {
 								delete oPlayers[1].ctrl;
 								if (oPlayers[1].driftinc) {
 									oPlayers[1].driftinc = 0;
-									if (oPlayers[1].driftcpt >= fTurboDriftCpt) {
-										oPlayers[1].turbodrift = 15;
-										if (oPlayers[1].driftcpt >= fTurboDriftCpt2)
-											oPlayers[1].turbodrift += 15;
-										oPlayers[1].turbodrift0 = oPlayers[1].turbodrift;
-										resetDriftSprite(oPlayers[1]);
-									}
+									releaseDriftTurbo(oPlayers[1]);
 									oPlayers[1].driftcpt = 0;
 									if (oPlayers[1].driftSound) {
 										oPlayers[1].driftSound.pause();
@@ -5241,9 +5611,8 @@ function startGame() {
 			if (bMusic || iSfx)
 				countDownMusic.play();
 			document.body.style.cursor = "default";
-			//* gogogo
-			fncHandler = setInterval(fncCount,1000);
-			//*/fncHandler = setInterval(fncCount,1);
+			if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "countdown", race: iRaceCount});
+			fncHandler = setInterval(fncCount,(typeof MK_DEV !== "undefined" && MK_DEV ? mkDevTime(1000):1000));
 		}
 		iCntStep++;
 	}
@@ -5287,15 +5656,10 @@ function startGame() {
 			if (iTeamPlay && !onlineSpectatorId)
 				showTeam(tnCountdown);
 		}
-		//*
 		setTimeout(fncCount,tnCountdown);
-		//*/setTimeout(fncCount,5);
 	}
-	else {
-		//* gogogo
-		setTimeout(fncCount,bMusic?3000:1500);
-		//*/setTimeout(fncCount,bMusic?3:1.5);
-	}
+	else
+		setTimeout(fncCount,(typeof MK_DEV !== "undefined" && MK_DEV ? mkDevTime(bMusic?3000:1500):bMusic?3000:1500));
 	if (isMobile()) {
 		if (onlineSpectatorId)
 			showSpectatorKeyboard();
@@ -5841,6 +6205,7 @@ function initWebGL(canvas) {
 	uniform vec2 uPosition;
 	uniform vec3 uBgColor;
 	uniform float uAngle;
+	${gameSettings.maxmap ? "uniform float uMapFactor;" : ""}
 
 	const float iHeight = ${iHeight}.0;
 	const float iWidth = ${iWidth}.0;
@@ -5879,7 +6244,7 @@ function initWebGL(canvas) {
 		float s = sin(uAngle);
 		vec2 mapPos = uPosition + vec2(c * dx - s * dy, s * dx + c * dy);
 
-		ivec2 pixel = ivec2(floor(mapPos));
+		ivec2 pixel = ivec2(floor(mapPos${gameSettings.maxmap ? " / uMapFactor" : ""}));
 
 		bool outOfBounds = any(lessThan(pixel, ivec2(0))) ||
 						   any(greaterThanEqual(pixel, textureSize(uTexture, 0)));
@@ -5959,12 +6324,15 @@ function initWebGL(canvas) {
 		buf: buf,
 		positionLoc: gl.getUniformLocation(prog, 'uPosition'),
 		angleLoc: gl.getUniformLocation(prog, "uAngle"),
-		bgColorLoc: gl.getUniformLocation(prog, "uBgColor")
+		bgColorLoc: gl.getUniformLocation(prog, "uBgColor"),
+		mapFactorLoc: gameSettings.maxmap ? gl.getUniformLocation(prog, "uMapFactor") : null
 	};
 }
 
 function resetScreen() {
 	fSpriteScale = iScreenScale / 4;
+
+	releaseDetachedWebGLContexts();
 
 	if (bLegacyEngine) {
 		fLineScale = 1/iScreenScale;
@@ -5997,7 +6365,11 @@ function resetScreen() {
 
 		if (!bLegacyEngine) {
 			var glInfo = initWebGL(canvas);
-			if (glInfo && glInfo.gl) oScreens[i].glInfo = glInfo;
+			if (glInfo && glInfo.gl) {
+				oScreens[i].glInfo = glInfo;
+				handleWebGLContextLoss(canvas);
+				webGLCanvases.push(canvas);
+			}
 			else {
 				console.error("Failed to initialize WebGL, falling back to legacy engine");
 				bLegacyEngine = true;
@@ -6056,31 +6428,119 @@ function resetScreen() {
 	}
 	mapCanvas = document.createElement("canvas");
 
-	if (bLegacyEngine) {
-		var fLastZ = 0;
-		for (var iViewY = 0; iViewY < iHeight; iViewY += fLineScale) {
-			var iTotalY = iViewY + iViewHeight;
-			var iDeltaY = iCamHeight - iTotalY;
-			var iPointZ = (iTotalY/(iDeltaY / iCamDist));
-			var fScaleRatio = fFocal / (fFocal + iPointZ);
-			var iStripWidth = Math.floor(iWidth/fScaleRatio);
-			if (fScaleRatio > 0 && iStripWidth < iViewCanvasWidth) {
-				if (iViewY == 0)
-					fLastZ = iPointZ - 1;
-				aStrips.push({
-					viewy : iViewY,
-					mapz : iPointZ,
-					scale : fScaleRatio,
-					stripwidth : iStripWidth,
-					mapzspan : iPointZ - fLastZ
-				});
-				fLastZ = iPointZ;
-			}
+	if (bLegacyEngine)
+		setupLegacyStrips();
+}
+
+function setupLegacyStrips() {
+	var fLastZ = 0;
+	for (var iViewY = 0; iViewY < iHeight; iViewY += fLineScale) {
+		var iTotalY = iViewY + iViewHeight;
+		var iDeltaY = iCamHeight - iTotalY;
+		var iPointZ = (iTotalY/(iDeltaY / iCamDist));
+		var fScaleRatio = fFocal / (fFocal + iPointZ);
+		var iStripWidth = Math.floor(iWidth/fScaleRatio);
+		if (fScaleRatio > 0 && iStripWidth < iViewCanvasWidth) {
+			if (iViewY == 0)
+				fLastZ = iPointZ - 1;
+			aStrips.push({
+				viewy : iViewY,
+				mapz : iPointZ,
+				scale : fScaleRatio,
+				stripwidth : iStripWidth,
+				mapzspan : iPointZ - fLastZ
+			});
+			fLastZ = iPointZ;
 		}
-		oViewCanvas = document.createElement("canvas");
-		oViewCanvas.width = iViewCanvasWidth;
-		oViewCanvas.height = iViewCanvasHeight;
 	}
+	oViewCanvas = document.createElement("canvas");
+	oViewCanvas.width = iViewCanvasWidth;
+	oViewCanvas.height = iViewCanvasHeight;
+}
+
+function releaseDetachedWebGLContexts() {
+	for (var i=webGLCanvases.length-1;i>=0;i--) {
+		var canvas = webGLCanvases[i];
+		if (canvas.isConnected) continue;
+		var loseContextExt = canvas.glInfo.gl.getExtension("WEBGL_lose_context");
+		if (loseContextExt)
+			loseContextExt.loseContext();
+		webGLCanvases.splice(i, 1);
+	}
+}
+
+function handleWebGLContextLoss(canvas) {
+	var restoreTimeout;
+	canvas.addEventListener("webglcontextlost", function(e) {
+		if (!canvas.isConnected) return;
+		e.preventDefault();
+		webGLContextLossCount++;
+		if (webGLContextLossCount === 1)
+			logGameCrash("WebGL context lost");
+		clearTimeout(restoreTimeout);
+		if (webGLContextLossCount >= 3) {
+			fallbackToLegacyEngine();
+			return;
+		}
+		restoreTimeout = setTimeout(function() {
+			if (canvas.isConnected)
+				fallbackToLegacyEngine();
+		}, 1000);
+	});
+	canvas.addEventListener("webglcontextrestored", function() {
+		clearTimeout(restoreTimeout);
+		if (bLegacyEngine || !canvas.isConnected) return;
+		var glInfo = initWebGL(canvas);
+		if (glInfo)
+			canvas.glInfo = glInfo;
+		else
+			fallbackToLegacyEngine();
+	});
+}
+
+function fallbackToLegacyEngine() {
+	if (bLegacyEngine) return;
+	logGameCrash("WebGL context not restored, falling back to legacy engine");
+	if (!webGLContextUnrecoverable)
+		recordWebGLFallback();
+	webGLContextUnrecoverable = true;
+	bLegacyEngine = true;
+	fLineScale = 1/iScreenScale;
+	aStrips = [];
+	setupLegacyStrips();
+	for (var i=0;i<oScreens.length;i++) {
+		var glCanvas = oScreens[i];
+		if (!glCanvas.glInfo) continue;
+		var canvas = document.createElement("canvas");
+		canvas.style.cssText = glCanvas.style.cssText;
+		canvas.width = iWidth/fLineScale;
+		canvas.height = iHeight/fLineScale;
+		glCanvas.parentNode.replaceChild(canvas, glCanvas);
+		oScreens[i] = canvas;
+	}
+}
+function recordWebGLFallback() {
+	var maxAge = 7*24*3600*1000;
+	try {
+		var now = Date.now();
+		var fallbacks = JSON.parse(localStorage.getItem("settings.engine.fallbacks") || "[]");
+		if (!(fallbacks instanceof Array))
+			fallbacks = [];
+		fallbacks = fallbacks.filter(function(t) {
+			return (typeof t === "number") && (now-t < maxAge);
+		});
+		fallbacks.push(now);
+		localStorage.setItem("settings.engine.fallbacks", JSON.stringify(fallbacks));
+		if (fallbacks.length < 2) return;
+		if (localStorage.getItem("settings.engine") === "canvas") return;
+		if (localStorage.getItem("settings.engine.optout")) return;
+		localStorage.setItem("settings.engine", "canvas");
+		localStorage.setItem("settings.engine.auto", "1");
+	}
+	catch (e) {
+		return;
+	}
+	logGameCrash("WebGL failed on 2 page loads in 7 days, switched the engine setting to canvas");
 }
 
 function getFrameSettings(currentSettings) {
@@ -6132,9 +6592,182 @@ function reprendre(debug) {
 	}
 }
 
+// Shown once a player crosses the entry criteria, next to the button it is pointing at. It
+// comes back on every online.php load until they either use ranked or say not to - which is
+// the server's call, handed over as loungeUnlockBanner.
+function rankedUnlockBanner(target) {
+	var bannerColor = "rgb(255 127 21)";
+	var banner = document.createElement("div");
+	banner.style.position = "absolute";
+	// the band to the left of the two buttons: the character grid above it and the menu links
+	// below it are the only things on this screen that must not be covered
+	banner.style.top = (28*iScreenScale)+"px";
+	banner.style.boxSizing = "border-box";
+	banner.style.padding = Math.round(iScreenScale*0.5)+"px " + iScreenScale+"px";
+	banner.style.backgroundColor = bannerColor;
+	banner.style.fontFamily = "Tahoma, sans-serif";
+	banner.style.border = "solid 1px white";
+	banner.style.borderRadius = Math.round(iScreenScale*0.8)+"px";
+	banner.style.color = "white";
+	banner.style.fontSize = Math.round(1.6*iScreenScale)+"px";
+	banner.style.lineHeight = "1.3";
+	banner.style.textAlign = "center";
+
+	var message = document.createElement("div");
+	message.style.fontWeight = "normal";
+	message.innerHTML = toLanguage(
+		"Congratulations! You unlocked <strong>ranked games</strong>! ",
+		"Félicitations ! Vous avez débloqué les <strong>parties classées</strong> ! "
+	);
+	message.querySelector("strong").style.color = primaryColor;
+	var help = document.createElement("a");
+	help.href = "topic.php?topic=21202";
+	help.target = "_blank";
+	help.rel = "noopener";
+	help.style.color = "white";
+	help.style.textDecoration = "underline";
+	help.title = toLanguage("What are ranked games?", "Qu'est-ce que les parties classées ?");
+	help.appendChild(document.createTextNode("[?]"));
+	message.appendChild(help);
+	banner.appendChild(message);
+
+	function bannerAction(labelEn, labelFr, styles, onclick) {
+		var action = document.createElement("a");
+		action.href = "#null";
+		action.style.color = "white";
+		action.style.textDecoration = "underline";
+		action.style.margin = "0 "+ Math.round(iScreenScale*0.8) +"px";
+		action.appendChild(document.createTextNode(toLanguage(labelEn, labelFr)));
+		for (var key in styles)
+			action.style[key] = styles[key];
+		action.onclick = function() {
+			onclick();
+			if (banner.parentNode)
+				banner.parentNode.removeChild(banner);
+			return false;
+		};
+		return action;
+	}
+	var actions = document.createElement("div");
+	actions.style.marginTop = Math.round(iScreenScale*0.3)+"px";
+	actions.style.fontSize = Math.round(1.4*iScreenScale)+"px";
+	actions.appendChild(bannerAction("Don't show again", "Ne plus afficher", {"font-weight":"normal","opacity":0.9}, function() {
+		xhr("lounge/dismiss-unlock.php", null, function() {
+			return true;
+		});
+	}));
+	actions.appendChild(bannerAction("Ok", "Ok", {}, function() {}));
+	banner.appendChild(actions);
+
+	var arrowHalfHeight = Math.round(iScreenScale*1);
+	var arrowWidth = Math.round(arrowHalfHeight*1.2);
+	var arrowGap = Math.round(iScreenScale*0.5);
+	function arrowTriangle(inset, color) {
+		var triangle = document.createElement("div");
+		triangle.style.position = "absolute";
+		triangle.style.left = "calc(100% - "+ inset +"px)";
+		triangle.style.width = "0";
+		triangle.style.height = "0";
+		triangle.style.borderTop = triangle.style.borderBottom = (arrowHalfHeight-inset)+"px solid transparent";
+		triangle.style.borderLeft = (arrowWidth - Math.round(inset*1.4))+"px solid "+ color;
+		return triangle;
+	}
+	var arrowOutline = arrowTriangle(0, "white");
+	var arrowFill = arrowTriangle(1, bannerColor);
+	banner.appendChild(arrowOutline);
+	banner.appendChild(arrowFill);
+
+	target.parentNode.appendChild(banner);
+	var bannerRight = target.offsetLeft - arrowGap - arrowWidth + 1;
+	banner.style.right = (target.parentNode.clientWidth - bannerRight + 2)+"px";
+	var arrowTop = target.offsetTop + target.offsetHeight/2 - banner.offsetTop - banner.clientTop - arrowHalfHeight;
+	arrowOutline.style.top = Math.round(arrowTop)+"px";
+	arrowFill.style.top = Math.round(arrowTop+1)+"px";
+}
+
+var discordInvite = "https://discord.gg/TNspje9Ykb";
+var discordLogoPath = "M20.317 4.3697a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z";
+
+// Discord's own colours rather than the screen's: the point is that it is recognised as
+// Discord before it is read. It takes the place a ranked room leaves empty - the one the
+// public lobby fills with "Private game...".
+function discordButton() {
+	var link = document.createElement("a");
+	link.href = discordInvite;
+	link.target = "_blank";
+	link.rel = "noopener";
+	link.title = toLanguage(
+		"Join the CT Lounge Discord server: find players, follow the ladder and talk to the community.",
+		"Rejoignez le serveur Discord du CT Lounge : trouvez des joueurs, suivez le classement et échangez avec la communauté."
+	);
+	link.style.position = "absolute";
+	link.style.right = (2*iScreenScale)+"px";
+	link.style.top = (34*iScreenScale)+"px";
+	link.style.display = "inline-flex";
+	link.style.alignItems = "center";
+	link.style.gap = Math.round(iScreenScale*0.4)+"px";
+	link.style.padding = Math.round(iScreenScale*0.3)+"px "+ Math.round(iScreenScale*0.8)+"px";
+	link.style.backgroundColor = "#5865F2";
+	link.style.border = "outset 2px #8A92F7";
+	link.style.borderRadius = Math.round(iScreenScale*0.5)+"px";
+	link.style.color = "white";
+	link.style.fontSize = Math.round(1.5*iScreenScale)+"px";
+	link.style.fontWeight = "bold";
+	link.style.textDecoration = "none";
+	link.style.whiteSpace = "nowrap";
+	link.style.fontFamily = "Arial";
+	link.onmouseover = function() {
+		link.style.backgroundColor = "#4752C4";
+	};
+	link.onmouseout = function() {
+		link.style.backgroundColor = "#5865F2";
+	};
+	link.onmousedown = function() {
+		link.style.border = "inset 2px #8A92F7";
+		function handleMouseUp() {
+			link.style.border = "outset 2px #8A92F7";
+			window.removeEventListener('mouseup', handleMouseUp);
+		};
+		window.addEventListener('mouseup', handleMouseUp);
+	};
+
+	var logo = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+	logo.setAttribute("viewBox", "0 0 24 24");
+	logo.setAttribute("width", Math.round(1.7*iScreenScale));
+	logo.setAttribute("height", Math.round(1.7*iScreenScale));
+	logo.setAttribute("fill", "white");
+	var logoPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+	logoPath.setAttribute("d", discordLogoPath);
+	logo.appendChild(logoPath);
+	link.appendChild(logo);
+	logo.style.marginRight = Math.round(iScreenScale/3)+"px";
+	link.appendChild(document.createTextNode(toLanguage("Join on Discord", "Serveur Discord")));
+	return link;
+}
+
+function onlineExitLink() {
+	// ranked.php and the lounge both build their links as online.php?mid=...&ranked, so the
+	// way back is spelled the same rather than going through onlineModeLink(), whose param
+	// depends on the cup shape
+	if (isRanked)
+		return (shareLink && shareLink.key) ? ("online.php?mid=" + nid + "&ranked") : "mariokart.php";
+	if (!isCup)
+		return "index.php";
+	var exitPage = isBattle ? (complete ? "battle" : "arena") : (complete ? "map" : "circuit");
+	var idParam;
+	if (isMCups)
+		idParam = "mid";
+	else if (isSingle)
+		idParam = complete ? "i" : "id";
+	else
+		idParam = "cid";
+	return exitPage + ".php?" + idParam + "=" + nid;
+}
+
 function quitter() {
 	if (isOnline) {
-		document.location.href = isCup ? ((isBattle ? (complete ? 'battle':'arena') : (complete ? 'map':'circuit')) + '.php?' + (isMCups ? ('mid=' + nid) : ((isSingle ? (complete?'i':'id'):'cid')+'='+nid))) : 'index.php';
+		if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("redirect", {reason: "quit"});
+		document.location.href = onlineExitLink();
 		return;
 	}
 	interruptGame();
@@ -6331,7 +6964,7 @@ function continuer() {
 				nextRace();
 			};
 			if (isOnline)
-				setTimeout(function(){if(forceClic3)nextRace();},5000);
+				setTimeout(function(){if(forceClic3)nextRace();},(typeof MK_DEV !== "undefined" && MK_DEV ? mkDevTime(5000):5000));
 		}
 		else {
 			oContinue.value = toLanguage("           NEXT           ", "         SUIVANT          ");
@@ -6340,7 +6973,7 @@ function continuer() {
 				interruptGame();
 				var posX = [29,22,36];
 				var posY = [15,17,19];
-				document.body.innerHTML = toLanguage('You are', 'Vous &ecirc;tes') +' <span id="position"></span> !<br /><a href="javascript:location.reload()" style="color: white;">'+ toLanguage('Back', 'Retour') +'</a><img alt="." src="images/podium.gif" style="position: absolute; left: '+ iScreenScale * 20 +'px; top: '+ iScreenScale * 20 +'px; width: '+ iScreenScale * 24 +'px;" />';
+				document.body.innerHTML = toLanguage('You placed', 'Vous &ecirc;tes') +' <span id="position"></span>'+ toLanguage('!', ' !') +'<br /><a href="javascript:location.reload()" style="color: white;">'+ toLanguage('Back', 'Retour') +'</a><img alt="." src="images/podium.gif" style="position: absolute; left: '+ iScreenScale * 20 +'px; top: '+ iScreenScale * 20 +'px; width: '+ iScreenScale * 24 +'px;" />';
 				var oPlace;
 				var placement = new Array();
 				for (var i=1;i<=aKarts.length;i++) {
@@ -6393,7 +7026,7 @@ function continuer() {
 									uwPerso = uwPerso.charAt(0).toUpperCase() + uwPerso.substring(1);
 									document.body.innerHTML += '<div style="position: absolute; left: '+ iScreenScale * 16 +'px; top: '+ iScreenScale * 30 +'px; text-align: center">' +
 									toLanguage(
-										'You can now play<br />with '+ uwPerso +' !',
+										'You can now play<br />with '+ uwPerso +'!',
 										'Vous pouvez d&eacute;sormais<br />jouer avec '+ uwPerso +' !'
 									) +
 									'<br /><img src="'+ getWinnerSrc(newPerso) +'" style="width: '+ iScreenScale*4 +'px" /></div>';
@@ -6581,7 +7214,7 @@ function continuer() {
 								showBackUi(false);
 								switch (enregistre) {
 								case 0:
-									aPara2.innerHTML = toLanguage("You did a better score on this race before.<br />Your score has not been registered.", "Vous avez fait un meilleur score sur ce circuit.<br />Votre temps n'a donc pas &eacute;t&eacute; enregistr&eacute;.");
+									aPara2.innerHTML = toLanguage("You had a better record on this track before.<br />Your score has not been registered.", "Vous avez fait un meilleur score sur ce circuit.<br />Votre temps n'a donc pas &eacute;t&eacute; enregistr&eacute;.");
 									break;
 								case 1:
 									aPara2.innerHTML = toLanguage("This username is already used, please choose another one. If it's you, <a href=\"forum.php\" target=\"_blank\" style=\"color: orange\">log-in</a> to your account and try again.", "Ce pseudo est déjà utilisé, veuillez en choisir un autre. S'il s'agit de vous, <a href=\"forum.php\" target=\"_blank\" style=\"color: orange\">connectez-vous</a> et réessayez.");
@@ -6834,7 +7467,7 @@ function Sprite(strSprite) {
 		oImg.alt = ".";
 		oImg.className = "pixelated";
 
-		oImg.src = getSpriteSrc(strSprite) + (strSprite==='carapace-bleue' || strSprite==='poison' ? '?reload=1' : '');
+		oImg.src = getSpriteSrc(strSprite);
 
 		var oSpriteCtr = document.createElement("div");
 		oSpriteCtr.style.width = "32px";
@@ -6865,14 +7498,15 @@ function Sprite(strSprite) {
 			var oY = iY-fSpriteHeight*(this.z+1) + fSpriteSize/2;
 			//var oY = iY-fSpriteHeight*((this.z?window.aaa:0)+1) + fSpriteSize/2;
 
-			if (isNaN(oY) || oY > iHeight * iScreenScale || (iY+iZ*iScreenScale) < 9 * iScreenScale) {
+			var iLeft = Math.round(iX - fSpriteSize/2);
+			if (isNaN(oY) || oY > iHeight * iScreenScale || (iY+iZ*iScreenScale) < 9 * iScreenScale || (this.cullOffscreen && !oCtSprites[i][0].style.transform && ((iLeft+Math.round(fSpriteSize) <= 0) || (iLeft >= iWidth * iScreenScale)))) {
 				oCtSprites[i][0].style.display = "none";
 				return;
 			}
 
 			oCtSprites[i][0].style.display = "block";
 
-			oCtSprites[i][0].style.left = Math.round(iX - fSpriteSize/2)+"px";
+			oCtSprites[i][0].style.left = iLeft+"px";
 			oCtSprites[i][0].style.top = Math.round(oY)+"px";
 
 			if (this.h != this.w)
@@ -6939,7 +7573,7 @@ function Sprite(strSprite) {
 	this[0].fadein = function(fadedelay) {
 		if (!that[0].unshown) {
 			var x = 0;
-			var dx = SPF/fadedelay;
+			var dx = oPlayers[0].autoplay ? 1 : SPF/fadedelay;
 			function showProgressively() {
 				if (x >= 1)
 					x = "";
@@ -6962,7 +7596,7 @@ function Sprite(strSprite) {
 				clearTimeout(that[0].fadeinhandler);
 				x = 0;
 			}
-			var dx = SPF/fadedelay;
+			var dx = oPlayers[0].autoplay ? 1 : SPF/fadedelay;
 			function removeProgressively() {
 				x -= dx;
 				if (x <= 0) {
@@ -7079,6 +7713,7 @@ function GIF() {
     var deinterlaceBuf;
     var pixelBufSize;    // this holds a buffer for pixels. Created on the first frame and when size changed
     var pixelBuf;
+    var lastFullImage;   // full-size image of the last frame, which frame.image may be a reduction of
     var GIF_FILE = { // gif file data headers
         GCExt   : 0xF9,
         COMMENT : 0xFE,
@@ -7239,7 +7874,7 @@ function GIF() {
         ct = frame.localColourTableFlag ? frame.localColourTable : gif.globalColourTable;
         if (gif.lastFrame === null) { gif.lastFrame = frame }
         useT = (gif.lastFrame.disposalMethod === 2 || gif.lastFrame.disposalMethod === 3) ? true : false;
-        if (!useT) { frame.image.ctx.drawImage(gif.lastFrame.image, 0, 0, gif.width, gif.height) }
+        if (!useT) { frame.image.ctx.drawImage(lastFullImage || frame.image, 0, 0, gif.width, gif.height) }
         cData = frame.image.ctx.getImageData(frame.leftPos, frame.topPos, frame.width, frame.height);
         ti  = frame.transparencyIndex;
         dat = cData.data;
@@ -7263,12 +7898,19 @@ function GIF() {
         }
         frame.image.ctx.putImageData(cData, frame.leftPos, frame.topPos);
         gif.lastFrame = frame;
+        lastFullImage = frame.image; // the next frame is drawn over the full-size image
+        var factor = gif.getFactor ? gif.getFactor(gif.width, gif.height) : 1;
+        if (factor > 1) {
+            try { frame.image = createReducedMapImg(frame.image, gif.width, gif.height, factor) }
+            catch (e) {} // keep the full-size frame
+        }
         if (!gif.waitTillDone && typeof gif.onload === "function") { doOnloadEvent() }// if !waitTillDone the call onload now after first frame is loaded
     };
     function finnished() { // called when the load has completed
         gif.loading           = false;
         gif.frameCount        = gif.frames.length;
         gif.lastFrame         = null;
+        lastFullImage         = undefined;
         st                    = undefined;
         gif.complete          = true;
         gif.disposalMethod    = undefined;
@@ -7663,41 +8305,66 @@ function redrawCanvas(i, fCamera, lMap) {
 		return;
 	}
 
-	const mapCtx = mapCanvas.getContext("2d");
-	mapCanvas.width = lMap.mapImg.width;
-	mapCanvas.height = lMap.mapImg.height;
+	const glInfo = oScreens[i].glInfo;
+	const drawnMapImg = lMap.mapImg.image || lMap.mapImg;
+	const mapFactor = drawnMapImg.reductionFactor || 1;
+	const bgcolorKey = bgcolor.join(",");
+	var textureCacheable = !lapTransitionMap && !lMap.assets.length && !lMap.sea && drawnMapImg.complete !== false && drawnMapImg.width > 0;
+	const textureCache = glInfo.mapTextureCache;
+	if (!textureCacheable || !textureCache || textureCache.img !== drawnMapImg || textureCache.bgcolor !== bgcolorKey) {
+		const mapCtx = mapCanvas.getContext("2d");
+		mapCanvas.width = drawnMapImg.width;
+		mapCanvas.height = drawnMapImg.height;
 
-	drawMapImg(mapCtx, lMap, 0, 0);
-	if (lapTransitionMap && (lapTransitionMap.mapImg !== lMap.mapImg)) {
-		mapCtx.globalAlpha = lapTransitionOpacity;
-		drawMapImg(mapCtx, lapTransitionMap, 0, 0);
-		mapCtx.globalAlpha = 1;
+		mapCtx.fillStyle = "rgb("+ bgcolor +")";
+		mapCtx.fillRect(0,0,mapCanvas.width,mapCanvas.height);
+		if (mapFactor > 1)
+			mapCtx.scale(1/mapFactor, 1/mapFactor);
+		drawMapImg(mapCtx, lMap, 0, 0);
+		if (lapTransitionMap && (lapTransitionMap.mapImg !== lMap.mapImg)) {
+			mapCtx.globalAlpha = lapTransitionOpacity;
+			drawMapImg(mapCtx, lapTransitionMap, 0, 0);
+			mapCtx.globalAlpha = 1;
+		}
+
+		glInfo.gl.texImage2D(glInfo.gl.TEXTURE_2D, 0, glInfo.gl.RGBA, glInfo.gl.RGBA, glInfo.gl.UNSIGNED_BYTE, mapCanvas);
+		if (textureCacheable && glInfo.gl.getError() === glInfo.gl.OUT_OF_MEMORY) {
+			textureCacheable = false;
+			if (!webGLTextureOutOfMemoryLogged) {
+				webGLTextureOutOfMemoryLogged = true;
+				logGameCrash("WebGL map texture upload out of memory ("+ mapCanvas.width +"x"+ mapCanvas.height +")");
+			}
+		}
+		glInfo.mapTextureCache = textureCacheable ? { img: drawnMapImg, bgcolor: bgcolorKey } : null;
 	}
 
 	const posX = fCamera.x;
 	const posY = fCamera.y;
 
-	const glInfo = oScreens[i].glInfo;
 	glInfo.gl.viewport(0, 0, glInfo.canvas.width, glInfo.canvas.height);
-
-	glInfo.gl.texImage2D(glInfo.gl.TEXTURE_2D, 0, glInfo.gl.RGBA, glInfo.gl.RGBA, glInfo.gl.UNSIGNED_BYTE, mapCanvas);
 
 	glInfo.gl.useProgram(glInfo.prog);
     glInfo.gl.uniform2f(glInfo.positionLoc, posX, posY);
 	glInfo.gl.uniform1f(glInfo.angleLoc, (180 - fCamera.rotation) * Math.PI / 180);
 	glInfo.gl.uniform3f(glInfo.bgColorLoc, bgcolor[0] / 255, bgcolor[1] / 255, bgcolor[2] / 255);
+	if (glInfo.mapFactorLoc)
+		glInfo.gl.uniform1f(glInfo.mapFactorLoc, mapFactor);
 
 	glInfo.gl.clearColor(1, 1, 1, 1);
 	glInfo.gl.clear(glInfo.gl.COLOR_BUFFER_BIT);
 	glInfo.gl.drawArrays(glInfo.gl.TRIANGLES, 0, 6);
 }
 function drawMapImg(ctx, lMap, posX, posY) {
-	var oMapImg = lMap.mapImg;
-	if (oMapImg.image) {
+	var oMapImg = lMap.mapImg.image || lMap.mapImg;
+	var mapFactor = oMapImg.reductionFactor;
+	if (mapFactor) {
+		ctx.imageSmoothingEnabled = false;
 		ctx.drawImage(
-			oMapImg.image,
-			-posX,-posY
+			oMapImg,
+			-posX,-posY,
+			oMapImg.width*mapFactor,oMapImg.height*mapFactor
 		);
+		ctx.imageSmoothingEnabled = true;
 	}
 	else {
 		ctx.drawImage(
@@ -7714,6 +8381,87 @@ function drawMapImg(ctx, lMap, posX, posY) {
 	}
 	if (lMap.sea)
 		lMap.sea.render(ctx,[posX,posY],1);
+}
+function getMapImgFactor(w, h) {
+	var factor = 1;
+	var maxPixels = gameSettings.maxmap * 1024*1024;
+	if (maxPixels > 0) {
+		while (Math.floor(w/factor) * Math.floor(h/factor) > maxPixels)
+			factor++;
+	}
+	return factor;
+}
+function createReducedMapImg(source, w, h, factor) {
+	// The last pixels of a size that isn't a multiple of factor are cropped, to keep the others aligned
+	var rw = Math.floor(w/factor), rh = Math.floor(h/factor);
+	var res = document.createElement("canvas");
+	res.width = rw;
+	res.height = rh;
+	var ctx = res.getContext("2d");
+	ctx.imageSmoothingQuality = "medium";
+	ctx.drawImage(source, 0,0, rw*factor,rh*factor, 0,0, rw,rh);
+	if (factor > 1)
+		res.reductionFactor = factor;
+	return res;
+}
+function hasMapImgOverrides() {
+	return (oMap.lapOverrides || []).concat(oMap.conditionOverrides).some(function(lapOverride) {
+		return lapOverride.img;
+	});
+}
+function prepareMapImg(oImg, callback) {
+	var w = oImg.naturalWidth, h = oImg.naturalHeight;
+	var factor = getMapImgFactor(w, h);
+	// Browsers decode an <img> when it is first drawn, which freezes the race when an override shows it.
+	// With a size limit, images that fit are therefore decoded into a canvas in advance too.
+	if (factor === 1 && !(gameSettings.maxmap && hasMapImgOverrides())) {
+		callback(oImg);
+		return;
+	}
+	function onPrepared(oPreparedImg) {
+		// Leave the promise chain, so that errors in callback are reported as usual
+		setTimeout(function() {
+			callback(oPreparedImg);
+		}, 0);
+	}
+	new Promise(function(resolve) {
+		resolve(fetch(oImg.currentSrc || oImg.src, { cache: "force-cache" }));
+	}).then(function(res) {
+		if (!res.ok) throw new Error("HTTP "+ res.status);
+		return res.blob();
+	}).then(function(blob) {
+		// Decoding from a blob is done off the main thread, unlike drawing oImg
+		var rw = Math.floor(w/factor), rh = Math.floor(h/factor);
+		return createImageBitmap(blob, 0,0, rw*factor,rh*factor, {
+			resizeWidth: rw,
+			resizeHeight: rh,
+			resizeQuality: "medium"
+		}).then(function(bitmap) {
+			try {
+				if (bitmap.width !== rw || bitmap.height !== rh)
+					throw new Error("Resize not supported");
+				var res = createReducedMapImg(bitmap, rw, rh, 1);
+				if (factor > 1)
+					res.reductionFactor = factor;
+				return res;
+			}
+			finally {
+				bitmap.close();
+			}
+		});
+	}).catch(function() {
+		return createReducedMapImg(oImg, w, h, factor);
+	}).catch(function() {
+		return oImg;
+	}).then(onPrepared);
+}
+function replaceMapImg(oldImg, newImg) {
+	foreachLMap(function(lMap) {
+		if (lMap.mapImg === oldImg)
+			lMap.mapImg = newImg;
+	}, {
+		subOverrides: false
+	});
 }
 function loadImageWithCorsProxyFallback(img, src) {
 	if (bLegacyEngine) {
@@ -8552,7 +9300,7 @@ var itemBehaviors = {
 			if (touche_bobomb_aux(oKart.x,oKart.y, fSprite)) {
 				if (!friendlyHit(oKart.team, fSprite.team)) {
 					if (fSprite.cooldown <= 0) {
-						var pExplose = fSprite.cooldown < -5 ? 42 : 84;
+						var pExplose = fSprite.cooldown < -5 ? 20 : 62;
 						handleExplosionHit(getId, pExplose);
 					}
 				}
@@ -8812,7 +9560,7 @@ var itemBehaviors = {
 							if (tCible) {
 								fSprite.target = tCible.id;
 								delete fSprite.rail;
-								if (isOnline && ((tCible.id == identifiant) || (tCible.controller == identifiant) || isControlledByPlayer(fSprite.owner)))
+								if (isOnline && (isOwnKart(tCible) || isControlledByPlayer(fSprite.owner)))
 									syncItems.push(fSprite);
 							}
 						}
@@ -9072,11 +9820,12 @@ var itemBehaviors = {
 					var aipoints = lMap.aipoints[fSprite.aimap];
 					if (!aipoints) {
 						fSprite.aimap = 0;
-						aipoints = lMap.aipoints[fSprite.aimap];
+						aipoints = lMap.aipoints[fSprite.aimap] || [];
 					}
+					var noRoute = !aipoints.length;
 					var dSpeed = 15*relSpeed * spdMult;
 					var aX = fSprite.x, aY = fSprite.y;
-					while (dSpeed > 0) {
+					while (dSpeed > 0 && !noRoute) {
 						var target = aipoints[fSprite.aipoint];
 						if (!target) {
 							fSprite.aipoint = 0;
@@ -9104,15 +9853,15 @@ var itemBehaviors = {
 					cible = findFirstRacingPlayer(fSprite);
 				var oKart = aKarts[cible];
 				var fDist2 = (oKart.x-fSprite.x)*(oKart.x-fSprite.x) + (oKart.y-fSprite.y)*(oKart.y-fSprite.y);
-				if ((fDist2 < 20000) || isBB) {
-					if ((fSprite.target == -1) && (!isOnline || oKart.id == identifiant || oKart.controller == identifiant) || isBB) {
+				if ((fDist2 < 20000) || isBB || noRoute) {
+					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB || noRoute) {
 						fSprite.target = oKart.id;
 						if (isOnline)
 							syncItems.push(fSprite);
 					}
 					if (fSprite.target != -1) {
 						var aDist2 = (oKart.x-aX)*(oKart.x-aX) + (oKart.y-aY)*(oKart.y-aY);
-						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB)
+						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB || noRoute)
 							fSprite.aipoint = -1;
 					}
 				}
@@ -9124,7 +9873,7 @@ var itemBehaviors = {
 			var oKart = aKarts[getId];
 			if (touche_cbleue_aux(oKart.x,oKart.y, fSprite)) {
 				if (!friendlyHit(oKart.team, fSprite.team)) {
-					var pExplose = fSprite.cooldown < -5 ? 42 : 84;
+					var pExplose = fSprite.cooldown < -5 ? 20 : 62;
 					handleExplosionHit(getId, pExplose);
 				}
 			}
@@ -9257,10 +10006,11 @@ var itemBehaviors = {
 			else {
 				var isBB = (course == "BB");
 				if (!isBB) {
-					var aipoints = oMap.aipoints[fSprite.aimap];
+					var aipoints = oMap.aipoints[fSprite.aimap] || [];
+					var noRoute = !aipoints.length;
 					var dSpeed = 15*relSpeed * spdMult;
 					var aX = fSprite.x, aY = fSprite.y;
-					while (dSpeed > 0) {
+					while (dSpeed > 0 && !noRoute) {
 						var target = aipoints[fSprite.aipoint];
 						var dist = Math.hypot(target[0]-fSprite.x, target[1]-fSprite.y);
 						if (dist > dSpeed) {
@@ -9294,15 +10044,15 @@ var itemBehaviors = {
 				}
 				var oKart = aKarts[cible];
 				var fDist2 = (oKart.x-fSprite.x)*(oKart.x-fSprite.x) + (oKart.y-fSprite.y)*(oKart.y-fSprite.y);
-				if ((fDist2 < 20000) || isBB) {
-					if ((fSprite.target == -1) && (!isOnline || oKart.id == identifiant || oKart.controller == identifiant) || isBB) {
+				if ((fDist2 < 20000) || isBB || noRoute) {
+					if ((fSprite.target == -1) && (!isOnline || isOwnKart(oKart)) || isBB || noRoute) {
 						fSprite.target = oKart.id;
 						if (isOnline)
 							syncItems.push(fSprite);
 					}
 					if (fSprite.target != -1) {
 						var aDist2 = (oKart.x-aX)*(oKart.x-aX) + (oKart.y-aY)*(oKart.y-aY);
-						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB)
+						if ((fDist2 < 5000) || (fDist2 > aDist2) || isBB || noRoute)
 							fSprite.aipoint = -1;
 					}
 				}
@@ -9314,7 +10064,7 @@ var itemBehaviors = {
 			var oKart = aKarts[getId];
 			if (touche_cbleue_aux(oKart.x,oKart.y, fSprite)) {
 				if (!friendlyHit(oKart.team, fSprite.team)) {
-					var pExplose = fSprite.cooldown < -5 ? 42 : 84;
+					var pExplose = fSprite.cooldown < -5 ? 20 : 62;
 					handleExplosionHit(getId, pExplose);
 				}
 			}
@@ -9357,10 +10107,269 @@ var itemBehaviors = {
 		"init": function(item) {
 			nextBlueShellCooldown = 450;
 		}
+	},
+	"boomerang": {
+		size: 0.85,
+		sync: [floatType("x"), floatType("y"), floatType("z"), floatType("vx"), floatType("vy"), intType("owner"), byteType("team"), byteType("throw"), intType("frame"), intType("maxSpeed")],
+		fadedelay: 200,
+		frminv: true,
+		
+		MAX_USES: 3,
+		FRAME_SLOWDOWN: 5,
+		FRAME_BACK: 12,
+		FRAME_BACK_Z: 7,
+		UPDATE_STEPS: 4,
+
+		move: function(fSprite, ctx) {
+			const frameSlowdown = itemBehaviors[fSprite.type].FRAME_SLOWDOWN;
+			const frameBack = itemBehaviors[fSprite.type].FRAME_BACK;
+			const frameBackZ = itemBehaviors[fSprite.type].FRAME_BACK_Z;
+			const steps = itemBehaviors[fSprite.type].UPDATE_STEPS;
+
+			const shouldCollideWalls = fSprite.frame < frameBack || fSprite.throw === 1;
+			const isSlowdown = fSprite.frame >= frameSlowdown && fSprite.frame < frameBack && fSprite.throw > 1;
+			const isGoBackSender = fSprite.frame >= frameBack && fSprite.throw > 1;
+
+			let speedX, speedY;
+			fSprite.frame++;
+
+			// find owner
+			const owner = aKarts.find(function(kart) {
+				return kart.id === fSprite.owner;
+			});
+
+			for (let step = 0; step < steps; step++) {
+				collisionFloor = null;
+				collisionDecorHit = null;
+				collisionItem = fSprite;
+				collisionLap = getItemCollisionLap(fSprite);
+
+				// decor & wall collisions
+				const relSpeed = cappedRelSpeed();
+				const moveX = fSprite.vx * relSpeed / steps;
+				const moveY = fSprite.vy * relSpeed / steps;
+				const isCollide = !canMoveTo(fSprite.x, fSprite.y, fSprite.z - 2, moveX, moveY);
+
+				// destroy if last throw and second wall hit
+				if (isCollide && fSprite.throw === 1 && fSprite.collideFrame !== null && fSprite.frame > fSprite.collideFrame) {
+					detruit(fSprite);
+					break;
+				}
+
+				// wall bounce
+				if (shouldCollideWalls && isCollide && !collisionDecorHit) {
+					const [ux, uy] = getHorizontality(fSprite.x, fSprite.y, fSprite.z - 2, moveX, moveY);
+					const m_u = fSprite.vx * ux + fSprite.vy * uy;
+					fSprite.vx = 2 * m_u * ux - fSprite.vx;
+					fSprite.vy = 2 * m_u * uy - fSprite.vy;
+					fSprite.collideFrame = fSprite.frame;
+				}
+
+				// handle teleports
+				const tp = inTeleport(fSprite.x, fSprite.y);
+				if (tp) {
+					fSprite.x = tp[0];
+					fSprite.y = tp[1];
+					const theta = tp[2] * Math.PI / 2;
+					const speed = Math.hypot(fSprite.vx, fSprite.vy);
+					fSprite.vx = speed * Math.sin(theta);
+					fSprite.vy = speed * Math.cos(theta);
+				}
+
+				// slow down after throw
+				if (isSlowdown) {
+					const friction = Math.pow(0.80, 1 / steps);
+					fSprite.vx *= friction;
+					fSprite.vy *= friction;
+				}
+
+				// go back to sender
+				if (isGoBackSender) {
+					const speed = fSprite.maxSpeed * (fSprite.frame - frameBack - 1) * 0.2;
+					const cappedSpeed = Math.min(speed, cappedRelSpeed() * 18);
+
+					// apply movement
+					const angle = Math.atan2(owner.y - fSprite.y, owner.x - fSprite.x);
+					speedX = Math.cos(angle) * cappedSpeed;
+					speedY = Math.sin(angle) * cappedSpeed;
+					fSprite.x += speedX / steps;
+					fSprite.y += speedY / steps;
+
+					// height
+					if (frameBack - fSprite.frame < fSprite.frame + frameBackZ) {
+						let speedZ = (owner.z - fSprite.z) / frameBackZ * 2;
+						speedZ = speedZ < 0 ? Math.max(-8, speedZ) : Math.min(8, speedZ);
+						fSprite.z += speedZ / steps;
+					}
+					else
+						fSprite.z = owner.z;
+
+					fSprite.z = Math.max(0, fSprite.z);
+
+					if (touche_boomerang_aux({x: owner.x, y: owner.y, z: null}, {x: -speedX, y: -speedY}, fSprite) && step === 0) {
+						// give back to owner
+						let key;
+						if (!owner.arme)
+							key = "arme";
+						else if (!owner.stash && oDoubleItemsEnabled)
+							key = "stash";
+
+						// give back item
+						if (key && (owner.tours <= oMap.tours || course === "BB")) {
+							owner[key] = "boomerang";
+							owner[key === "arme" ? "boomerangArme" : "boomerangStash"] = fSprite.throw - 1;
+							owner["roulette" + (key === "arme" ? "" : "2")] = 25;
+
+							if (kartIsPlayer(owner))
+								updateObjHud(oPlayers.indexOf(owner));
+						}
+						
+						detruit(fSprite);
+					}
+				}
+				// apply regular movement
+				else {
+					fSprite.x += fSprite.vx / steps;
+					fSprite.y += fSprite.vy / steps;
+					speedX = fSprite.vx / steps;
+					speedY = fSprite.vy / steps;
+				}
+				
+				// handle override change
+				checkItemLap(fSprite, {aPos: [fSprite.x, fSprite.y]});
+
+				// pierce ground items
+				if (fSprite.z < 12) {
+					while (touche_banane(fSprite.x, fSprite.y, owner.using, speedX, speedY));
+					while (touche_cverte(fSprite.x, fSprite.y, owner.using, fSprite.vx, fSprite.vy));
+					while (touche_crouge(fSprite.x, fSprite.y, owner.using, fSprite.vx, fSprite.vy));
+				}
+
+				// refresh SFX sound
+				if (fSprite.sfx) {
+					var oPlayer = getPlayerAtScreen(0);
+					var distToPlayer = Math.hypot(fSprite.x-oPlayer.x, fSprite.y-oPlayer.y);
+					if (fSprite.sfx.volume || distToPlayer < 100) {
+						if (distToPlayer < 150)
+							fSprite.sfx.volume = Math.min(1, 20/distToPlayer)*vSfx;
+						else
+							fSprite.sfx.volume = 0;
+					}
+				}
+
+				// break on explosions / boomerangs
+				let oSpriteExcept;
+				if (ctx && ctx.onlineSync)
+					oSpriteExcept = otherPlayerItems([]);
+
+				const bobombCol = fSprite.z < 12 && touche_bobomb(fSprite.x, fSprite.y, oSpriteExcept, {transparent: true, isBoomerang: true});
+				const blueShellCol = fSprite.z < 12 && touche_cbleue(fSprite.x, fSprite.y);
+				const boomerangCol = touche_boomerang({x: fSprite.x, y: fSprite.y, z: fSprite.z}, null, [fSprite], null, true, false);
+
+				if (bobombCol || blueShellCol || boomerangCol) {
+					if (kartIsPlayer(owner))
+						clLocalVars.boomerangBreak = true;
+
+					detruit(fSprite);
+				}	
+			}
+
+			// last throw: destroy if max lifetime reached
+			if (fSprite.frame > 15 * 2.5 && fSprite.throw <= 1)
+				detruit(fSprite);
+
+			// sprite animation
+			for (let i = 0; i < oPlayers.length; i++)
+				fSprite.sprite[i].setState((fSprite.sprite[i].getState() + 1) % 4);
+		},
+
+		checkCollisions: function(fSprite, getId) {
+			const oKart = aKarts[getId];
+
+			if (oKart === oPlayers[0] || friendlyHit(oKart.team, fSprite.team))
+				return;
+
+			const moveDir = kartInstantSpeed(oKart);
+			const movement = {
+				x: moveDir[0],
+				y: moveDir[1]
+			};
+
+			if (touche_boomerang_aux({x: oKart.x, y: oKart.y, z: oKart.z}, movement, fSprite))
+				handleHardHit(getId);
+		},
+
+		init: function(fSprite) {
+			fSprite.sfx = playIfShould(oPlayers[0], "musics/events/boomerang.mp3");
+			if (fSprite.sfx) {
+				fSprite.sfx.volume = 0;
+				fSprite.sfx.loop = true;
+			}
+		},
+
+		del: function(fSprite) {
+			removeIfExists(fSprite.sfx);
+		}
 	}
 }
-var itemTypes = ["banane","fauxobjet","carapace","bobomb","poison","carapace-rouge","carapace-bleue","carapace-noire","eclair","bloops","pow","champi","etoile"];
+var itemTypes = ["banane","fauxobjet","carapace","bobomb","poison","carapace-rouge","carapace-bleue","carapace-noire","eclair","bloops","pow","champi","etoile","boomerang"];
 var items = {};
+
+var raceLog = {
+	items: [],
+	data: {total: {all: 0}},
+
+	reset: function() {
+		this.enabled = false;
+		this.items = [];
+		this.data = {total: {all: 0}};
+		delete oPlayers[0].autoplay;
+	},
+
+	addTotal: function() {
+		this.data.total.all++;
+	},
+
+	addTotalSpot: function(spot) {
+		this.data[spot] ??= {}; // creates spot
+		this.data[spot].total ??= 0; // creates total at spot
+		this.data[spot].total++; // inc total at spot
+	},
+
+	getTotalSpot: function(spot) {
+		return this.data[spot].total;
+	},
+
+	addItemSpot: function(spot, item) {
+		this.data[spot] ??= {}; // creates spot
+		this.data[spot][item] ??= 0; // creates item at this spot
+		this.data[spot][item]++; // inc item at this spot
+	},
+
+	getItemSpot: function(spot, item) {
+		return this.data[spot][item] ?? 0;
+	},
+
+	addItemTotal: function(item) {
+		this.data.total[item] ??= 0; // creates total for item
+		this.data.total[item]++; // inc total for item
+	},
+
+	getItemTotal: function(item) {
+		return this.data.total[item] ??= 0;
+	},
+
+	getDefinedItemAtSpot: function(spot) {
+		const itemNames = {};
+
+		for (const key in this.data[spot]) 
+			if (key !== "total")
+				itemNames[key] = true;
+
+		return itemNames;
+	}
+};
+
 for (var i=0;i<itemTypes.length;i++)
 	items[itemTypes[i]] = [];
 var decorBehaviors = {
@@ -9416,12 +10425,13 @@ var decorBehaviors = {
 			if (decorData[3]) {
 				if (decorData[3] == 3) {
 					decorData[4] = -1;
+					var drift = scope.limite[i] || (scope.limite[i] = [0,0]);
 					for (var j=0;j<2;j++) {
 						var rng = oPlayers[0].cpu ? Math.random() : (10000*Math.abs(Math.sin(timer+j)))%1;
 						var o = Math.floor(9*rng)-4;
-						if (Math.abs(scope.limite[i][j]+o) > 10)
+						if (Math.abs(drift[j]+o) > 10)
 							o = -o;
-						scope.limite[i][j] += o;
+						drift[j] += o;
 						decorData[j] += o;
 					}
 				}
@@ -10898,34 +11908,36 @@ var decorBehaviors = {
 			if (!extraParams.path)
 				extraParams.path = lMap.aipoints.slice(0, lMap.airoutesmeta.cpu);
 			var aipoints = extraParams.path[decorData[5]];
-			do {
-				var aipoint = aipoints[decorData[6]];
-				aimX = aipoint[0]-x; aimY = aipoint[1]-y;
-				var dist = Math.hypot(aimX,aimY);
-				if (dist < speed) {
-					x += aimX;
-					y += aimY;
-					speed -= dist;
-					if (++decorData[6] >= aipoints.length)
-						decorData[6] = 0;
+			if (aipoints.length) {
+				do {
+					var aipoint = aipoints[decorData[6]];
+					aimX = aipoint[0]-x; aimY = aipoint[1]-y;
+					var dist = Math.hypot(aimX,aimY);
+					if (dist < speed) {
+						x += aimX;
+						y += aimY;
+						speed -= dist;
+						if (++decorData[6] >= aipoints.length)
+							decorData[6] = 0;
+					}
+					else {
+						x += aimX*speed/dist;
+						y += aimY*speed/dist;
+						speed = 0;
+					}
+				} while (speed > 0);
+				decorData[0] = x;
+				decorData[1] = y;
+				if (aimX || aimY) {
+					var aimAngle = nearestAngle(Math.atan2(aimX,aimY)*180/Math.PI, decorData[4],360);
+					var maxOmega = 8*decorData[7];
+					if (decorData[4] < (aimAngle-maxOmega))
+						decorData[4] += maxOmega;
+					else if (decorData[4] > (aimAngle+maxOmega))
+						decorData[4] -= maxOmega;
+					else
+						decorData[4] = aimAngle;
 				}
-				else {
-					x += aimX*speed/dist;
-					y += aimY*speed/dist;
-					speed = 0;
-				}
-			} while (speed > 0);
-			decorData[0] = x;
-			decorData[1] = y;
-			if (aimX || aimY) {
-				var aimAngle = nearestAngle(Math.atan2(aimX,aimY)*180/Math.PI, decorData[4],360);
-				var maxOmega = 8*decorData[7];
-				if (decorData[4] < (aimAngle-maxOmega))
-					decorData[4] += maxOmega;
-				else if (decorData[4] > (aimAngle+maxOmega))
-					decorData[4] -= maxOmega;
-				else
-					decorData[4] = aimAngle;
 			}
 			for (var i=0;i<oPlayers.length;i++) {
 				var fAngle = nearestAngleMirrored(getApparentRotation(getPlayerAtScreen(i))-decorData[4], 180,360);
@@ -11506,6 +12518,8 @@ function shouldTriggerOverride(lMap,oOverride, aX,aY, oKart) {
 				return false;
 		}
 	}
+	if (oOverride.challenge != null)
+		return true;
 	if (oOverride.time != null) {
 		var gameTime = getActualGameTimeMS();
 		if ((gameTime >= oOverride.time) && (!oOverride.endTime || gameTime < oOverride.endTime))
@@ -11829,6 +12843,7 @@ function updateState() {
 	currentState = {
 		karts: [],
 		decor: [],
+		arme: [],
 		items: {}
 	};
 	if (oSpecCam) {
@@ -11885,6 +12900,26 @@ function updateState() {
 		}
 		currentState.decor[p] = currentStateDecor;
 	}
+	var plArmeMaps = [];
+	for (var p=0;p<oPlayers.length;p++) {
+		var cPlayer = getPlayerAtScreen(p);
+		var lMap = getCurrentLMap(getCurrentLapId(cPlayer));
+		if (p && (!lMap.arme || lMap.arme === plArmeMaps[0]))
+			continue;
+		plArmeMaps[p] = lMap.arme;
+		var currentStateArme = [];
+		if (lMap.arme) {
+			for (var i=0;i<lMap.arme.length;i++) {
+				var arme = lMap.arme[i];
+				currentStateArme.push({
+					ref: arme,
+					x: arme[0],
+					y: arme[1]
+				});
+			}
+		}
+		currentState.arme[p] = currentStateArme;
+	}
 	for (var key in items) {
 		currentState.items[key] = [];
 		for (var i=0;i<items[key].length;i++) {
@@ -11902,6 +12937,7 @@ function updateState() {
 		lastStateChange = false;
 		if (lastState) {
 			lastState.decor = currentState.decor;
+			lastState.arme = currentState.arme;
 			lastState.items = currentState.items;
 		}
 	}
@@ -11924,6 +12960,7 @@ function renderFrame(tFrame) {
 			karts: [],
 			players: [],
 			decor: [],
+			arme: [],
 			items: {}
 		};
 		if (currentState.cam) {
@@ -11983,6 +13020,22 @@ function renderFrame(tFrame) {
 				}
 			}
 			frameState.decor[p] = frameStateDecor;
+		}
+		for (var p=0;p<oPlayers.length;p++) {
+			var currentStateArme = currentState.arme[p];
+			var lastStateArme = (lastState.arme && lastState.arme[p]) || currentStateArme;
+			if (!currentStateArme) continue;
+			var frameStateArme = [];
+			for (var i=0;i<currentStateArme.length;i++) {
+				var currentObj = currentStateArme[i];
+				var lastObj = getLastObj(lastStateArme,i,currentObj);
+				frameStateArme.push({
+					ref: currentObj.ref,
+					x: interpolateState(lastObj.x,currentObj.x,tFrame),
+					y: interpolateState(lastObj.y,currentObj.y,tFrame)
+				});
+			}
+			frameState.arme[p] = frameStateArme;
 		}
 		for (var type in currentState.items) {
 			frameState.items[type] = [];
@@ -12211,15 +13264,19 @@ function renderFrame(tFrame) {
 		}
 
 
+		var frameStateArme = (frameState.arme && (frameState.arme[i] || frameState.arme[0])) || null;
 		for (var j=0;j<lMap.arme.length;j++) {
 			fSprite = lMap.arme[j];
 			var fItems = fSprite[2];
 			if (fItems.active) {
+				var fArme = frameStateArme && frameStateArme[j];
+				var aX = fArme ? fArme.x : fSprite[0];
+				var aY = fArme ? fArme.y : fSprite[1];
 				for (var k=0;k<fItems.box.length;k++) {
 					var kSprite = fItems.box[k];
 					kSprite[i].render(fCamera, {
-						x: fSprite[0],
-						y: fSprite[1],
+						x: aX,
+						y: aY,
 						z: k*4.5
 					});
 				}
@@ -12351,8 +13408,9 @@ function correctCamZ(z,iDeltaX) {
 function direction(fDir, rotation) {
 	return Math[["sin","cos"][fDir]](rotation * Math.PI / 180)
 }
-function getItemDistributionRange(oKart) {
-	var a = (oKart.place-1)/aKarts.length, b = oKart.place/aKarts.length;
+function getItemDistributionRange(oKart, algorithm) {
+	var nbRacingKarts = getNbRacingKarts();
+	var a = (oKart.place-1)/nbRacingKarts, b = oKart.place/nbRacingKarts;
 	if (course != "BB") {
 		var x, d;
 		if (oKart.place == 1) {
@@ -12366,8 +13424,8 @@ function getItemDistributionRange(oKart) {
 			d = 0.07;
 		}
 		var a2 = Math.min(1,x), b2 = Math.min(1,x+d);
-		a = getItemAvgRange(a2,a);
-		b = getItemAvgRange(b2,b);
+		a = getItemAvgRange(a2,a,algorithm);
+		b = getItemAvgRange(b2,b,algorithm);
 	}
 	else {
 		var maxBalloons = 0;
@@ -12377,14 +13435,14 @@ function getItemDistributionRange(oKart) {
 		var x = (maxBalloons-myBalloons)/2.5;
 		var d = 0.07;
 		var a2 = x, b2 = x+d;
-		a = getItemAvgRange(a2,a);
-		b = getItemAvgRange(b2,b);
+		a = getItemAvgRange(a2,a,algorithm);
+		b = getItemAvgRange(b2,b,algorithm);
 	}
 	return [a*itemDistribution.value.length,b*itemDistribution.value.length];
 }
-function getItemAvgRange(x1,x2) {
+function getItemAvgRange(x1,x2,algorithm) {
 	var res;
-	switch (itemDistribution.algorithm) {
+	switch (algorithm) {
 	case "dist":
 		res = x1;
 		break;
@@ -12396,8 +13454,24 @@ function getItemAvgRange(x1,x2) {
 	}
 	return Math.min(0.99999, res);
 }
+function isLightningRankBased() {
+	return (itemDistribution.lightningrank == 1) && (itemDistribution.algorithm != "rank") && (course != "BB");
+}
 function randObj(oKart) {
-	var distrib = getItemDistributionRange(oKart);
+	var distrib = getItemDistributionRange(oKart, itemDistribution.algorithm);
+	if (isLightningRankBased()) {
+		var rankObj = randObjInRange(getItemDistributionRange(oKart, "rank"));
+		if ((rankObj === "eclair") || !hasObjsInRange(distrib, {eclair:1}))
+			return rankObj;
+		var iObj;
+		do {
+			iObj = randObjInRange(distrib);
+		} while (iObj === "eclair");
+		return iObj;
+	}
+	return randObjInRange(distrib);
+}
+function randObjInRange(distrib) {
 	var a = distrib[0], b = distrib[1];
 	/*if (oKart == oPlayers[0]) { // Uncomment to test item distribution
 		var pdf = {};
@@ -12435,7 +13509,36 @@ function randObj(oKart) {
 	}
 }
 function possibleObjs(oKart, except) {
-	var distrib = getItemDistributionRange(oKart);
+	var distrib = getItemDistributionRange(oKart, itemDistribution.algorithm);
+	if (isLightningRankBased()) {
+		var rankObjs = objsInRange(getItemDistributionRange(oKart, "rank"), {});
+		var objs = objsInRange(distrib, {eclair:1});
+		if (!hasKeys(objs))
+			objs = rankObjs;
+		else {
+			if (rankObjs.eclair && (Object.keys(rankObjs).length === 1))
+				objs = {};
+			if (rankObjs.eclair)
+				objs.eclair = true;
+		}
+		var res = {};
+		for (var key in objs) {
+			if (!except[key])
+				res[key] = true;
+		}
+		return res;
+	}
+	return objsInRange(distrib, except);
+}
+function hasObjsInRange(distrib, except) {
+	return hasKeys(objsInRange(distrib, except));
+}
+function hasKeys(obj) {
+	for (var key in obj)
+		return true;
+	return false;
+}
+function objsInRange(distrib, except) {
 	var d = 0.005; // Safety belt to avoid infinite loops
 	var a = Math.floor(distrib[0]+d), b = Math.ceil(distrib[1]-d);
 	var res = {};
@@ -12535,7 +13638,9 @@ function supprime(item, sound) {
 			var j = aKarts[i].using.indexOf(item);
 			if (j != -1) {
 				aKarts[i].using.splice(j,1);
-				if (!aKarts[i].using.length)
+				if (aKarts[i].using.length)
+					updateUsingItemsHud(aKarts[i]);
+				else
 					consumeItemIfDouble(i);
 				if (sound) {
 					if (playIfShould(aKarts[i],"musics/events/hit.mp3"))
@@ -12575,6 +13680,8 @@ function supprArme(i) {
 		oKart["roulette"+prefix] = 0;
 		oKart[oArmeKeys[j]] = false;
 	}
+	delete oKart.boomerangArme;
+	delete oKart.boomerangStash;
 	if (kartIsPlayer(oKart)) {
 		updateObjHud(i);
 		updateItemCountdownHud(i, null);
@@ -12583,6 +13690,7 @@ function supprArme(i) {
 }
 function consumeItem(i) {
 	var oKart = aKarts[i];
+	passBoomerangThrows(oKart);
 	oKart.arme = oKart.stash;
 	oKart.stash = false;
 	oKart.roulette = oKart.roulette2;
@@ -12629,13 +13737,15 @@ function dropCurrentItem(oKart) {
 	delete oKart.champiType;
 	delete oKart.champior;
 	delete oKart.champior0;
+	delete oKart.boomerangArme;
+	delete oKart.boomerangStash;
 	var iKart = aKarts.indexOf(oKart);
 	for (let j = 0; j < 2; j++) {
 		var sArme = j == 0 ? oKart.arme : oKart.stash; 
 		if (!sArme) continue;
 		var sRoulette = j == 0 ? oKart.roulette : oKart.roulette2;
 		if (sRoulette < 25) continue;
-		if (isOnline && (oKart.id != identifiant) && (oKart.controller != identifiant)) continue;
+		if (isOnline && !isOwnKart(oKart)) continue;
 		var itemCount = 1;
 		var sArmeCountRegex = sArme.match(/^(.+)X(\d+)$/);
 		if (sArmeCountRegex) {
@@ -12715,6 +13825,14 @@ function hasOnHoldItem(oKart) {
 	return true;
 }
 
+// transfers boomerang throws from stash to arme
+function passBoomerangThrows(oKart) {
+	if (oKart.stash === "boomerang") {
+		oKart.boomerangArme = oKart.boomerangStash;
+		delete oKart.boomerangStash;
+	}
+}
+
 function stopDrifting(i, opts) {
 	opts = opts || {};
 	var oKart = aKarts[i];
@@ -12758,6 +13876,25 @@ function resetGrindingSprite(oKart) {
 		}
 		oKart.rail.boostSprite[0].suppr();
 		delete oKart.rail;
+	}
+}
+function releaseDriftTurbo(oKart) {
+	if (oKart.driftcpt < fTurboDriftCpt) return;
+	oKart.turbodrift = 15;
+	if (oKart.driftcpt >= fTurboDriftCpt2)
+		oKart.turbodrift += 15;
+	oKart.turbodrift0 = oKart.turbodrift;
+	resetDriftSprite(oKart);
+	if (oKart === oPlayers[0]) {
+		clLocalVars.miniTurbo++;
+		var ruleVars;
+		if (clSelected && clRuleVars[clSelected.id] && (ruleVars = clRuleVars[clSelected.id].mini_turbo))
+			updateChallengeHud("miniTurbo", clLocalVars.miniTurbo+ruleVars.miniTurbo);
+		if (oKart.driftcpt >= fTurboDriftCpt2) {
+			clLocalVars.superTurbo++;
+			if (clSelected && clRuleVars[clSelected.id] && (ruleVars = clRuleVars[clSelected.id].super_turbo))
+				updateChallengeHud("superTurbo", clLocalVars.superTurbo+ruleVars.superTurbo);
+		}
 	}
 }
 
@@ -12818,11 +13955,14 @@ function checkRailEnter(getId, aPosX,aPosY,aPosZ, callback) {
 		if (oRail) {
 			if (!oKart.cpu)
 				oKart.ctrled = oKart.ctrl;
+			if (oKart.driftinc)
+				releaseDriftTurbo(oKart);
 			stopDrifting(getId, { preserveTurbo:true });
 			delete oKart.shift;
 			oKart.z = 0;
 			oKart.heightinc = 0;
 			oKart.drift = 0;
+			delete oKart.jumped;
 			var boostSprite = new Sprite("drift");
 			function easeTransform(x) {
 				return 25*Math.atan(17*x-16.43) + 36.75;
@@ -12838,6 +13978,8 @@ function checkRailEnter(getId, aPosX,aPosY,aPosZ, callback) {
 			}
 			oKart.x = oRail.x;
 			oKart.y = oRail.y;
+			if (oKart === oPlayers[0])
+				clLocalVars.railed = true;
 			oKart.rail = {
 				polyline: oRail.lines,
 				line: oRail.line,
@@ -12874,6 +14016,10 @@ function checkNextRail(getId, aPosX,aPosY,aPosZ, shouldEnd) {
 			if (aPosZ && oRail.shiftTilt)
 				oKart.rail.side = oRail.shiftTilt;
 		}
+	}
+	else if (shouldEnd && (oRail.exitReason === 'stunt') && (oRail.boostcpt >= railGlobalConfig.superTurboCpt) && (oKart.turbodrift > 15)) {
+		oKart.turbodrift += railGlobalConfig.superTurboExitTime;
+		oKart.turbodrift0 = oKart.turbodrift;
 	}
 }
 function followRail(oRail,oKart) {
@@ -13097,9 +14243,13 @@ function renderRailState(oKart, tiltJitter) {
 
 function colKart(getId) {
 	var oKart = aKarts[getId];
+	if (oKart.knockedOut)
+		return;
 	var lap1 = getCurrentLapId(oKart);
 	for (var i=0;i<getId;i++) {
 		var kart = aKarts[i];
+		if (kart.knockedOut)
+			continue;
 		var lap2 = getCurrentLapId(kart);
 		if (lapInteractionsDisabled(lap1,lap2)) continue;
 		var protect1 = oKart.protect ? ((oKart.etoile||oKart.billball)?2:1) : 0;
@@ -13131,7 +14281,7 @@ function colKart(getId) {
 								loseBall(iKart);
 								if (pKart.ballons.length < 3)
 									addNewBalloon(pKart,qKart.team);
-								qKart.spin(62);
+								qKart.spin(20);
 								stopDrifting(iKart);
 							}
 						}
@@ -13192,7 +14342,7 @@ function colKart(getId) {
 							var iKart = aKarts.indexOf(qKart);
 							handleHit2(pKart,qKart);
 							loseBall(iKart);
-							qKart.spin(62);
+							qKart.spin(42);
 							stopDrifting(iKart);
 							loseUsingItems(qKart);
 							dropCurrentItem(qKart);
@@ -13965,7 +15115,53 @@ function ralenti(iX, iY) {
 	}
 	return false;
 }
+function offroadExtendsBill(iX, iY) {
+	var type = ralenti(iX, iY);
+	if (!type)
+		return false;
+	if (typeof type === "string" && type.indexOf("custom-") === 0) {
+		var lMap = getCurrentLMap(collisionLap);
+		var entry = lMap && lMap.customOffroadProfiles && lMap.customOffroadProfiles[type];
+		if (entry && entry.billBoost === false)
+			return false;
+	}
+	return true;
+}
+function offroadAffectsInvincible(oKart, hpType) {
+	if (oKart.billball || oKart.cannon)
+		return false;
+	if (typeof hpType === "string" && hpType.indexOf("custom-") === 0) {
+		var lMap = getCurrentLMap(collisionLap);
+		var entry = lMap && lMap.customOffroadProfiles && lMap.customOffroadProfiles[hpType];
+		if (entry && entry.affectsInvincible)
+			return true;
+	}
+	return false;
+}
 function getOffroadProps(oKart,hpType) {
+	if (typeof hpType === "string" && hpType.indexOf("custom-") === 0) {
+		var lMap = getCurrentLMap(collisionLap);
+		var entry = lMap && lMap.customOffroadProfiles && lMap.customOffroadProfiles[hpType];
+		if (!entry) return {speed:1.9+oKart.speedinc/2};
+		var strength = (entry.strength != null) ? entry.strength : 0.5;
+		if (strength < 0) strength = 0;
+		var baseSpeed = 5;
+		var minSpeed = 1.5;
+		var props = (strength <= 0)
+		  ? {speed: 20} // Arbitrary high speed so that offroad doesn't slow down
+			: {speed: baseSpeed - Math.sqrt(strength)*(baseSpeed-minSpeed) + oKart.speedinc/2};
+		if (entry.slippery) {
+			var factor = (entry.slipperyFactor != null) ? entry.slipperyFactor : 0.5;
+			if (factor < 0) factor = 0;
+			if (factor > 1) factor = 1;
+			props.sliding = factor * 8;
+			if (strength < 0.4)
+				props.friction = 1 - factor*(0.4-strength)/0.4;
+		}
+		if (entry.drifting)
+			props.drifting = true;
+		return props;
+	}
 	switch (hpType) {
 		case "herbe" :
 			return {speed:1.9+oKart.speedinc/2};
@@ -14122,6 +15318,7 @@ function inTeleport(iX, iY) {
 
 var railGlobalConfig = {
 	hitboxW: 5,
+	magnetW: 10,
 	minEnterAngle: 0.6,
 	minComboAngle: 0.4,
 	sparkCpt: 3,
@@ -14129,6 +15326,7 @@ var railGlobalConfig = {
 	superTurboCpt: 25,
 	miniTurboTime: 15,
 	superTurboTime: 30,
+	superTurboExitTime: 15,
 	boostW: 22,
 	boostH: 22,
 	boostR: 63/22,
@@ -14173,7 +15371,9 @@ function inRail(aX,aY,aZ, iX,iY,iZ, aZ0,aR,aS, previousRail) {
 			minAngleSimilarity = railGlobalConfig.minComboAngle;
 		else if (aS < railGlobalConfig.idleSpeed)
 			minAngleSimilarity = railGlobalConfig.minIdleAngle;
-		var nRes = getGrindingLine(aX,aY,aZ,aZ0,aR,iX,iY, oRail, railGlobalConfig.hitboxW,minAngleSimilarity);
+		var isAirborneKart = iZ && (aR != null) && !previousRail;
+		var hitboxW = isAirborneKart ? railGlobalConfig.magnetW : railGlobalConfig.hitboxW;
+		var nRes = getGrindingLine(aX,aY,aZ,aZ0,aR,iX,iY, oRail, hitboxW,minAngleSimilarity);
 		if (nRes && (!res || (nRes.d2 < res.d2))) {
 			res = nRes;
 			var iZ1 = oRailProps.z0 && getPointHeight(oRailProps.z0);
@@ -14418,12 +15618,12 @@ var challengeRules = {
 				addChallengeHud("items", {
 					title: toLanguage("Items","Objets"),
 					value: clLocalVars.nbItems,
-					out_of: clLocalVars.totalItems
+					out_of: scope.nb || clLocalVars.totalItems
 				});
 			});
 		},
 		"success": function(scope) {
-			if (clLocalVars.nbItems >= clLocalVars.totalItems)
+			if (clLocalVars.nbItems >= (scope.nb || clLocalVars.totalItems))
 				return true;
 		}
 	},
@@ -14704,12 +15904,16 @@ var challengeRules = {
 	},
 	"game_mode": {
 		"success": function(scope) {
+			if (scope.value == KNOCKOUT_GAME_MODE)
+				return isKnockoutRaceMatching(scope);
 			var courseValues = ['VS','CM'];
 			return (course == courseValues[scope.value]);
 		}
 	},
 	"game_mode_cup": {
 		"success": function(scope) {
+			if (scope.value == KNOCKOUT_GAME_MODE)
+				return isKnockoutRaceMatching(scope);
 			var courseValues = ['GP','VS'];
 			return (course == courseValues[scope.value]);
 		}
@@ -14835,6 +16039,11 @@ var challengeRules = {
 			return true;
 		}
 	},
+	"avoid_boomerang_break": {
+		"success": function(scope) {
+			return !clLocalVars.boomerangBreak;
+		}
+	},
 	"no_item": {
 		"success": function(scope) {
 			return !clLocalVars.itemsUsed;
@@ -14907,6 +16116,30 @@ var challengeRules = {
 		"success": function(scope, ruleVars) {
 			if (ruleVars)
 				return !ruleVars.hit;
+		}
+	},
+	"avoid_offroads": {
+		"initLocalVars": function(scope) {
+			if (!clLocalVars.offroadsHit)
+				clLocalVars.offroadsHit = {};
+		},
+		"success": function(scope) {
+			var anyOffroad = true;
+			for (var key in scope.value) {
+				anyOffroad = false;
+				if (clLocalVars.offroadsHit[key])
+					return false;
+			}
+			if (anyOffroad) {
+				for (var key in clLocalVars.offroadsHit)
+					return false;
+			}
+			return true;
+		}
+	},
+	"no_rails": {
+		"success": function(scope) {
+			return !clLocalVars.railed;
 		}
 	},
 	"avoid_walls": {
@@ -15461,7 +16694,11 @@ function addCreationChallenges(type,cid) {
 			var challenge = challengesList[i];
 			if (challenge.succeeded && (challenge !== clSelected))
 				continue;
+			if (challenge.isOverride && (challenge !== clSelected))
+				continue;
 			var challengeData = challenge.data;
+			if (knockoutState && !isKnockoutChallenge(challengeData))
+				continue;
 			var challengeVerifType = challengeRules[challengeData.goal.type].verify;
 			challengesForCircuit[challengeVerifType].push(challenge);
 			var chRules = listChallengeRules(challengeData);
@@ -15479,6 +16716,20 @@ function addCreationChallenges(type,cid) {
 			}
 		}
 	}
+}
+function isKnockoutChallenge(challengeData) {
+	var chRules = listChallengeRules(challengeData);
+	for (var i=0;i<chRules.length;i++) {
+		var chRule = chRules[i];
+		if (((chRule.type === "game_mode") || (chRule.type === "game_mode_cup")) && (chRule.value == KNOCKOUT_GAME_MODE))
+			return true;
+	}
+	return false;
+}
+function isKnockoutRaceMatching(scope) {
+	if ((course != "VS") || !knockoutState || (knockoutState.elims != (scope.elims||0)) || (knockoutState.interval != (scope.interval||1)))
+		return false;
+	return !!oMap.sections || (oMap.tours == getKnockoutLaps(scope.laps));
 }
 function listChallengeRules(challengeData) {
 	var res = challengeData.constraints.slice(0);
@@ -15535,9 +16786,11 @@ function isSameDistrib(d1,d2) {
 function reinitLocalVars() {
 	clLocalVars = {
 		drifted: false,
+		railed: false,
 		revDrifted: false,
 		stunted: false,
 		itemsGot: false,
+		boomerangBreak: false,
 		itemsUsed: false,
 		falls: 0,
 		jumps: 0,
@@ -15593,7 +16846,7 @@ function challengeCheck(verifType, events) {
 		if (clLocalVars.isSetup && (challenge !== clSelected))
 			continue;
 		var chRules = listChallengeRules(challenge.data);
-		var status = challengeRulesSatisfied(challenge,chRules);
+		var status = (clLocalVars.knockedOut && (verifType === "end_game")) ? false : challengeRulesSatisfied(challenge,chRules);
 		if (status) {
 			var challengeGoal = challenge.data.goal;
 			var postSuccess = challengeRules[challengeGoal.type].post_success;
@@ -15661,7 +16914,7 @@ function challengeRuleSatisfied(challenge,rule) {
 }
 function challengeSucceeded(challenge) {
 	if (challenge.succeeded && (challenge !== clSelected)) return;
-	var wasSucceeded = challenge.succeeded;
+	var wasSucceeded = false;//challenge.succeeded;
 	challenge.succeeded = true;
 	if (clSelected == challenge) {
 		clSelected = undefined;
@@ -15677,6 +16930,8 @@ function challengeSucceeded(challenge) {
 		return;
 	}
 	var challengePayload = "id="+challenge.id;
+	if ("active" !== challenge.status)
+		challengePayload += challengesCollabParam();
 	xhr("trackStats.php", "stats="+encodeURIComponent(getRecordStats(challengePayload)), function(res) {
 		if (res != 1)
 			return false;
@@ -16015,7 +17270,7 @@ window.publishChallenge = function(id) {
 					if (creationChallenges.main)
 						openChallengeEditor();
 					else
-						document.location.href = "challenges.php?cl="+creationChallenges.id;
+						document.location.href = "challenges.php?cl="+creationChallenges.id+challengesCollabParam();
 				}
 			}
 		}
@@ -16033,7 +17288,7 @@ function showClSelectedPopup() {
 		'</div>'+
 		'<div class="clselected-ctn">'+
 			'<div>\u2714</div>'+
-			'<div><strong>'+ toLanguage('Challenge selected :','Défi sélectionné:') +'</strong> '+ (clSelected.name || clSelected.description.main) +'</div>'+
+			'<div><strong>'+ toLanguage('Challenge selected:','Défi sélectionné :') +'</strong> '+ (clSelected.name || clSelected.description.main) +'</div>'+
 		'</div>';
 	$popup.querySelector(".clselected-close a").onclick = function() {
 		document.body.removeChild($popup);
@@ -16222,7 +17477,8 @@ var itemDistributions = {
 			"carapace": 4,
 			"carapacerouge": 7,
 			"bobomb": 2,
-			"bananeX3": 1
+			"bananeX3": 1,
+			"boomerang": 2
 		}, {
 			"carapace": 1,
 			"bobomb": 2,
@@ -16230,7 +17486,8 @@ var itemDistributions = {
 			"carapaceX3": 2,
 			"banane": 1,
 			"fauxobjet": 1,
-			"carapacerouge": 4
+			"carapacerouge": 4,
+			"boomerang": 3
 		}, {
 			"carapacerougeX3": 1,
 			"carapacerouge": 2,
@@ -16252,12 +17509,14 @@ var itemDistributions = {
 			"bananeX3": 1,
 			"carapacerouge": 12,
 			"carapace": 6,
-			"bobomb": 4
+			"bobomb": 4,
+			"boomerang": 4
 		}, {
 			"carapacerouge": 8,
 			"carapace": 5,
 			"bobomb": 4,
-			"carapaceX3": 3
+			"carapaceX3": 3,
+			"boomerang": 4
 		}, {
 			"carapacerouge": 7,
 			"carapacebleue": 4,
@@ -16268,7 +17527,7 @@ var itemDistributions = {
 			"champior": 1,
 			"champiX3": 1,
 			"bloops": 1,
-			"pow": 0
+			"pow": 1
 		}]
 	}, {
 		name: toLanguage("Shells", "Carapaces"),
@@ -16344,12 +17603,14 @@ var itemDistributions = {
 			"carapaceX3": 6,
 			"carapacerouge": 5,
 			"bobomb": 3,
-			"bloops": 2
+			"bloops": 2,
+			"boomerang": 3
 		}, {
 			"champi": 8,
 			"carapacerouge": 6,
 			"bobomb": 3,
-			"champiX3": 2
+			"champiX3": 2,
+			"boomerang": 3
 		}, {
 			"bobomb": 4,
 			"champi": 5,
@@ -16357,6 +17618,7 @@ var itemDistributions = {
 			"champiX3": 3,
 			"carapacerougeX3": 3,
 			"pow": 1,
+			"boomerang": 4
 		}, {
 			"champi": 8,
 			"carapacerougeX3": 7,
@@ -16423,18 +17685,21 @@ var itemDistributions = {
 			"champi": 3,
 			"poison": 4,
 			"bobomb": 8,
-			"bloops": 2
+			"bloops": 2,
+			"boomerang": 8
 		}, {
 			"carapacerouge": 12,
 			"champi": 4,
-			"bobomb": 8
+			"bobomb": 8,
+			"boomerang": 8
 		}, {
 			"carapacerouge": 8,
 			"champi": 5,
 			"bobomb": 6,
 			"champiX3": 1,
 			"carapacerougeX3": 6,
-			"pow": 2
+			"pow": 2,
+			"boomerang": 8
 		}, {
 			"champi": 4,
 			"champiX3": 3,
@@ -16721,20 +17986,31 @@ function handleDecorHit(i,type, lMap) {
 		challengeCheck("each_decor_hit");
 	}
 }
-function touche_banane(iX, iY, iP) {
-	if (!iP) iP = [];
-	for (var i=0;i<items["banane"].length;i++) {
-		var oBox = items["banane"][i];
-		if ((iP.indexOf(oBox) == -1) && !oBox.z) {
-			const size = 4;
-			if (iX > oBox.x-size && iX < oBox.x+size && iY > oBox.y-size && iY < oBox.y+size) {
-				if (itemInteractionsDisabled(oBox)) continue;
+function touche_banane(posX, posY, ignore, movementX, movementY) {
+	if (!ignore)
+		ignore = [];
+
+	const size = 4;
+
+	for (let i = 0; i < items.banane.length; i++) {
+		const oBox = items.banane[i];
+		if (itemInteractionsDisabled(oBox))
+			continue;
+
+		const rect = [oBox.x - size, oBox.y - size, size * 2, size * 2];
+
+		if ((ignore.indexOf(oBox) == -1) && oBox.z === 0) {
+			const inHitbox = pointInRectangle(posX, posY, rect);
+			const crossHitbox = movementX !== undefined && movementY !== undefined ? pointCrossRectangle(posX, posY, movementX, movementY, rect) : false;
+
+			if (inHitbox || crossHitbox) {
 				handleHit(oBox);
-				detruit(oBox,isHitSound(oBox));
-				return (collisionTeam!=oBox.team);
+				detruit(oBox, isHitSound(oBox));
+				return (collisionTeam !== oBox.team);
 			}
 		}
 	}
+
 	return false;
 }
 function touche_poison(iX, iY, iP) {
@@ -16794,23 +18070,34 @@ function touche_fauxobjet(iX, iY, iP) {
 	return false;
 }
 
-function touche_cverte(iX, iY, iP) {
-	if (!iP) iP = [];
-	for (var i=0;i<items["carapace"].length;i++) {
-		var oBox = items["carapace"][i];
-		if ((iP.indexOf(oBox) == -1) && !oBox.z) {
-			if (touche_cverte_aux(iX,iY, oBox))
-				return (collisionTeam!=oBox.team);
+function touche_cverte(posX, posY, ignore, movementX, movementY) {
+	if (!ignore)
+		ignore = [];
+
+	for (let i = 0; i < items.carapace.length; i++) {
+		const oBox = items.carapace[i];
+
+		if ((ignore.indexOf(oBox) == -1) && oBox.z === 0) {
+			if (touche_cverte_aux(posX, posY, oBox, movementX, movementY))
+				return (collisionTeam !== oBox.team);
 		}
 	}
+
 	return false;
 }
-function touche_cverte_aux(iX,iY, oBox) {
+function touche_cverte_aux(posX, posY, oBox, movementX, movementY) {
+	if (itemInteractionsDisabled(oBox))
+		return false;
+
 	const size = 4;
-	if (iX > oBox.x-size && iX < oBox.x+size && iY > oBox.y-size && iY < oBox.y+size) {
-		if (itemInteractionsDisabled(oBox)) return false;
+	const rect = [oBox.x - size, oBox.y - size, size * 2, size * 2];
+
+	const inHitbox = pointInRectangle(posX, posY, rect);
+	const crossHitbox = movementX !== undefined && movementY !== undefined ? pointCrossRectangle(posX, posY, movementX, movementY, rect) : false;
+
+	if (inHitbox || crossHitbox) {
 		handleHit(oBox);
-		detruit(oBox,isHitSound(oBox));
+		detruit(oBox, isHitSound(oBox));
 		return true;
 	}
 	return false;
@@ -16834,15 +18121,19 @@ function touche_cverte_future(iX, iY, iP) {
 	return false;
 }
 
-function touche_crouge(iX, iY, iP) {
-	if (!iP) iP = [];
-	for (var i=0;i<items["carapace-rouge"].length;i++) {
-		var oBox = items["carapace-rouge"][i];
-		if ((iP.indexOf(oBox) == -1)) {
-			if (touche_crouge_aux(iX,iY, oBox))
-				return (collisionTeam!=oBox.team);
+function touche_crouge(posX, posY, ignore, movementX, movementY) {
+	if (!ignore)
+		ignore = [];
+
+	for (let i = 0; i < items["carapace-rouge"].length; i++) {
+		const oBox = items["carapace-rouge"][i];
+
+		if ((ignore.indexOf(oBox) == -1)) {
+			if (touche_crouge_aux(posX, posY, oBox, movementX, movementY))
+				return (collisionTeam !== oBox.team);
 		}
 	}
+	
 	return false;
 }
 function touche_crouge_future(iX, iY, iP) {
@@ -16858,15 +18149,22 @@ function touche_crouge_future(iX, iY, iP) {
 	}
 	return false;
 }
-function touche_crouge_aux(iX,iY, oBox) {
-	var isHitbox = ((oBox.owner == -1) || (oBox.aipoint == -2));
+function touche_crouge_aux(posX, posY, oBox, movementX, movementY) {
+	if (itemInteractionsDisabled(oBox))
+		return false;
+
 	const size = 4;
-	if (isHitbox ? (iX > oBox.x-size && iX < oBox.x+size && iY > oBox.y-size && iY < oBox.y+size) : (iX == oBox.x && iY == oBox.y && oBox.z < 1.2)) {
-		if (itemInteractionsDisabled(oBox)) return false;
+	const rect = [oBox.x - size, oBox.y - size, size * 2, size * 2];
+	const isHitbox = ((oBox.owner === -1) || (oBox.aipoint === -2));
+	const inHitbox = isHitbox ? pointInRectangle(posX, posY, rect) : (posX === oBox.x && posY === oBox.y && oBox.z < 1.2);
+	const crossHitbox = movementX !== undefined && movementY !== undefined ? pointCrossRectangle(posX, posY, movementX, movementY, rect) : false;
+
+	if (inHitbox || crossHitbox) {
 		handleHit(oBox);
 		detruit(oBox,isHitSound(oBox));
 		return true;
 	}
+
 	return false;
 }
 function touche_bobomb(iX, iY, iP, opts) {
@@ -16875,9 +18173,10 @@ function touche_bobomb(iX, iY, iP, opts) {
 		var oBox = items["bobomb"][i];
 		if (!oBox.z && (iP.indexOf(oBox) == -1)) {
 			if (oBox.theta != -1) {
+				// put on track / thrown
 				if (touche_bobomb_aux(iX,iY, oBox, opts)) {
 					if (oBox.cooldown <= 0) {
-						var res = (collisionTeam!=oBox.team) ? (oBox.cooldown < -5 ? 42 : 84):false;
+						var res = (collisionTeam!=oBox.team) ? (oBox.cooldown < -5 ? 20 : 62):false;
 						if (res) handleHit(oBox);
 						return res;
 					}
@@ -16886,9 +18185,13 @@ function touche_bobomb(iX, iY, iP, opts) {
 						if (isOnline)
 							syncItems.push(oBox);
 					}
+
+					if (opts && opts.isBoomerang)
+						return true;
 				}
 			}
 			else {
+				// trailed
 				const size = 5;
 				if (iX > oBox.x-size && iX < oBox.x+size && iY > oBox.y-size && iY < oBox.y+size) {
 					for (j=0;j<aKarts.length;j++) {
@@ -16926,7 +18229,7 @@ function touche_cbleue(iX, iY) {
 	for (var i=0;i<items["carapace-bleue"].length;i++) {
 		var oBox = items["carapace-bleue"][i];
 		if (touche_cbleue_aux(iX,iY, oBox)) {
-			var res = (collisionTeam!=oBox.team) ? (oBox.cooldown < -5 ? 42 : 84):false;
+			var res = (collisionTeam!=oBox.team) ? (oBox.cooldown < -5 ? 20 : 62):false;
 			if (res) handleHit(oBox);
 			return res;
 		}
@@ -16934,7 +18237,7 @@ function touche_cbleue(iX, iY) {
 	for (var i=0;i<items["carapace-noire"].length;i++) {
 		var oBox = items["carapace-noire"][i];
 		if (touche_cbleue_aux(iX,iY, oBox)) {
-			var res = (collisionTeam!=oBox.team) ? (oBox.cooldown < -5 ? 42 : 84):false;
+			var res = (collisionTeam!=oBox.team) ? (oBox.cooldown < -5 ? 20 : 62):false;
 			if (res) handleHit(oBox);
 			return res;
 		}
@@ -16952,17 +18255,65 @@ function touche_cbleue_aux(iX,iY, oBox) {
 	return false;
 }
 
+function touche_boomerang(pos, movement, toIgnore, ownerId, breakBoomerangHit, hitStarOrBill) {
+	toIgnore ??= [];
+
+	for (let i = 0; i < items.boomerang.length; i++) {
+		const boomerang = items.boomerang[i];
+
+		if (boomerang.owner === ownerId || toIgnore.includes(boomerang))
+			continue;
+
+		const hitOtherBoomerang = touche_boomerang_aux(pos, movement, boomerang);
+		
+		if (hitOtherBoomerang) {
+			const res = collisionTeam !== boomerang.team;
+
+			// destroy this boomerang if hit a player in star / bill
+			if (hitStarOrBill)
+				detruit(boomerang);
+
+			// if another boomerang is hit, destroy it
+			if (breakBoomerangHit)
+				detruit(hitOtherBoomerang);
+
+			return res;
+		}
+	}
+
+	return false;
+}
+
+function touche_boomerang_aux(pos, movement, boomerang) {
+	if (itemInteractionsDisabled(boomerang))
+		return false;
+
+	const size = 6;
+	const rect = [boomerang.x - size, boomerang.y - size, size * 2, size * 2];
+	const inHitbox = pointInRectangle(pos.x, pos.y, rect);
+	const crossHitbox = movement ? pointCrossRectangle(pos.x, pos.y, movement.x, movement.y, rect) : false;
+	const inHeight = pos.z === null ? true : Math.abs(boomerang.z - pos.z) < 5;
+
+	if (inHeight && (inHitbox || crossHitbox)) {
+		handleHit(boomerang);
+		return boomerang;
+	}
+
+	return false;
+}
+
 function powCpuDodge(oKart) {
 	let dodgeZ = oKart.z;
+	let kartDif = oKart.difficulty != null ? oKart.difficulty : iDificulty;
 
 	if (!oKart.jumped) {
-		let n = Math.pow(2, -(iDificulty - 4)) * 0.5;
+		let n = Math.pow(2, -(kartDif - 4)) * 0.5;
 
 		if (Math.random() < n)
 			return;
 
 		else {
-			dodgeZ = 1 - n + Math.random() * (iDificulty / 12);
+			dodgeZ = 1 - n + Math.random() * (kartDif / 12);
 			if (dodgeZ < 0) dodgeZ = 0.1;
 			else if (dodgeZ > 1) dodgeZ = 1;
 		}
@@ -16979,7 +18330,7 @@ function hopKart(oKart, height = 1) {
 
 function powEffect(i, oKart, fSprite) {
 	let fullHit = oKart.z == 0;
-	let spinPower = fullHit ? 62 : Math.floor(Math.abs((oKart.z - 1.2) * 25) + 20);
+	let spinPower = fullHit ? 42 : Math.floor(Math.abs((oKart.z - 1.2) * 25) + 20);
 	if (spinPower % 2 === 1) spinPower++;
 
 	oKart.spin(spinPower);
@@ -17215,8 +18566,338 @@ function railTrick(oKart) {
 	oKart.rail.shiftSince = 0;
 }
 
+var knockoutState = null;
+var KNOCKOUT_GAME_MODE = 2;
+function getKnockoutSettings() {
+	if (!knockoutAvailable || isOnline || (course != "VS"))
+		return null;
+	if (clSelected)
+		return (clSelected.autoset && clSelected.autoset.knockoutSettings) || null;
+	return selectedKnockout;
+}
+function applyKnockoutLaps() {
+	if (oMap.trackTours === undefined)
+		oMap.trackTours = oMap.tours;
+	oMap.tours = oMap.trackTours;
+	var settings = getKnockoutSettings();
+	if (!settings || oMap.sections)
+		return;
+	oMap.tours = getKnockoutLaps(settings.laps);
+}
+function getKnockoutLaps(laps) {
+	if (laps)
+		return laps;
+	return (oMap.trackTours < 2) ? 3 : oMap.trackTours;
+}
+function getKnockoutGateLaps(nbLaps, interval) {
+	var res = [];
+	for (var lap=interval;lap<nbLaps;lap+=interval)
+		res.push(lap);
+	return res;
+}
+function getKnockoutSchedule(nbKarts, nbGates, elimsPerLap) {
+	var res = [];
+	if ((nbGates < 1) || (nbKarts < 3))
+		return res;
+	if (elimsPerLap) {
+		var remaining = nbKarts;
+		for (var i=0;i<nbGates;i++) {
+			var elims = Math.max(0, Math.min(elimsPerLap, remaining-2));
+			res.push(elims);
+			remaining -= elims;
+		}
+		while (res.length && !res[res.length-1])
+			res.pop();
+	}
+	else {
+		var nbFinalists = Math.max(2, Math.round(nbKarts/(nbGates+1)));
+		var elimsLeft = nbKarts-nbFinalists;
+		for (var i=0;i<nbGates;i++) {
+			var elims = Math.ceil(elimsLeft/(nbGates-i));
+			res.push(elims);
+			elimsLeft -= elims;
+		}
+	}
+	return res;
+}
+function initKnockout() {
+	knockoutState = null;
+	removeKnockoutHud();
+	var settings = getKnockoutSettings();
+	if (!settings)
+		return;
+	var gateLaps = getKnockoutGateLaps(oMap.tours, settings.interval || 1);
+	var schedule = getKnockoutSchedule(aKarts.length, gateLaps.length, settings.elims);
+	gateLaps.length = schedule.length;
+	var totalElims = 0;
+	for (var i=0;i<schedule.length;i++)
+		totalElims += schedule[i];
+	if (!totalElims)
+		return;
+	var survivors = [], qualified = [];
+	var remaining = aKarts.length;
+	for (var i=0;i<schedule.length;i++) {
+		remaining -= schedule[i];
+		survivors.push(remaining);
+		qualified.push([]);
+	}
+	knockoutState = {
+		elims: settings.elims,
+		interval: settings.interval || 1,
+		gateLaps: gateLaps,
+		survivors: survivors,
+		qualified: qualified,
+		pendingGates: [],
+		fadingKarts: [],
+		playersOut: [],
+		flashFrames: 0
+	};
+	for (var i=0;i<oPlayers.length;i++)
+		createKnockoutHud(i);
+}
+function getKnockoutCutoff(oKart) {
+	for (var i=0;i<knockoutState.gateLaps.length;i++) {
+		if (knockoutState.gateLaps[i] >= oKart.tours)
+			return knockoutState.survivors[i];
+	}
+	return null;
+}
+function knockoutGateCrossed(oKart) {
+	var gateId = knockoutState.gateLaps.indexOf(oKart.tours-1);
+	if (gateId == -1)
+		return;
+	var gateQualified = knockoutState.qualified[gateId];
+	if (gateQualified.length >= knockoutState.survivors[gateId])
+		return;
+	gateQualified.push(oKart);
+	if (gateQualified.length == knockoutState.survivors[gateId])
+		knockoutState.pendingGates.push(gateId);
+}
+function getNbRacingKarts() {
+	if (!knockoutState)
+		return aKarts.length;
+	var res = 0;
+	for (var i=0;i<aKarts.length;i++) {
+		if (!aKarts[i].knockedOut)
+			res++;
+	}
+	return res;
+}
+function isAnyScreenPlayerRacing() {
+	for (var i=0;i<oPlayers.length;i++) {
+		var oPlayer = oPlayers[i];
+		if (kartIsPlayer(oPlayer) && !oPlayer.loose && (oPlayer.tours <= oMap.tours))
+			return true;
+	}
+	return false;
+}
+function handleKnockout() {
+	if (!knockoutState)
+		return;
+	if (knockoutState.pendingGates.length && isAnyScreenPlayerRacing()) {
+		var aRankScores = getRankScores();
+		while (knockoutState.pendingGates.length) {
+			var gateId = knockoutState.pendingGates.shift();
+			var gateQualified = knockoutState.qualified[gateId];
+			var eliminatedIds = [];
+			for (var i=0;i<aKarts.length;i++) {
+				if (!aKarts[i].loose && (gateQualified.indexOf(aKarts[i]) == -1))
+					eliminatedIds.push(i);
+			}
+			eliminatedIds.sort(function(i,j) {
+				return aRankScores[j]-aRankScores[i];
+			});
+			var nbSurvivors = knockoutState.survivors[gateId];
+			for (var i=0;i<eliminatedIds.length;i++)
+				eliminateKart(eliminatedIds[i], nbSurvivors+i+1, nbSurvivors);
+			if (eliminatedIds.length) {
+				knockoutState.flashFrames = 25;
+				knockoutState.lastEliminated = eliminatedIds.length;
+				playKnockoutSound();
+			}
+		}
+	}
+	fadeKnockedOutKarts();
+	updateKnockoutHud();
+	for (var i=0;i<knockoutState.playersOut.length;i++) {
+		var playerOut = knockoutState.playersOut[i];
+		playerOut.frames--;
+		if (playerOut.frames <= 0) {
+			knockoutState.playersOut.splice(i,1);
+			i--;
+			removeKnockoutBanner(playerOut.getId);
+			if (!finishing)
+				handlePlayerFinish(playerOut.getId, playerOut.time, getCurrentLMap(getCurrentLapId(aKarts[playerOut.getId])));
+		}
+	}
+}
+function eliminateKart(getId, place, nbSurvivors) {
+	var oKart = aKarts[getId];
+	endKnockedOutPowerups(oKart);
+	supprArme(getId);
+	deleteUsingItems(oKart);
+	oKart.loose = true;
+	oKart.knockedOut = true;
+	oKart.koPlace = place;
+	oKart.place = place;
+	oKart.speed = 0;
+	oKart.speedinc = 0;
+	oKart.rotinc = 0;
+	oKart.rotincdir = 0;
+	if (kartIsPlayer(oKart)) {
+		var sID = getScreenPlayerIndex(getId);
+		if (strPlayer.length == 1)
+			clLocalVars.knockedOut = true;
+		stopDrifting(getId);
+		document.getElementById("infoPlace"+sID).innerHTML = place;
+		showKnockoutBanner(sID, nbSurvivors);
+		if (iSfx && !isAnyPlayerRacing()) {
+			var goalSound = playSoundEffect("musics/events/goal.mp3");
+			goalSound.className = "";
+			knockoutState.goalPlayed = true;
+		}
+		knockoutState.playersOut.push({getId: getId, time: Math.round(timer*SPF), frames: 28});
+	}
+	else
+		knockoutState.fadingKarts.push({kart: oKart, opacity: 1});
+}
+function endKnockedOutPowerups(oKart) {
+	if (!oKart.etoile && !oKart.megachampi && !oKart.billball)
+		return;
+	resetPowerup(oKart);
+	oKart.billball = 0;
+	delete oKart.billjump;
+	delete oKart.billball0;
+	oKart.size = 1;
+	if (!oKart.cannon)
+		oKart.z = 0;
+	for (var i=0;i<strPlayer.length;i++) {
+		oKart.sprite[i].img.src = getSpriteSrc(oKart.personnage);
+		resumeSpriteSize(oKart.sprite[i]);
+	}
+	updateProtectFlag(oKart);
+}
+function fadeKnockedOutKarts() {
+	for (var i=0;i<knockoutState.fadingKarts.length;i++) {
+		var fading = knockoutState.fadingKarts[i];
+		var oKart = fading.kart;
+		fading.opacity -= 0.1;
+		var hidden = (fading.opacity <= 0);
+		for (var j=0;j<strPlayer.length;j++) {
+			oKart.sprite[j].div.style.opacity = hidden ? 0 : fading.opacity;
+			oKart.driftSprite[j].div.style.opacity = hidden ? 0 : fading.opacity;
+			if (hidden) {
+				oKart.sprite[j].img.style.display = "none";
+				oKart.driftSprite[j].img.style.display = "none";
+				if (oKart.marker)
+					oKart.marker.div[j].style.display = "none";
+			}
+		}
+		if (hidden) {
+			knockoutState.fadingKarts.splice(i,1);
+			i--;
+		}
+	}
+}
+function isAnyPlayerRacing() {
+	for (var i=0;i<oPlayers.length;i++) {
+		if (kartIsPlayer(oPlayers[i]) && !oPlayers[i].loose)
+			return true;
+	}
+	return false;
+}
+function playKnockoutSound() {
+	if (iSfx && !finishing && isAnyPlayerRacing())
+		playSoundEffect("musics/events/spin.mp3");
+}
+function createKnockoutHud(sID) {
+	var oCompteur = document.getElementById("compteur"+sID);
+	if (!oCompteur)
+		return;
+	var oHud = document.getElementById("knockoutHud"+sID);
+	if (!oHud) {
+		oHud = document.createElement("div");
+		oHud.id = "knockoutHud"+sID;
+		oHud.style.position = "absolute";
+		oHud.style.fontWeight = "bold";
+		oHud.style.whiteSpace = "nowrap";
+		var shadowShift = Math.max(1,Math.round(iScreenScale/6)) +"px";
+		oHud.style.textShadow = "-"+shadowShift+" 0 black, 0 "+shadowShift+" black, "+shadowShift+" 0 black, 0 -"+shadowShift+" black";
+		oCompteur.parentNode.appendChild(oHud);
+	}
+	oHud.style.left = oCompteur.style.left;
+	oHud.style.bottom = Math.round(iScreenScale*3) +"px";
+	oHud.style.fontSize = Math.round(iScreenScale*2.1) +"px";
+	oHud.style.display = "";
+	oHud.dataset.placeColor = document.getElementById("infoPlace"+sID).style.color;
+}
+function updateKnockoutHud() {
+	for (var i=0;i<oPlayers.length;i++) {
+		var oHud = document.getElementById("knockoutHud"+i);
+		if (!oHud)
+			continue;
+		var oKart = oPlayers[i];
+		var $infoPlace = document.getElementById("infoPlace"+i);
+		var cutoff = getKnockoutCutoff(oKart);
+		var html, color = "#FFF";
+		if (oKart.knockedOut)
+			html = "";
+		else if (knockoutState.flashFrames > 0) {
+			html = toLanguage(knockoutState.lastEliminated +" knocked out!", knockoutState.lastEliminated +" éliminé"+ (knockoutState.lastEliminated>1 ? "s":"") +" !");
+			color = "#F84";
+		}
+		else if (cutoff)
+			html = toLanguage("Be "+ toPlace(cutoff) +" or better!", "Visez le top "+ cutoff +" !");
+		else
+			html = toLanguage("Aim for first!", "Visez la 1<sup>re</sup> place !");
+		oHud.innerHTML = html;
+		oHud.style.color = color;
+		var inDanger = !oKart.knockedOut && cutoff && (oKart.place > cutoff);
+		$infoPlace.style.color = (inDanger || oKart.knockedOut) ? "#F33" : oHud.dataset.placeColor;
+	}
+	if (knockoutState.flashFrames > 0)
+		knockoutState.flashFrames--;
+}
+function showKnockoutBanner(sID, nbSurvivors) {
+	var oBanner = document.createElement("div");
+	oBanner.id = "knockoutBanner"+sID;
+	oBanner.style.position = "absolute";
+	oBanner.style.left = (sID*(iWidth*iScreenScale+2)) +"px";
+	oBanner.style.top = Math.round(iScreenScale*12) +"px";
+	oBanner.style.width = (iWidth*iScreenScale) +"px";
+	oBanner.style.textAlign = "center";
+	oBanner.style.zIndex = 20000;
+	var oTitle = document.createElement("div");
+	oTitle.style.fontSize = (iScreenScale*8) +"px";
+	oTitle.style.color = "#F80";
+	oTitle.innerHTML = toLanguage("FINISH!", "TERMIN&Eacute; !");
+	oBanner.appendChild(oTitle);
+	var oMessage = document.createElement("div");
+	oMessage.style.fontSize = Math.round(iScreenScale*4.5+10) +"px";
+	oMessage.style.color = "#FF0";
+	oMessage.innerHTML = toLanguage("You weren't in the top "+ nbSurvivors +".", "Vous n'étiez pas dans le top "+ nbSurvivors +".");
+	oBanner.appendChild(oMessage);
+	$mkScreen.appendChild(oBanner);
+}
+function removeKnockoutBanner(getId) {
+	var oBanner = document.getElementById("knockoutBanner"+getScreenPlayerIndex(getId));
+	if (oBanner)
+		oBanner.parentNode.removeChild(oBanner);
+}
+function removeKnockoutHud() {
+	for (var i=0;i<2;i++) {
+		var oHud = document.getElementById("knockoutHud"+i);
+		if (oHud)
+			oHud.parentNode.removeChild(oHud);
+		var oBanner = document.getElementById("knockoutBanner"+i);
+		if (oBanner)
+			oBanner.parentNode.removeChild(oBanner);
+	}
+}
 function getRankScore(oKart) {
 	if (course != "BB") {
+		if (oKart.knockedOut)
+			return -1e9-oKart.koPlace;
 		var lapId = getCurrentLapId(oKart);
 		var lMap = getCurrentLMap(lapId);
 		var dest = oKart.demitours+1;
@@ -17657,12 +19338,14 @@ function resetDatas() {
 	}
 	if (onlineSpectatorId)
 		payload.spectator = onlineSpectatorId;
+	var responseReceived = false;
 	fetch('api/reload.php', {
 		method: 'post',
 		body: JSON.stringify(payload)
 	}).then(function(response) {
 		return response.json();
 	}).then(function(rCode) {
+		responseReceived = true;
 		if (rCode != -1) {
 			refreshDatas = true;
 			var oCodes = rCode[1];
@@ -17901,7 +19584,9 @@ function resetDatas() {
 						if (oItemId != -1) {
 							oKart.using.splice(oItemId,1);
 							uItem.lapId = getCurrentLapId(oKart);
-							if (!oKart.using.length)
+							if (oKart.using.length)
+								updateUsingItemsHud(oKart);
+							else
 								consumeItemIfDouble(j);
 						}
 					}
@@ -17938,7 +19623,9 @@ function resetDatas() {
 			connecte = rCode[2];
 			if (rCode[3]) {
 				refreshDatas = false;
+				if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("raceEnd", {race: iRaceCount, online: true, ranking: rCode[3].map(function(p) { return p[0]; })});
 				function displayRankings() {
+					if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "results"});
 					var oPlayer = getPlayerAtScreen(0);
 					if (course == "BB") {
 						oPlayer.arme = false;
@@ -18055,7 +19742,7 @@ function resetDatas() {
 								oContinue.focus()
 						}, 500);
 
-						setTimeout(function(){if(forceClic2)continuer();}, 5000);
+						setTimeout(function(){if(forceClic2)continuer();}, (typeof MK_DEV !== "undefined" && MK_DEV ? mkDevTime(5000):5000));
 						oContinue.onclick = function() {
 							forceClic2 = false;
 							hadInputDuringRace = true;
@@ -18067,7 +19754,7 @@ function resetDatas() {
 						hadInputDuringRace = true;
 						updateTable();
 					};
-					setTimeout(function(){if(forceClic)updateTable();}, 5000);
+					setTimeout(function(){if(forceClic)updateTable();}, (typeof MK_DEV !== "undefined" && MK_DEV ? mkDevTime(5000):5000));
 
 					oTd.appendChild(oContinue);
 					oTr.appendChild(oTd);
@@ -18148,6 +19835,8 @@ function resetDatas() {
 		}
 	}).catch(function(e) {
 		console.error(e);
+		if (responseReceived)
+			logGameError(e);
 		if (!refreshDatas) {
 			refreshDatas = true;
 			for (var i=aSyncItems.length-1;i>=0;i--)
@@ -18169,7 +19858,7 @@ function resetFall(oKart) {
 }
 
 function loseBall(i) {
-	if (course == "BB") {
+	if (course == "BB" && !aKarts[i].autoplay) {
 		var lg = aKarts[i].ballons.length-1;
 		if (!aKarts[i].tourne && aKarts[i].ballons[lg]) {
 			popBalloon(aKarts[i]);
@@ -18194,6 +19883,222 @@ function showTimer(timeMS) {
 		timerElements[i].textContent = tps;
 }
 
+function handlePlayerFinish(getId, lapTimer, lMap) {
+	var oKart = aKarts[getId];
+	var nbjoueurs = aKarts.length;
+	timerMS = lapTimer;
+	showTimer(timerMS * (oKart.autoplay ? 67 : 1));
+
+	if (course != "CM")
+		document.getElementById("infoPlace"+getId).innerHTML = oKart.place;
+	while (oKart.using.length) {
+		var aMusic = bMusic, aSfx = iSfx;
+		bMusic = false;
+		iSfx = false;
+		arme(getId);
+		bMusic = aMusic;
+		iSfx = aSfx;
+	}
+	oKart.arme = false;
+	stopDrifting(getId);
+	supprArme(getId);
+	resetWrongWay(oKart);
+	if (oKart.billball)
+		oKart.billball = 1;
+	oKart.cpu = true;
+	if ($speedometers[getId])
+		$speedometers[getId].style.display = "none";
+	oKart.aipoint = 0;
+	oKart.aipoints = lMap.aipoints[0] || [];
+	oKart.lastAItime = 0;
+	oKart.maxspeed = 5.7;
+	oKart.maxspeed0 = oKart.maxspeed;
+	if (!oPlayers[1-getId] || oPlayers[1-getId].cpu) {
+		if (!isOnline) {
+			if (course != "CM") {
+				var aRankScores = getRankScores();
+				for (var i=0;i<nbjoueurs;i++)
+					places(i,aRankScores,true);
+				var cKarts = aKarts.slice(0);
+				cKarts.sort(function(k1,k2) {
+					return k1.place-k2.place;
+				});
+				for (var i=0;i<nbjoueurs;i++)
+					cKarts[i].place = i+1;
+				aPlaces = new Array();
+				for (var i=0;i<nbjoueurs;i++)
+					aPlaces[i] = aKarts[i].place;
+				var positions = '<tr style="font-size: '+ iScreenScale * 2 +'px; background-color: white; color: black;"><td>Places</td><td>'+ toLanguage('Player','Joueur') +'</td><td>Pts</td></tr>';
+				var maxPts = Math.round(aKarts.length*1.25);
+				var styleMore = "";
+				var styleMore2 = "";
+				if (iTeamPlay) {
+					styleMore = "; text-shadow: -1px 0 #603, 0 1px #603, 1px 0 #603, 0 -1px #603";
+					styleMore2 = ' style="padding: 0 '+ Math.round(iScreenScale/2) +'px"';
+				}
+				var itemDistrib = getPointDistribution();
+				for (var i=0;i<nbjoueurs;i++) {
+					for (var j=0;j<nbjoueurs;j++) {
+						var joueur = aKarts[j].personnage;
+						if (aKarts[j].place == i+1) {
+							var oTeam = aKarts[j].team;
+							if (oTeam === -1) oTeam = 0;
+							var ptsInc = itemDistrib[i];
+							positions += '<tr id="fJ'+i+'" style="background-color: '+ rankingColor(j) + styleMore +'"><td>'+ toPlace(i+1)+' </td><td id="j'+i+'"'+ styleMore2 +'>'+ toPerso(joueur) +'</td><td id="pts'+i+'"'+ styleMore2 +'>'+ aScores[j] +'<small>+'+ ptsInc +'</small></td></tr>';
+							aScores[j] += ptsInc;
+							j = nbjoueurs;
+						}
+					}
+				}
+
+
+				positions += '<tr><td colspan="3" id="continuer"></td></tr>';
+				document.getElementById("infos0").style.border = "solid 1px black";
+				document.getElementById("infos0").style.opacity = 0.7;
+				document.getElementById("infos0").style.fontSize = Math.round(iScreenScale*1.77-0.5) +"pt";
+				document.getElementById("infos0").style.fontFamily = "Courier";
+				document.getElementById("infos0").style.top = iScreenScale * 3 +"px";
+				document.getElementById("infos0").style.left = Math.round(iScreenScale*24+10 + (strPlayer.length-1)/2*(iWidth*iScreenScale+2)) +"px";
+				document.getElementById("infos0").style.backgroundColor = iTeamPlay ? "blue":"#063";
+				document.getElementById("infos0").style.color = primaryColor;
+				document.getElementById("infos0").innerHTML = positions;
+				handleRankingStyle();
+				var oContinue = document.createElement("input");
+				oContinue.type = "button";
+				oContinue.id = "octn";
+				oContinue.value = toLanguage("CONTINUE", "CONTINUER");
+				oContinue.style.width = "100%";
+				oContinue.style.height = "100%";
+				oContinue.style.fontSize = iScreenScale*3 +"pt";
+				oContinue.onclick = classement;
+				document.getElementById("continuer").appendChild(oContinue);
+				document.getElementById("infos0").style.display = "";
+				var aScroll = document.body.scrollTop;
+				oContinue.focus();
+				document.body.scrollTop = aScroll;
+			}
+			else {
+				document.getElementById("infos0").style.fontSize = (iScreenScale * 5) +"px";
+				document.getElementById("infos0").style.fontWeight = "bold";
+				document.getElementById("infos0").style.color = "white";
+				var sThickness = Math.ceil(iScreenScale/4) +"px";
+				var oShadow = "black";
+				sShadow = "-"+sThickness+" 0 "+oShadow+", 0 "+sThickness+" "+oShadow+", "+sThickness+" 0 "+oShadow+", 0 -"+sThickness+" "+oShadow;
+				var lapTimesHtml = '';
+				var minTimer = lapTimers[0];
+				for (var i=1;i<lapTimers.length;i++)
+					minTimer = Math.min(minTimer,lapTimers[i]);
+				for (var i=0;i<lapTimers.length;i++) {
+					sThickness = Math.ceil(iScreenScale/8) +"px";
+					oShadow = (lapTimers[i]==minTimer) ? "#e99c00":"black";
+					var lShadow = "-"+sThickness+" 0 "+oShadow+", 0 "+sThickness+" "+oShadow+", "+sThickness+" 0 "+oShadow+", 0 -"+sThickness+" "+oShadow;
+					lapTimesHtml += '<div style="color:'+((lapTimers[i]==minTimer) ? '#fffdbe':'#DDD')+';text-shadow:'+lShadow+'">'+(i+1)+'. ' + timeStr(lapTimers[i]) +'</div>';
+				}
+				document.getElementById("infos0").style.top = (iScreenScale*7 + 10) +"px";
+				document.getElementById("infos0").innerHTML = '<tr><td style="text-decoration: blink;font-family:Courier New;font-size:'+Math.round(iScreenScale*4)+'px;text-shadow:'+sShadow+'">'+ document.getElementById("temps0").innerHTML +'</td></tr><tr><td id="continuer"></td></tr><tr><td style="padding-top:'+(iScreenScale)+';font-size:'+Math.round(iScreenScale*2.5)+'px">'+lapTimesHtml+'</td></tr>';
+				document.getElementById("infos0").style.display = "";
+				var oContinue = document.createElement("input");
+				oContinue.type = "button";
+				oContinue.id = "octn";
+				oContinue.value = toLanguage("CONTINUE", "CONTINUER");
+				oContinue.style.width = "100%";
+				oContinue.style.height = "100%";
+				oContinue.style.fontSize = iScreenScale*3 +"pt";
+				oContinue.onclick = function() {
+					document.getElementById("infos0").style.display = "none";
+
+					var oForm = document.createElement("div");
+					oForm.style.color = "black";
+					oForm.style.position = "absolute";
+					oForm.style.left = (iScreenScale*5+10) +"px";
+					oForm.style.top = (iScreenScale*5+10) +"px";
+					oForm.style.fontSize = (iScreenScale*4) +"pt";
+					oForm.style.backgroundColor = "#FF6";
+					oForm.style.opacity = 0.8;
+					oForm.style.border = "double 4px black";
+					oForm.style.textAlign = "center";
+					oForm.style.width = (iScreenScale*70-10) +"px";
+					oForm.style.height = (iScreenScale*25-10) +"px";
+					oForm.style.zIndex = 20000;
+
+					var aPara1 = document.createElement("p");
+					aPara1.innerHTML = toLanguage('Save the time to the <a href="'+ rankingsLink(oMap) +'" target="_blank" style="color: orange">record list</a> ?', 'Enregistrer le temps dans la <a href="'+ rankingsLink(oMap) +'" target="_blank" style="color: orange">liste des records</a> ?');
+					aPara1.style.margin = iScreenScale +"px";
+					var aPara2 = aPara1.cloneNode(false);
+					var oSave = document.createElement("input");
+					oSave.type = "button";
+					oSave.value = "  "+ toLanguage("Yes", "Oui") +"  ";
+					oSave.style.marginRight = iScreenScale +"px";
+
+					oSave.style.fontSize = (iScreenScale*4) +"px";
+					oSave.onmouseover = function() {
+						this.style.fontSize = (iScreenScale*5) +"px";
+						oRetour.style.fontSize = (iScreenScale*4) +"px"
+					};
+					oSave.onclick = function() {
+						$mkScreen.removeChild(oForm);
+						continuer();
+						document.getElementById("enregistrer").getElementsByTagName("input")[0].onclick();
+					};
+					aPara2.appendChild(oSave);
+					var oRetour = document.createElement("input");
+					oRetour.type = "button";
+					oRetour.value = "  "+ toLanguage("No", "Non") +"  ";
+					oRetour.style.fontSize = (iScreenScale*4) +"px";
+					oRetour.style.marginLeft = iScreenScale +"px";
+					oRetour.onmouseover = function() {
+						this.style.fontSize = (iScreenScale*5) +"px";
+						oSave.style.fontSize = (iScreenScale*4) +"px"
+					};
+					oRetour.onclick = function() {
+						$mkScreen.removeChild(oForm);
+						document.getElementById("infos0").style.display = "";
+						continuer();
+					};
+					aPara2.appendChild(oRetour);
+
+					oForm.appendChild(aPara1);
+					oForm.appendChild(aPara2);
+					$mkScreen.appendChild(oForm);
+
+					if (timerMS >= gRecord)
+						oRetour.focus();
+					else
+						oSave.focus();
+				};
+				document.getElementById("continuer").appendChild(oContinue);
+				document.getElementById("infos0").style.display = "";
+				oContinue.focus();
+			}
+			handleEndRace();
+		}
+		else {
+			var infos0 = document.getElementById("infos0");
+			infos0.style.left = (iScreenScale*15) +"px";
+			infos0.innerHTML = "";
+			var oTr = document.createElement("tr");
+			var oTd = document.createElement("td");
+			oTd.style.fontSize = (iScreenScale*8) +"px";
+			oTd.style.color = "#F80";
+			oTd.innerHTML = toLanguage("&nbsp; &nbsp; FINISH!", "TERMIN&Eacute; !");
+			oTr.appendChild(oTd);
+			var oTr2 = document.createElement("tr");
+			var oTd2 = document.createElement("td");
+			oTd2.style.fontSize = Math.round(iScreenScale*4.5+10) +"px";
+			oTd2.style.color = "#FF0";
+			oTd2.innerHTML = toLanguage("&nbsp; &nbsp; &nbsp; Please wait...", "Veuillez patienter...");
+			oTr2.appendChild(oTd2);
+			infos0.appendChild(oTr);
+			infos0.appendChild(oTr2);
+			infos0.style.display = "";
+			document.getElementById("infoPlace0").style.visibility = "hidden";
+			finishing = true;
+		}
+		resetEvents();
+		window.onbeforeunload = logGameTime;
+	}
+}
+
 function move(getId, triggered) {
 	var oKart = aKarts[getId];
 	collisionTest = COL_KART;
@@ -18203,7 +20108,7 @@ function move(getId, triggered) {
 	clLocalVars.currentKart = oKart;
 	var lMap = getCurrentLMap(collisionLap);
 	if ((getId<strPlayer.length)) {
-		if (!oKart.cpu && !finishing) {
+		if ((!oKart.cpu || oKart.autoplay) && !finishing) {
 			if (!getId)
 				timer++;
 
@@ -18428,10 +20333,18 @@ function move(getId, triggered) {
 	if (!oKart.z && !oKart.heightinc) {
 		if (clLocalVars.autoAccelerate && !oKart.cpu)
 			oKart.accelerate();
-		oKart.speed += oKart.speedinc;
+		if (oKart.hpProps && oKart.hpProps.friction != null && !oKart.tourne) {
+			var speedinc = Math.abs(oKart.speedinc);
+			if (speedinc >= 0.2)
+				oKart.speed += oKart.speedinc*(0.14/speedinc+oKart.hpProps.friction*0.4/speedinc*(1-0.14/speedinc));
+			else
+				oKart.speed += oKart.speedinc;
+		}
+		else
+			oKart.speed += oKart.speedinc;
 		if ((isCup && oMap.skin != 22 && oMap.skin != 30) || (!isCup && oMap.smartjump)) {
 			var hpType, hpProps;
-			if (oKart.cpu && ((tombe(fNewPosX, fNewPosY) && !sauts(aPosX, aPosY, fMoveX, fMoveY)) || ((hpType=ralenti(fNewPosX, fNewPosY)) && (hpProps=getOffroadProps(oKart,hpType)) && ((oKart.speed-oKart.speedinc*1.01) > hpProps.speed) && !oKart.protect && !oKart.champi))) {
+			if (oKart.cpu && ((tombe(fNewPosX, fNewPosY) && !sauts(aPosX, aPosY, fMoveX, fMoveY)) || ((hpType=ralenti(fNewPosX, fNewPosY)) && (hpProps=getOffroadProps(oKart,hpType)) && ((oKart.speed-oKart.speedinc*1.01) > hpProps.speed) && (!oKart.protect || offroadAffectsInvincible(oKart, hpType)) && !oKart.champi))) {
 			//if (oKart.cpu && ((tombe(fNewPosX, fNewPosY) && !sauts(aPosX, aPosY, fMoveX, fMoveY)))) {
 				if (isActivelyGrinding(oKart)) {
 					if (!hpType) {
@@ -18449,6 +20362,8 @@ function move(getId, triggered) {
 		if (handleHeightInc(oKart)) {
 			delete oKart.jumped;
 			if (oKart.driftinc) {
+				if (oKart === oPlayers[0])
+					clLocalVars.drifted = true;
 				if (carDrift && !oKart.driftSound && kartIsPlayer(oKart)) {
 					carDrift.currentTime = 0;
 					carDrift.play();
@@ -18619,6 +20534,9 @@ function move(getId, triggered) {
 				}
 			}
 		}
+		if (touche_boomerang({x: fNewPosX, y: fNewPosY, z: oKart.z}, {x: fNewPosX - oKart.x, y: fNewPosY - oKart.y}, [], oKart.id, false, oKart.billball || oKart.etoile))
+			if (!oKart.protect && !oKart.frminv)
+				handleHardHit(getId);
 	}
 
 	var rScroller, rHeight, rSize;
@@ -18664,7 +20582,8 @@ function move(getId, triggered) {
 						eclair: 1,
 						bloops: 1,
 						pow: 1,
-						bananeX3: 1
+						bananeX3: 1,
+						boomerang: 1
 					};
 					if (itemDistribution.powx2 == 1) {
 						delete preventDuplicateItems["pow"];
@@ -18689,12 +20608,14 @@ function move(getId, triggered) {
 						forbiddenItems["carapacenoire"] = 1;
 					else if (nextBlueShellCooldown && (itemDistribution.blueshelldelay != 0))
 						forbiddenItems["carapacebleue"] = 1;
-					if (((itemDistribution.lightninglast != 0) && (oKart.place < aKarts.length)) || items.eclair.length)
+					if (((itemDistribution.lightninglast != 0) && (oKart.place < getNbRacingKarts())) || items.eclair.length)
 						forbiddenItems["eclair"] = 1;
 					if (items.bloops.length)
 						forbiddenItems["bloops"] = 1;
 					if (items.pow.length || nextPowCooldown > 0)
 						forbiddenItems["pow"] = 1;
+					if (items.boomerang.length)
+						forbiddenItems["boomerang"] = 1;
 					if (oKart.arme && (itemDistribution.doubleitemx2 != 1)) {
 						if (oKart.arme === "champiX2")
 							forbiddenItems["champiX3"] = 1;
@@ -18715,6 +20636,15 @@ function move(getId, triggered) {
 						iObj = ghostItems[Math.floor(Math.random()*ghostItems.length)];
 					}
 				}
+
+				raceLog.addTotal();
+				raceLog.addTotalSpot(oKart.place);
+
+				if (raceLog.items.includes(iObj)) {
+					raceLog.addItemSpot(oKart.place, iObj);
+					raceLog.addItemTotal(iObj);
+				}
+
 				/*if (oKart === oPlayers[0]) { // Uncomment to test all objs
 					if (!window.aaa) {
 						window.aaa = [];
@@ -18875,8 +20805,17 @@ function move(getId, triggered) {
 	if (collisionFloor)
 		nPosZ0 = collisionFloor.z;
 
-	if (!oKart.speedinc)
-		oKart.speed *= oKart.sliding ? 0.95:0.9;
+	if (!oKart.speedinc) {
+		if (oKart.hpProps && oKart.hpProps.sliding) {
+			var friction = oKart.hpProps.friction;
+			if (friction == null)
+				oKart.speed *= 0.95;
+			else
+				oKart.speed *= 0.99 - friction*0.09;
+		}
+		else
+			oKart.speed *= 0.9;
+	}
 
 	if (!oKart.cannon) {
 		if (handleCannon(oKart, inCannon(aPosX,aPosY, oKart.x,oKart.y))) {
@@ -18941,8 +20880,8 @@ function move(getId, triggered) {
 	}
 	if (!oKart.rail && !oKart.teleport && !oKart.billball && !oKart.cannon && !(oKart.z > 0 && oKart.heightinc >= 0))
 		checkRailEnter(getId, aPosX,aPosY,aPosZ);
-	oKart.sliding = undefined;
 	if (!oKart.z) {
+		oKart.hpProps = undefined;
 		if (!oKart.heightinc) {
 			if (!isActivelyGrinding(oKart))
 				oKart.ctrled = false;
@@ -18961,7 +20900,7 @@ function move(getId, triggered) {
 				else if (boostcpt >= railGlobalConfig.miniTurboCpt)
 					nextTurbo = railGlobalConfig.miniTurboTime;
 				else
-					nextTurbo = 1;
+					nextTurbo = 0;
 			}
 			else {
 				nextTurbo = 15;
@@ -19083,6 +21022,8 @@ function move(getId, triggered) {
 				delete oKart.champiType;
 				delete oKart.champior;
 				delete oKart.champior0;
+				delete oKart.boomerangArme;
+				delete oKart.boomerangStash;
 				if (oKart.cpu) {
 					if (lastCp && lastCp.aipoints === oKart.aipoints && oKart.aishortcut == null)
 						oKart.aipoint = lastCp.aipoint;
@@ -19121,14 +21062,34 @@ function move(getId, triggered) {
 				playIfShould(oKart, "musics/events/fall.mp3");
 			}
 			else {
-				if (!oKart.protect && !oKart.champi && !oKart.figuring && oKart.speed > 1.5 && !(oKart.turbodrift>oKart.turbodrift0*0.8) && !isActivelyGrinding(oKart) && (hpType=ralenti(fNewPosX, fNewPosY))) {
+				if (clLocalVars.offroadsHit && (oKart === oPlayers[0]) && !isActivelyGrinding(oKart)) {
+					var touchedOffroad = ralenti(oKart.x, oKart.y);
+					if (touchedOffroad)
+						clLocalVars.offroadsHit[touchedOffroad] = true;
+				}
+				if (!oKart.champi && !oKart.figuring && !isActivelyGrinding(oKart) && (hpType=ralenti(fNewPosX, fNewPosY)) && (!oKart.protect || offroadAffectsInvincible(oKart, hpType))) {
 					var hpProps = getOffroadProps(oKart,hpType);
-					hpProps.speed *= cappedRelSpeed();
-					if (hpProps.sliding)
-						oKart.sliding = hpProps.sliding;
-					if (oKart.speed > hpProps.speed)
-						oKart.speed = hpProps.speed;
-					stopDrifting(getId);
+					if ((oKart.turbodrift>oKart.turbodrift0*0.8 || oKart.speed <= 1.5) && !hpProps.drifting)
+						hpType = undefined;
+					else {
+						oKart.hpProps = hpProps;
+						if (hpProps.sliding && hpProps.drifting) {
+							if (oKart.wasSliding) {
+								oKart.slidingRamp = (oKart.slidingRamp||0) + 0.2;
+								if (oKart.slidingRamp >= 1) {
+									oKart.slidingRamp = 1;
+									oKart.finishedSliding = true;
+								}
+							}
+							else
+								oKart.slidingRamp = Math.max(oKart.slidingRamp||0, 0, 1-Math.abs(oKart.drift)/6-Math.abs(oKart.rotinc)/6);
+						}
+						var hpSpeed = hpProps.speed * cappedRelSpeed();
+						if (oKart.speed > hpSpeed)
+							oKart.speed = hpSpeed;
+						if (!hpProps.drifting)
+							stopDrifting(getId);
+					}
 				}
 				newShift = flowShift(fNewPosX, fNewPosY);
 				if (newShift) {
@@ -19156,6 +21117,17 @@ function move(getId, triggered) {
 		}
 		else
 			delete oKart.shift;
+		oKart.wasSliding = !!(oKart.hpProps && oKart.hpProps.sliding);
+		if (!oKart.wasSliding) {
+			oKart.finishedSliding = false;
+			delete oKart.slidingRamp;
+		}
+	}
+	else if (oKart.z > (oKart.finishedSliding ? jumpHeight0 : 0)) {
+		oKart.hpProps = undefined;
+		oKart.wasSliding = false;
+		oKart.finishedSliding = false;
+		oKart.slidingRamp = 1;
 	}
 	if (!oKart.cpu && (!kartReplaced || oKart.tombe))
 		updateSpeedometer(getId, aPosX,aPosY);
@@ -19171,6 +21143,8 @@ function move(getId, triggered) {
 			var prevLap = oKart.tours;
 			oKart.tours++;
 			collisionLap = handleCpChange(prevLap,prevCP, getId);
+			if (knockoutState)
+				knockoutGateCrossed(oKart);
 
 			var lastCp = lMap.checkpointCoords[0];
 			if (lMap.sections)
@@ -19203,217 +21177,7 @@ function move(getId, triggered) {
 				if (isOnline && !oKart.finaltime)
 					oKart.finaltime = timeTrialMode() ? lapTimer : (new Date().getTime() - tnCourse);
 				if (kartIsPlayer(oKart) && !finishing) {
-					timerMS = lapTimer;
-					showTimer(timerMS);
-
-					if (course != "CM")
-						document.getElementById("infoPlace"+getId).innerHTML = oKart.place;
-					while (oKart.using.length) {
-						var aMusic = bMusic, aSfx = iSfx;
-						bMusic = false;
-						iSfx = false;
-						arme(getId);
-						bMusic = aMusic;
-						iSfx = aSfx;
-					}
-					oKart.arme = false;
-					stopDrifting(getId);
-					supprArme(getId);
-					resetWrongWay(oKart);
-					if (oKart.billball)
-						oKart.billball = 1;
-					oKart.cpu = true;
-					if ($speedometers[getId])
-						$speedometers[getId].style.display = "none";
-					oKart.aipoint = 0;
-					oKart.aipoints = lMap.aipoints[0];
-					oKart.lastAItime = 0;
-					oKart.maxspeed = 5.7;
-					oKart.maxspeed0 = oKart.maxspeed;
-					if (!oPlayers[1-getId] || oPlayers[1-getId].cpu) {
-						if (!isOnline) {
-							if (course != "CM") {
-								var aRankScores = getRankScores();
-								for (var i=0;i<nbjoueurs;i++)
-									places(i,aRankScores,true);
-								var cKarts = aKarts.slice(0);
-								cKarts.sort(function(k1,k2) {
-									return k1.place-k2.place;
-								});
-								for (var i=0;i<nbjoueurs;i++)
-									cKarts[i].place = i+1;
-								aPlaces = new Array();
-								for (var i=0;i<nbjoueurs;i++)
-									aPlaces[i] = aKarts[i].place;
-								var positions = '<tr style="font-size: '+ iScreenScale * 2 +'px; background-color: white; color: black;"><td>Places</td><td>'+ toLanguage('Player','Joueur') +'</td><td>Pts</td></tr>';
-								var maxPts = Math.round(aKarts.length*1.25);
-								var styleMore = "";
-								var styleMore2 = "";
-								if (iTeamPlay) {
-									styleMore = "; text-shadow: -1px 0 #603, 0 1px #603, 1px 0 #603, 0 -1px #603";
-									styleMore2 = ' style="padding: 0 '+ Math.round(iScreenScale/2) +'px"';
-								}
-								var itemDistrib = getPointDistribution();
-								for (var i=0;i<nbjoueurs;i++) {
-									for (var j=0;j<nbjoueurs;j++) {
-										var joueur = aKarts[j].personnage;
-										if (aKarts[j].place == i+1) {
-											var oTeam = aKarts[j].team;
-											if (oTeam === -1) oTeam = 0;
-											var ptsInc = itemDistrib[i];
-											positions += '<tr id="fJ'+i+'" style="background-color: '+ rankingColor(j) + styleMore +'"><td>'+ toPlace(i+1)+' </td><td id="j'+i+'"'+ styleMore2 +'>'+ toPerso(joueur) +'</td><td id="pts'+i+'"'+ styleMore2 +'>'+ aScores[j] +'<small>+'+ ptsInc +'</small></td></tr>';
-											aScores[j] += ptsInc;
-											j = nbjoueurs;
-										}
-									}
-								}
-
-
-								positions += '<tr><td colspan="3" id="continuer"></td></tr>';
-								document.getElementById("infos0").style.border = "solid 1px black";
-								document.getElementById("infos0").style.opacity = 0.7;
-								document.getElementById("infos0").style.fontSize = Math.round(iScreenScale*1.77-0.5) +"pt";
-								document.getElementById("infos0").style.fontFamily = "Courier";
-								document.getElementById("infos0").style.top = iScreenScale * 3 +"px";
-								document.getElementById("infos0").style.left = Math.round(iScreenScale*24+10 + (strPlayer.length-1)/2*(iWidth*iScreenScale+2)) +"px";
-								document.getElementById("infos0").style.backgroundColor = iTeamPlay ? "blue":"#063";
-								document.getElementById("infos0").style.color = primaryColor;
-								document.getElementById("infos0").innerHTML = positions;
-								handleRankingStyle();
-								var oContinue = document.createElement("input");
-								oContinue.type = "button";
-								oContinue.id = "octn";
-								oContinue.value = toLanguage("CONTINUE", "CONTINUER");
-								oContinue.style.width = "100%";
-								oContinue.style.height = "100%";
-								oContinue.style.fontSize = iScreenScale*3 +"pt";
-								oContinue.onclick = classement;
-								document.getElementById("continuer").appendChild(oContinue);
-								document.getElementById("infos0").style.display = "";
-								var aScroll = document.body.scrollTop;
-								oContinue.focus();
-								document.body.scrollTop = aScroll;
-							}
-							else {
-								document.getElementById("infos0").style.fontSize = (iScreenScale * 5) +"px";
-								document.getElementById("infos0").style.fontWeight = "bold";
-								document.getElementById("infos0").style.color = "white";
-								var sThickness = Math.ceil(iScreenScale/4) +"px";
-								var oShadow = "black";
-								sShadow = "-"+sThickness+" 0 "+oShadow+", 0 "+sThickness+" "+oShadow+", "+sThickness+" 0 "+oShadow+", 0 -"+sThickness+" "+oShadow;
-								var lapTimesHtml = '';
-								var minTimer = lapTimers[0];
-								for (var i=1;i<lapTimers.length;i++)
-									minTimer = Math.min(minTimer,lapTimers[i]);
-								for (var i=0;i<lapTimers.length;i++) {
-									sThickness = Math.ceil(iScreenScale/8) +"px";
-									oShadow = (lapTimers[i]==minTimer) ? "#e99c00":"black";
-									var lShadow = "-"+sThickness+" 0 "+oShadow+", 0 "+sThickness+" "+oShadow+", "+sThickness+" 0 "+oShadow+", 0 -"+sThickness+" "+oShadow;
-									lapTimesHtml += '<div style="color:'+((lapTimers[i]==minTimer) ? '#fffdbe':'#DDD')+';text-shadow:'+lShadow+'">'+(i+1)+'. ' + timeStr(lapTimers[i]) +'</div>';
-								}
-								document.getElementById("infos0").style.top = (iScreenScale*7 + 10) +"px";
-								document.getElementById("infos0").innerHTML = '<tr><td style="text-decoration: blink;font-family:Courier New;font-size:'+Math.round(iScreenScale*4)+'px;text-shadow:'+sShadow+'">'+ document.getElementById("temps0").innerHTML +'</td></tr><tr><td id="continuer"></td></tr><tr><td style="padding-top:'+(iScreenScale)+';font-size:'+Math.round(iScreenScale*2.5)+'px">'+lapTimesHtml+'</td></tr>';
-								document.getElementById("infos0").style.display = "";
-								var oContinue = document.createElement("input");
-								oContinue.type = "button";
-								oContinue.id = "octn";
-								oContinue.value = toLanguage("CONTINUE", "CONTINUER");
-								oContinue.style.width = "100%";
-								oContinue.style.height = "100%";
-								oContinue.style.fontSize = iScreenScale*3 +"pt";
-								oContinue.onclick = function() {
-									document.getElementById("infos0").style.display = "none";
-
-									var oForm = document.createElement("div");
-									oForm.style.color = "black";
-									oForm.style.position = "absolute";
-									oForm.style.left = (iScreenScale*5+10) +"px";
-									oForm.style.top = (iScreenScale*5+10) +"px";
-									oForm.style.fontSize = (iScreenScale*4) +"pt";
-									oForm.style.backgroundColor = "#FF6";
-									oForm.style.opacity = 0.8;
-									oForm.style.border = "double 4px black";
-									oForm.style.textAlign = "center";
-									oForm.style.width = (iScreenScale*70-10) +"px";
-									oForm.style.height = (iScreenScale*25-10) +"px";
-									oForm.style.zIndex = 20000;
-
-									var aPara1 = document.createElement("p");
-									aPara1.innerHTML = toLanguage('Save the time to the <a href="'+ rankingsLink(oMap) +'" target="_blank" style="color: orange">record list</a> ?', 'Enregistrer le temps dans la <a href="'+ rankingsLink(oMap) +'" target="_blank" style="color: orange">liste des records</a> ?');
-									aPara1.style.margin = iScreenScale +"px";
-									var aPara2 = aPara1.cloneNode(false);
-									var oSave = document.createElement("input");
-									oSave.type = "button";
-									oSave.value = "  "+ toLanguage("Yes", "Oui") +"  ";
-									oSave.style.marginRight = iScreenScale +"px";
-
-									oSave.style.fontSize = (iScreenScale*4) +"px";
-									oSave.onmouseover = function() {
-										this.style.fontSize = (iScreenScale*5) +"px";
-										oRetour.style.fontSize = (iScreenScale*4) +"px"
-									};
-									oSave.onclick = function() {
-										$mkScreen.removeChild(oForm);
-										continuer();
-										document.getElementById("enregistrer").getElementsByTagName("input")[0].onclick();
-									};
-									aPara2.appendChild(oSave);
-									var oRetour = document.createElement("input");
-									oRetour.type = "button";
-									oRetour.value = "  "+ toLanguage("No", "Non") +"  ";
-									oRetour.style.fontSize = (iScreenScale*4) +"px";
-									oRetour.style.marginLeft = iScreenScale +"px";
-									oRetour.onmouseover = function() {
-										this.style.fontSize = (iScreenScale*5) +"px";
-										oSave.style.fontSize = (iScreenScale*4) +"px"
-									};
-									oRetour.onclick = function() {
-										$mkScreen.removeChild(oForm);
-										document.getElementById("infos0").style.display = "";
-										continuer();
-									};
-									aPara2.appendChild(oRetour);
-
-									oForm.appendChild(aPara1);
-									oForm.appendChild(aPara2);
-									$mkScreen.appendChild(oForm);
-
-									if (timerMS >= gRecord)
-										oRetour.focus();
-									else
-										oSave.focus();
-								};
-								document.getElementById("continuer").appendChild(oContinue);
-								document.getElementById("infos0").style.display = "";
-								oContinue.focus();
-							}
-							handleEndRace();
-						}
-						else {
-							var infos0 = document.getElementById("infos0");
-							infos0.style.left = (iScreenScale*15) +"px";
-							infos0.innerHTML = "";
-							var oTr = document.createElement("tr");
-							var oTd = document.createElement("td");
-							oTd.style.fontSize = (iScreenScale*8) +"px";
-							oTd.style.color = "#F80";
-							oTd.innerHTML = toLanguage("&nbsp; &nbsp; FINISH!", "TERMIN&Eacute; !");
-							oTr.appendChild(oTd);
-							var oTr2 = document.createElement("tr");
-							var oTd2 = document.createElement("td");
-							oTd2.style.fontSize = Math.round(iScreenScale*4.5+10) +"px";
-							oTd2.style.color = "#FF0";
-							oTd2.innerHTML = toLanguage("&nbsp; &nbsp; &nbsp; Please wait...", "Veuillez patienter...");
-							oTr2.appendChild(oTd2);
-							infos0.appendChild(oTr);
-							infos0.appendChild(oTr2);
-							infos0.style.display = "";
-							document.getElementById("infoPlace0").style.visibility = "hidden";
-							finishing = true;
-						}
-						resetEvents();
-						window.onbeforeunload = logGameTime;
-					}
+					handlePlayerFinish(getId, lapTimer, lMap);
 				}
 				else if (onlineSpectatorId && !finishing) {
 					if (sID < oPlayers.length)
@@ -19422,7 +21186,7 @@ function move(getId, triggered) {
 				if (oMap.sections)
 					if (oKart.billball>1) oKart.billball = 1;
 			}
-			else if (!(isOnline ? (sID||finishing):oKart.cpu)) {
+			else if (!(isOnline ? (sID||finishing):(oKart.cpu && !oKart.autoplay))) {
 				updateLapHud(sID);
 				if (!onlineSpectatorId) {
 					document.getElementById("lakitu"+sID).getElementsByTagName("div")[0].innerHTML = (oMap.sections ? "Sec":toLanguage("Lap","Tour")) + "<small>&nbsp;</small>" + oKart.tours;
@@ -19679,8 +21443,11 @@ function move(getId, triggered) {
 					}
 				}
 			}
-			var rSpeed = iDificulty, influence = 1;
-			if (nCpus > 0) {
+			var kartDif = oKart.difficulty != null ? oKart.difficulty : iDificulty;
+			var firstCpuDif = firstCpu && firstCpu.difficulty != null ? firstCpu.difficulty : iDificulty;
+			var sameDifficulty = (kartDif === firstCpuDif);
+			var rSpeed = kartDif, influence = 1;
+			if (nCpus > 0 && sameDifficulty) {
 				if ((firstCpu.place < oKart.place) && (firstCpu.place < oPlayerPlace)) {
 					var distToFirst = oKart.distToFirstCache;
 					if (distToFirst) {
@@ -19700,9 +21467,11 @@ function move(getId, triggered) {
 					oKart.distToFirstCache = 0;
 				influence = Math.pow(0.96, 6*(apparentId/nCpus-0.5));
 			}
-			rSpeed *= influence*iDificulty/5;
+			else
+				oKart.distToFirstCache = 0;
+			rSpeed *= influence*kartDif/5;
 			var rRatio = 1.25;
-			if ((iDificulty > 4.75) && (aKarts.length > 8))
+			if ((kartDif > 4.75) && (aKarts.length > 8))
 				rRatio *= Math.log(1+100*aKarts.length/8)/5.5;
 			if (oKart.maxspeed0 > rSpeed*rRatio) oKart.maxspeed0 = rSpeed*rRatio;
 			else if (oKart.maxspeed0 < rSpeed) oKart.maxspeed0 = rSpeed;
@@ -19718,6 +21487,17 @@ function move(getId, triggered) {
 
 	if (isActivelyGrinding(oKart))
 		oKart.maxspeed = railGlobalConfig.baseSpeed;
+	else if (oKart.rail && (oKart.maxspeed < railGlobalConfig.baseSpeed)) {
+		var oRail = oKart.rail;
+		switch (oRail.exitReason) {
+		case 'stunt':
+			oKart.maxspeed = railGlobalConfig.baseSpeed;
+			break;
+		case 'end':
+			var cooldownRamp = Math.max(0, 1-(oRail.exitCooldown||0)/3);
+			oKart.maxspeed = oKart.maxspeed*(1-cooldownRamp) + railGlobalConfig.baseSpeed*cooldownRamp;
+		}
+	}
 	if (oKart.turbodrift) {
 		var nSpeed = 8;
 		if (oKart.turbodrift > 15) {
@@ -19728,6 +21508,14 @@ function move(getId, triggered) {
 		}
 		if (oKart.rail)
 			nSpeed = Math.max(nSpeed,railGlobalConfig.turboSpeed);
+		else if (oKart.hpProps) {
+			var hpProps = oKart.hpProps;
+			if (nSpeed > hpProps.speed) {
+				var hpStrength = (5-hpProps.speed)/4;
+				var hpFactor = 0.2 + 0.8*hpStrength - 0.2*Math.min(oKart.turbodrift,15)/15;
+				nSpeed = nSpeed*(1-hpFactor) + hpProps.speed*hpFactor;
+			}
+		}
 		if (oKart.speed > -nSpeed) {
 			oKart.maxspeed = nSpeed;
 			oKart.speed = Math.max(nSpeed*cappedRelSpeed(oKart), oKart.speed);
@@ -19830,7 +21618,7 @@ function move(getId, triggered) {
 			var fMoveX = oKart.speed*direction(0, oKart.rotation);
 			var fMoveY = oKart.speed*direction(1, oKart.rotation);
 			var customBillRoute = !oKart.cpu && (lMap.airoutesmeta.cpu < lMap.aipoints.length);
-			if (sauts(oKart.x,oKart.y, fMoveX,fMoveY) || ((oKart.billball < cptJumpCheck) && (tombe(oKart.x,oKart.y) || tombe(oKart.x+fMoveX,oKart.y+fMoveY) || (customBillRoute && ralenti(oKart.x,oKart.y))))) {
+			if (sauts(oKart.x,oKart.y, fMoveX,fMoveY) || ((oKart.billball < cptJumpCheck) && (tombe(oKart.x,oKart.y) || tombe(oKart.x+fMoveX,oKart.y+fMoveY) || (customBillRoute && offroadExtendsBill(oKart.x,oKart.y))))) {
 				if (!oKart.cannon) {
 					oKart.billball0 = Math.floor(oKart.billball0*cptJumpRevert/oKart.billball);
 					oKart.billball = cptJumpRevert;
@@ -19883,6 +21671,8 @@ function move(getId, triggered) {
 			}
 		}
 	}
+	if (oKart.boomerangArme && oKart.arme === "boomerang")
+		updateItemCountdownHud(getId, oKart.boomerangArme / itemBehaviors.boomerang.MAX_USES);
 	if (oKart.megachampi) {
 		oKart.megachampi--;
 		if (oKart.megachampi > 71)
@@ -20009,7 +21799,7 @@ function move(getId, triggered) {
 
 function kartIsPlayer(oKart) {
 	if (!isOnline)
-		return !oKart.cpu;
+		return !oKart.cpu || oKart.autoplay;
 	if (onlineSpectatorId)
 		return false;
 	return (oKart == oPlayers[0]);
@@ -20027,7 +21817,12 @@ function isControlledByPlayer(id) {
 	var oKart = aKarts.find(function(kart) {
 		return kart.id == id;
 	});
-	return oKart && ((oKart.id == identifiant) || (oKart.controller == identifiant));
+	return oKart && isOwnKart(oKart);
+}
+// A spectator drives nothing - not even the bot standing in for them in a ranked mogi, which
+// races under their own id.
+function isOwnKart(oKart) {
+	return !onlineSpectatorId && ((oKart.id == identifiant) || (oKart.controller == identifiant));
 }
 function timeTrialMode() {
 	if (course == "CM")
@@ -20040,6 +21835,8 @@ function timeTrialMode() {
 function handleDriftCpt(getId) {
 	var oKart = aKarts[getId];
 	if (oKart.driftinc) {
+		if (!oKart.z && (oKart === oPlayers[0]))
+			clLocalVars.drifted = true;
 		if (oKart.rotincdir) {
 			if ((oKart.rotincdir>0) == (oKart.driftinc>0)) {
 				oKart.drift += oKart.driftinc;
@@ -20109,8 +21906,10 @@ function handleDriftCpt(getId) {
 	}
 }
 function angleDrift(oKart) {
-	if (oKart.sliding && kartIsPlayer(oKart))
-		return oKart.rotinc*oKart.sliding;
+	if (oKart.hpProps && oKart.hpProps.sliding && kartIsPlayer(oKart)) {
+		var slidingRamp = (oKart.slidingRamp != null) ? oKart.slidingRamp : 1;
+		return oKart.rotinc*oKart.hpProps.sliding*slidingRamp + oKart.drift*6;
+	}
 	return oKart.drift*6;
 }
 function angleInc(oKart) {
@@ -20157,7 +21956,7 @@ function handleExplosionHit(getId, pExplose) {
 	loseUsingItems(oKart);
 	stopDrifting(getId);
 
-	if (pExplose >= 84) {
+	if (pExplose >= 62) {
 		oKart.champi = 0;
 		delete oKart.champiType;
 		oKart.speed = 0;
@@ -20213,6 +22012,27 @@ function handleDecorExplosions(fSprite, callback) {
 }
 
 var itemHudElements = [];
+var tripleItemsBase = {
+	"bananeX3": "banane",
+	"carapaceX3": "carapace",
+	"carapacerougeX3": "carapacerouge"
+};
+function getDisplayedArme(oKart) {
+	var baseItem = tripleItemsBase[oKart.arme];
+	if (baseItem && oDoubleItemsEnabled) {
+		switch (oKart.using.length) {
+		case 1:
+			return baseItem;
+		case 2:
+			return baseItem+"X2";
+		}
+	}
+	return oKart.arme;
+}
+function updateUsingItemsHud(oKart) {
+	if (oDoubleItemsEnabled && tripleItemsBase[oKart.arme] && kartIsPlayer(oKart))
+		updateObjHud(aKarts.indexOf(oKart));
+}
 var oRoulettesPrefixes = ["", "2"];
 var oArmeKeys = ["arme", "stash"];
 function updateObjHud(ID) {
@@ -20221,7 +22041,7 @@ function updateObjHud(ID) {
 	for (var i=0;i<oRoulettesPrefixes.length;i++) {
 		var prefix = oRoulettesPrefixes[i];
 		var oArmeKey = oArmeKeys[i];
-		var oArme = oKart[oArmeKey];
+		var oArme = i ? oKart[oArmeKey] : getDisplayedArme(oKart);
 		var isArme = false, isRoulette = false;
 		if (oArme) {
 			if (oKart["roulette"+prefix] < 25)
@@ -20434,6 +22254,36 @@ function cheatArgs(cheatCode) {
     cheatCode = cheatCode.substring(1);
     return cheatCode.split(" ");
 }
+var itemEnglishNames = {
+	"fakebox": "fauxobjet",
+	"fib": "fauxobjet",
+	"banana": "banane",
+	"bananax3": "bananeX3",
+	"greenshell": "carapace",
+	"green": "carapace",
+	"greenshellx3": "carapaceX3",
+	"greenx3": "carapaceX3",
+	"redshell": "carapacerouge",
+	"red": "carapacerouge",
+	"redshellx3": "carapacerougeX3",
+	"redx3": "carapacerougeX3",
+	"blueshell": "carapacebleue",
+	"blue": "carapacebleue",
+	"darkshell": "carapacenoire",
+	"dark": "carapacenoire",
+	"blooper": "bloops",
+	"shroom": "champi",
+	"shroomx3": "champiX3",
+	"goldshroom": "champior",
+	"gold": "champior",
+	"megashroom": "megachampi",
+	"mega": "megachampi",
+	"star": "etoile",
+	"bulletbill": "billball",
+	"bill": "billball",
+	"lightning": "eclair",
+	"shock": "eclair"
+};
 function processCode(cheatCode) {
     const rawArgs = cheatArgs(cheatCode);
     if (!rawArgs) return false;
@@ -20448,7 +22298,7 @@ function processCode(cheatCode) {
 			// everything else/nothing will pick one automatically
 			if (![1,2].includes(args.length)) return "give: Invalid argument count";
 
-			const wObject = args[0];
+			const wObject = itemEnglishNames[args[0].toLowerCase()] || args[0];
 			let isExistingObj = false;
 			const itemMode = getItemMode();
 			const itemSlot = (args[1] ? parseInt(args[1]) : 2); // default to stash
@@ -20615,8 +22465,28 @@ function processCode(cheatCode) {
 			}
 			return "balloon: Unknown error";
 
+		// Comment to play tracks automatically whcile testing the item distribution
+		/*case "autoplay": // /autoplay (items)
+		case "fastforward":
+		case "fastforwards":
+		case "ff":
+			// plays the race automatically at high speed, used for simulating races abd test item distributions
+			// 'items' are items to display distribution results at the end of the race (must be sparated by a space)
+			raceLog.items = args.slice();
+
+			oPlayer.cpu = true;
+			oPlayer.autoplay = true;
+			oPlayer.maxspeed = 5.7;
+			oPlayer.maxspeed0 = oPlayer.maxspeed;
+
+			SPF = 1;
+			clearInterval(cycleHandler);
+			cycleHandler = null;
+			cycle();
+			return true;
+
         default:
-            return "Error: This command doesn't exist";
+            return "Error: This command doesn't exist";*/
     }
 }
 
@@ -21008,7 +22878,7 @@ function ai(oKart) {
 			if (oKart.horizontality) {
 				var xp = direction(0,oKart.rotation), yp = direction(1,oKart.rotation);
 				var xc = oKart.horizontality[0], yc = oKart.horizontality[1];
-				if ((Math.abs(xp*yc-yp*xc) > 0.1) || (oKart.lastAItime > 150))
+				if ((Math.abs(xp*yc-yp*xc) > 0.1) || (oKart.lastAItime > 200))
 					oKart.rotinc = oKart.decision*fMaxRotInCp;
 			}
 			else
@@ -21179,7 +23049,7 @@ function ai(oKart) {
 				oKart.rotincdir = 0;
 				var oRail = oKart.rail;
 				var canTrick = false;
-				if ((oRail.boostcpt >= railGlobalConfig.miniTurboCpt) && (iDificulty > 4) && oRail.init) {
+				if ((oRail.boostcpt >= railGlobalConfig.miniTurboCpt) && ((oKart.difficulty != null ? oKart.difficulty : iDificulty) > 4) && oRail.init) {
 					var safeDist = oRail.boostcpt >= railGlobalConfig.superTurboCpt ? 150 : 120;
 					if ((distToAim >= safeDist) && (angleToAim <= 10))
 						canTrick = true;
@@ -21333,7 +23203,7 @@ function ai(oKart) {
 			}
 		}
 	}
-	if (oMap.jumpable && (iDificulty > 4)) {
+	if (oMap.jumpable && ((oKart.difficulty != null ? oKart.difficulty : iDificulty) > 4)) {
 		if (oKart.z && !oKart.jumped && !oKart.billball && !oKart.figstate && !oKart.figuring && !oKart.tourne && (oKart.heightinc > 0)) {
 			if (speedToAim >= 8) {
 				if (!oMap.jumpexc || oMap.jumpexc.indexOf(oKart.aipoint) == -1)
@@ -21366,6 +23236,7 @@ function moveItems() {
 	}
 	foreachLMap(function(lMap,pMap) {
 		if (pMap.arme) {
+			var paths = lMap.itemparams && lMap.itemparams.path;
 			for (var j=0;j<pMap.arme.length;j++) {
 				var fSprite = pMap.arme[j];
 				var fItems = fSprite[2];
@@ -21375,11 +23246,61 @@ function moveItems() {
 					else
 						fItems.active = true;
 				}
+				if (fSprite[3] != null && paths) {
+					moveItemBoxAlongPath(fSprite, paths);
+				}
 			}
 		}
 	}, {
 		subOverrides: false
 	});
+}
+function moveItemBoxAlongPath(fSprite, paths) {
+	var trajectIdx = fSprite[3];
+	var aipoints = paths[trajectIdx];
+	if (!aipoints || aipoints.length < 2) return;
+	if (fSprite[5] == null) {
+		var minDist = Infinity;
+		var bestK = 0;
+		for (var k=0;k<aipoints.length;k++) {
+			var aipoint = aipoints[k];
+			var dist = (aipoint[0]-fSprite[0])*(aipoint[0]-fSprite[0]) + (aipoint[1]-fSprite[1])*(aipoint[1]-fSprite[1]);
+			if (dist < minDist) {
+				minDist = dist;
+				bestK = k;
+			}
+		}
+		var nextK = (bestK+1) % aipoints.length;
+		var aimK = aipoints[bestK], aimN = aipoints[nextK];
+		var okX = aimK[0]-fSprite[0], okY = aimK[1]-fSprite[1];
+		var onX = aimN[0]-fSprite[0], onY = aimN[1]-fSprite[1];
+		if (okX*onX + okY*onY < 0)
+			bestK = nextK;
+		fSprite[5] = bestK;
+	}
+	var speed = (fSprite[4] != null ? fSprite[4] : 1) * 3;
+	var x = fSprite[0], y = fSprite[1];
+	var maxSteps = aipoints.length + 1;
+	while (speed > 0 && maxSteps-- > 0) {
+		var aipoint = aipoints[fSprite[5]];
+		var aimX = aipoint[0]-x, aimY = aipoint[1]-y;
+		var dist = Math.hypot(aimX,aimY);
+		if (dist < speed) {
+			x = aipoint[0];
+			y = aipoint[1];
+			speed -= dist;
+			fSprite[5]++;
+			if (fSprite[5] >= aipoints.length)
+				fSprite[5] = 0;
+		}
+		else {
+			x += aimX*speed/dist;
+			y += aimY*speed/dist;
+			speed = 0;
+		}
+	}
+	fSprite[0] = x;
+	fSprite[1] = y;
 }
 function moveDecor() {
 	decorPos = [];
@@ -21757,9 +23678,14 @@ function runOneFrame() {
 					oKart.cpu = true;
 					oKart.aipoint = 0;
 					var lMap = getCurrentLMap(lMaps.length);
-					oKart.aipoints = lMap.aipoints[0];
+					oKart.aipoints = lMap.aipoints[0] || [];
 					oKart.tours = oMap.tours+1;
 					oKart.demitours = 0;
+					oKart.lastcp = {
+						x: oKart.x,
+						y: oKart.y,
+						rotation: oKart.rotation
+					};
 					oKart.lastAItime = 0;
 					oKart.arme = false;
 					oKart.stopDrifting();
@@ -21788,6 +23714,7 @@ function runOneFrame() {
 				}
 			}
 		}
+		handleKnockout();
 		if (course != "CM") {
 			var aRankScores = getRankScores();
 			for (var i=0;i<aKarts.length;i++)
@@ -21803,20 +23730,26 @@ function runOneFrame() {
 		if (refreshDatas)
 			resetDatas();
 		handleAudio();
-		showTimer(timer*SPF);
+		showTimer(timer*SPF*((aKarts[0] && aKarts[0].autoplay) ? 67 : 1));
 
 		updateState();
 	}
 	catch (e) {
 		console.error(e);
-		var errorTs = new Date().getTime();
-		if (errorTs - lastErrorTs > 10000) {
-			xhr("logGameCrash.php", "error="+encodeURIComponent(e.stack), function() {
-				return true;
-			});
-			lastErrorTs = errorTs;
-		}
+		logGameError(e);
 	}
+}
+function logGameError(e) {
+	var errorTs = new Date().getTime();
+	if (errorTs - lastErrorTs > 10000) {
+		logGameCrash(e.stack);
+		lastErrorTs = errorTs;
+	}
+}
+function logGameCrash(stack) {
+	xhr("logGameCrash.php", "error="+encodeURIComponent(stack), function() {
+		return true;
+	});
 }
 
 var gameControls = {
@@ -21853,6 +23786,7 @@ function handleSpectatorInput(e) {
 		handleCpChange(prevLap,prevCP, oSpecCam.playerId,prevId);
 		break;
 	case "quit":
+		if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("redirect", {reason: "spectatorQuit"});
 		document.location.reload();
 		return false;
 	default:
@@ -22187,7 +24121,7 @@ function isCustomPerso(playerName, opts) {
 				"podium": defaultIc,
 				"music" : "mario"
 			};
-			xhr("getCP.php", "perso="+playerName, function(res) {
+			xhr("getCP.php", "perso="+playerName+(opts.own ? "&own=1":""), function(res) {
 				if (res == -1) {
 					if (opts.callback)
 						opts.callback(perso);
@@ -22232,12 +24166,49 @@ function getEndingSrc(playerName) {
 function getStarSrc(playerName) {
 	if (isCustomPerso(playerName))
 		return PERSOS_DIR + playerName + "-star.png";
-	return "images/star/star_" + playerName +".png" + (playerName==='frere_marto' ? '?reload=1':'');
+	return "images/star/star_" + playerName +".png";
 }
 function getSpriteSrc(playerName) {
 	if (isCustomPerso(playerName))
 		return PERSOS_DIR + playerName + ".png";
-	return "images/sprites/sprite_" + playerName +".png" + (playerName==='frere_marto' ? '?reload=1':'');
+	return "images/sprites/sprite_" + playerName +".png";
+}
+function loadCustomOffroadProfile(id, lMap, customKey) {
+	function apply(data) {
+		if (!lMap.customOffroadProfiles) return;
+		if (data && data.profile) {
+			var p = data.profile;
+			lMap.customOffroadProfiles[customKey] = {
+				id: data.id,
+				name: data.name,
+				strength: (p.strength != null) ? p.strength : 1,
+				slippery: !!p.slippery,
+				slipperyFactor: p.slipperyFactor,
+				drifting: !!p.drifting,
+				billBoost: (p.billBoost !== false),
+				affectsInvincible: !!p.affectsInvincible
+			};
+		}
+	}
+	var cached = customOffroadData[id];
+	if (cached) {
+		if (cached.data !== undefined) {
+			apply(cached.data);
+			return;
+		}
+		cached.callbacks.push(apply);
+		return;
+	}
+	customOffroadData[id] = {callbacks: [apply]};
+	xhr("getOffroadProfile.php?id="+id, null, function(res) {
+		var data;
+		try { data = JSON.parse(res); } catch (e) { data = null; }
+		customOffroadData[id].data = data;
+		var cbs = customOffroadData[id].callbacks;
+		for (var i=0;i<cbs.length;i++) cbs[i](data);
+		cbs.length = 0;
+		return true;
+	});
 }
 function getCustomDecorData(customData,callback) {
 	var id = customData.id, type = customData.type;
@@ -22797,7 +24768,7 @@ function privateGameOptions(gameOptions, onProceed) {
 		oVInput.style.top = (34*iScreenScale+4)+"px";
 		oVInput.type = "submit";
 		oVInput.style.fontSize = (iScreenScale*3) +"px";
-		oVInput.value = toLanguage("Validate","Valider");
+		oVInput.value = toLanguage("Confirm","Valider");
 		oVInput.style.marginLeft = iScreenScale +"px";
 		oScr2.appendChild(oVInput);
 
@@ -23843,7 +25814,7 @@ function privateGameOptions(gameOptions, onProceed) {
 	oDiv.style.marginTop = (2*iScreenScale)+"px";
 	var oSubmit = document.createElement("input");
 	oSubmit.type = "submit";
-	oSubmit.value = toLanguage("Validate", "Valider");
+	oSubmit.value = toLanguage("Confirm", "Valider");
 	oSubmit.style.fontSize = (3*iScreenScale)+"px";
 	oSubmit.style.width = (18*iScreenScale)+"px";
 	oDiv.appendChild(oSubmit);
@@ -24104,6 +26075,7 @@ function privateLink(options) {
 }
 
 function selectTypeScreen() {
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "main"});
 	var oScr = document.createElement("div");
 
 	var oStyle = oScr.style;
@@ -24252,7 +26224,7 @@ function selectTypeScreen() {
 			oModes.unshift("Grand Prix");
 			oModeIds.unshift("GP");
 		}
-		if (hasChallenges() || myCircuit) {
+		if (hasChallenges() || canManageChallenges) {
 			oModes.push(toLanguage("Challenges", "Défis"));
 			oModeIds.push("CH");
 		}
@@ -24496,7 +26468,7 @@ function selectNbJoueurs(force) {
 	}
 	oContainers[0].appendChild(oScr);
 
-	if ((myCircuit || hasChallenges()) && (!nid || isBattle)) {
+	if ((canManageChallenges || hasChallenges()) && (!nid || isBattle)) {
 		var oPInput = document.createElement("input");
 		oPInput.type = "button";
 		oPInput.value = toLanguage("Challenges...", "Défis...");
@@ -24561,39 +26533,255 @@ function selectOnlineScreen(options) {
 	}
 	oScr.appendChild(oPInput);
 
-	var oPInput = document.createElement("input");
-	oPInput.type = "button";
-	oPInput.value = language ? "VS mode":"Course VS";
-	oPInput.style.fontSize = Math.round(3.5*iScreenScale)+"px";
-	oPInput.style.position = "absolute";
-	oPInput.style.left = (22*iScreenScale)+"px";
-	oPInput.style.top = (17*iScreenScale)+"px";
-	oPInput.style.width = (36*iScreenScale)+"px";
-	oPInput.onclick = function() {
+	// Ranked is a third way to play online, but only for players who have already queued for
+	// it: this screen is where most people pick how to play, and it must not crowd out normal
+	// online for everyone else. Three buttons sit a row higher so the spacing stays even and
+	// the last one clears the menu links; on their own the original two keep their places.
+	var showRanked = ((typeof loungeRegular !== "undefined") && loungeRegular);
+	var modeTop = showRanked ? 14:17;
+	var modeGap = showRanked ? 7 : 8;
+	function onlineModeButton(labelEn, labelFr, row, onclick) {
+		var button = document.createElement("input");
+		button.type = "button";
+		button.value = toLanguage(labelEn, labelFr);
+		button.style.fontSize = Math.round(3.5*iScreenScale)+"px";
+		button.style.position = "absolute";
+		button.style.left = (22*iScreenScale)+"px";
+		button.style.top = ((modeTop + row*modeGap)*iScreenScale)+"px";
+		button.style.width = (36*iScreenScale)+"px";
+		button.onclick = onclick;
+		oScr.appendChild(button);
+		return button;
+	}
+
+	onlineModeButton("VS mode", "Course VS", 0, function() {
 		oScr.innerHTML = "";
 		oContainers[0].removeChild(oScr);
 		openOnlineMode(false, options);
-	};
-	oScr.appendChild(oPInput);
-
-	var oPInput = document.createElement("input");
-	oPInput.type = "button";
-	oPInput.value = language ? "Battle mode":"Bataille de ballons";
-	oPInput.style.fontSize = Math.round(3.5*iScreenScale)+"px";
-	oPInput.style.position = "absolute";
-	oPInput.style.left = (22*iScreenScale)+"px";
-	oPInput.style.top = (25*iScreenScale)+"px";
-	oPInput.style.width = (36*iScreenScale)+"px";
-	oPInput.onclick = function() {
+	});
+	onlineModeButton("Battle mode", "Bataille de ballons", 1, function() {
 		oScr.innerHTML = "";
 		oContainers[0].removeChild(oScr);
 		openOnlineMode(true, options);
-	};
-	oScr.appendChild(oPInput);
+	});
+	if (showRanked) {
+		var rankedBtn = onlineModeButton("Ranked mode", "Mode classé", 2, function() {
+			document.location.href = "ranked.php";
+		});
+		rankedBtn.title = toLanguage(
+			"Play ranked mogis: you are matched with players of your level, and every race moves your MMR on the CT Lounge ladder.",
+			"Jouez des mogis classés : vous êtes placé face à des joueurs de votre niveau, et chaque course fait bouger votre MMR au classement du CT Lounge."
+		);
+		rankedBtn.style.color = "white";
+	}
 
 	oContainers[0].appendChild(oScr);
 
 	updateMenuMusic(0);
+}
+
+// A lineup the player is still in outlives the overlay being shut: the lounge keeps polling
+// behind the scenes, because it is what navigates this window when the mogi starts. This chip
+// is what says so - closing used to leave no trace, and a mogi would run without its player.
+var loungeQueuedChip = null;
+function showLoungeQueuedChip(state, reopen) {
+	if (!loungeQueuedChip) {
+		loungeQueuedChip = document.createElement("button");
+		loungeQueuedChip.type = "button";
+		loungeQueuedChip.id = "lounge-queued-chip";
+		loungeQueuedChip.style.position = "fixed";
+		loungeQueuedChip.style.right = "16px";
+		loungeQueuedChip.style.bottom = "16px";
+		loungeQueuedChip.style.zIndex = "20099";
+		loungeQueuedChip.style.padding = "8px 14px";
+		loungeQueuedChip.style.font = "bold 14px Tahoma, Verdana, sans-serif";
+		loungeQueuedChip.style.background = "#2B3150";
+		loungeQueuedChip.style.color = "#FEFF3F";
+		loungeQueuedChip.style.border = "outset 2px #5A6088";
+		loungeQueuedChip.style.borderRadius = "5px";
+		loungeQueuedChip.style.cursor = "pointer";
+		loungeQueuedChip.style.boxShadow = "0 2px 12px rgba(0,0,0,0.6)";
+		document.body.appendChild(loungeQueuedChip);
+	}
+	loungeQueuedChip.onclick = reopen;
+	var label = toLanguage("Ranked lineup", "Effectif classé");
+	if (state.threshold && (state.players < state.threshold))
+		label += " " + state.players + "/" + state.threshold;
+	else
+		label += " – " + toLanguage("starting", "démarre");
+	if (state.strikes)
+		label += " · " + state.strikes + " strike" + ((state.strikes > 1) ? "s":"");
+	loungeQueuedChip.textContent = label;
+	loungeQueuedChip.title = toLanguage(
+		"You are still in a ranked lineup. Click to go back to it.",
+		"Vous êtes toujours dans un effectif classé. Cliquez pour y retourner."
+	);
+}
+function hideLoungeQueuedChip() {
+	if (loungeQueuedChip && loungeQueuedChip.parentNode)
+		loungeQueuedChip.parentNode.removeChild(loungeQueuedChip);
+	loungeQueuedChip = null;
+}
+
+window.openLoungeOverlay = openLoungeOverlay;
+function openLoungeOverlay(opts) {
+	var oExisting = document.getElementById("lounge-overlay");
+	if (oExisting) {
+		// shut earlier while queued, so it is still in there polling: show it again rather
+		// than start a second lounge beside the first
+		oExisting.style.visibility = "";
+		oExisting.style.pointerEvents = "";
+		hideLoungeQueuedChip();
+		return;
+	}
+	if (!opts) opts = {};
+	var oOverlay = document.createElement("div");
+	oOverlay.id = "lounge-overlay";
+	oOverlay.style.position = "fixed";
+	oOverlay.style.left = "0";
+	oOverlay.style.top = "0";
+	oOverlay.style.width = "100%";
+	oOverlay.style.height = "100%";
+	oOverlay.style.backgroundColor = "rgba(0,0,0,0.85)";
+	oOverlay.style.zIndex = "20100";
+	oOverlay.style.display = "flex";
+	oOverlay.style.alignItems = "center";
+	oOverlay.style.justifyContent = "center";
+
+	var oFrame = document.createElement("iframe");
+	var aFrameParams = [];
+	if (opts.perso)
+		aFrameParams.push("perso=" + encodeURIComponent(opts.perso));
+	if (opts.tab)
+		aFrameParams.push("tab=" + encodeURIComponent(opts.tab));
+	oFrame.src = "lounge.php" + (aFrameParams.length ? ("?" + aFrameParams.join("&")) : "");
+	oFrame.style.width = "min(960px, 95vw)";
+	oFrame.style.height = "min(720px, 92vh)";
+	oFrame.style.border = "outset 3px #5A6088";
+	oFrame.style.borderRadius = "6px";
+	oFrame.style.background = "#0A0C15";
+	oFrame.style.boxShadow = "0 8px 32px rgba(0,0,0,0.7)";
+	oOverlay.appendChild(oFrame);
+
+	var oClose = document.createElement("button");
+	oClose.type = "button";
+	oClose.textContent = "✕";
+	oClose.title = toLanguage("Close", "Fermer");
+	oClose.style.position = "absolute";
+	oClose.style.top = "16px";
+	oClose.style.right = "16px";
+	oClose.style.width = "36px";
+	oClose.style.height = "36px";
+	oClose.style.fontSize = "18px";
+	oClose.style.background = "#2B3150";
+	oClose.style.color = "#FEFF3F";
+	oClose.style.border = "outset 2px #5A6088";
+	oClose.style.borderRadius = "5px";
+	oClose.style.cursor = "pointer";
+	oClose.onclick = closeLoungeOverlay;
+	oOverlay.appendChild(oClose);
+
+	// Opened over the ranked flow there is no game screen underneath - it was replaced to get
+	// here - so closing has nowhere to put the player. Not somewhere the cross can be obeyed.
+	function canCloseWhileQueued() {
+		return !opts.perso;
+	}
+	function syncCloseButton() {
+		var refuses = (oLoungeState.queued && !canCloseWhileQueued());
+		oClose.style.opacity = refuses ? "0.45":"";
+		oClose.style.cursor = refuses ? "default":"pointer";
+		oClose.title = refuses
+			? toLanguage("You are in a ranked lineup", "Vous êtes dans un effectif classé")
+			: toLanguage("Close", "Fermer");
+	}
+	var oNotice = null, noticeTimer = null;
+	function showLoungeNotice(text) {
+		if (!oNotice) {
+			oNotice = document.createElement("div");
+			oNotice.id = "lounge-notice";
+			oNotice.style.position = "absolute";
+			oNotice.style.left = "50%";
+			// clear of the cross it is explaining, which sits in the corner at 16px
+			oNotice.style.top = "62px";
+			oNotice.style.transform = "translateX(-50%)";
+			oNotice.style.maxWidth = "min(520px, 80vw)";
+			oNotice.style.padding = "9px 15px";
+			oNotice.style.font = "bold 14px Tahoma, Verdana, sans-serif";
+			oNotice.style.textAlign = "center";
+			oNotice.style.background = "#6A1A1A";
+			oNotice.style.color = "#FFD9CF";
+			oNotice.style.border = "outset 2px #9C4444";
+			oNotice.style.borderRadius = "5px";
+			oNotice.style.boxShadow = "0 2px 12px rgba(0,0,0,0.6)";
+			oOverlay.appendChild(oNotice);
+		}
+		oNotice.textContent = text;
+		if (noticeTimer) clearTimeout(noticeTimer);
+		noticeTimer = setTimeout(function() {
+			if (oNotice.parentNode)
+				oNotice.parentNode.removeChild(oNotice);
+			oNotice = null;
+		}, 5000);
+	}
+
+	function onKey(e) {
+		if (e.key === "Escape") closeLoungeOverlay();
+	}
+	var oLoungeState = { queued: false };
+	function isLoungeOverlayHidden() {
+		return (oOverlay.style.visibility === "hidden");
+	}
+	function onLoungeMessage(e) {
+		if ((e.source !== oFrame.contentWindow) || !e.data || !e.data.mkpcLounge)
+			return;
+		oLoungeState = e.data;
+		syncCloseButton();
+		// the lounge plays its own music through the mode vote
+		setLoungeVoteMusic(!!oLoungeState.voteMusic);
+		// dropped out, or the mogi ended, while the overlay was shut
+		if (!oLoungeState.queued && isLoungeOverlayHidden())
+			destroyLoungeOverlay();
+		else if (oLoungeState.queued && isLoungeOverlayHidden())
+			showLoungeQueuedChip(oLoungeState, function() { openLoungeOverlay(); });
+	}
+	function destroyLoungeOverlay() {
+		setLoungeVoteMusic(false);
+		document.removeEventListener("keydown", onKey);
+		window.removeEventListener("message", onLoungeMessage);
+		hideLoungeQueuedChip();
+		if (oOverlay.parentNode)
+			oOverlay.parentNode.removeChild(oOverlay);
+	}
+	function closeLoungeOverlay() {
+		if (oLoungeState.queued) {
+			// Nowhere to go: hiding the overlay would leave a dark screen and a chip, which is
+			// no use to anybody. Say why it will not close instead - the lounge has to stay
+			// put, because it is what takes this window to the race.
+			if (!canCloseWhileQueued()) {
+				showLoungeNotice(toLanguage(
+					"You are in a ranked lineup - leave it below before closing the lounge.",
+					"Vous êtes dans un effectif classé : quittez-le ci-dessous avant de fermer le lounge."
+				));
+				return;
+			}
+			// Still in a lineup, and there is a screen to go back to: keep the lounge running
+			// out of sight, and leave the chip behind as the way back in.
+			// visibility rather than display: display:none takes the frame out of the tree and
+			// its timers with it, and this lounge still has a race to send the player to.
+			oOverlay.style.visibility = "hidden";
+			oOverlay.style.pointerEvents = "none";
+			showLoungeQueuedChip(oLoungeState, function() { openLoungeOverlay(); });
+			return;
+		}
+		destroyLoungeOverlay();
+		// the ranked flow replaces the game screen, so there is nothing to go back to
+		if (opts.perso)
+			document.location.reload();
+	}
+	document.addEventListener("keydown", onKey);
+	window.addEventListener("message", onLoungeMessage);
+
+	document.body.appendChild(oOverlay);
 }
 
 function onlineModeLink() {
@@ -24612,9 +26800,14 @@ function openOnlineMode(isBattle, options) {
 	else
 		document.location.href = "online.php"+ (isBattle ? "?battle":"");
 }
+function challengesCollabParam() {
+	if (typeof challengesCollabKey !== "undefined" && challengesCollabKey)
+		return "&collab="+encodeURIComponent(challengesCollabKey);
+	return "";
+}
 function openChallengeEditor() {
 	if (clId && !edittingCircuit)
-		document.location.href = "challenges.php?cl="+clId;
+		document.location.href = "challenges.php?cl="+clId+challengesCollabParam();
 	else
 		document.location.href = document.location.href.replace(/\/(\w+)\.php\?(.+)$/g, '/challenges.php?page=$1&$2');
 }
@@ -24835,6 +27028,7 @@ function selectTrackCreate(i) {
 
 var myPersosCache;
 function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "characterSelect", player: IdJ});
 	var isCustomSel = (nbSels !== undefined);
 	var force = (IdJ === -1);
 	if (force) IdJ = 0;
@@ -24920,7 +27114,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 		var oTr = document.createElement("tr");
 		var oTd1 = document.createElement("td");
 		oTd1.className = "rgt";
-		oTd1.innerHTML = sCaracteristiques[i] +" :";
+		oTd1.innerHTML = sCaracteristiques[i] + toLanguage(":", " :");
 		oTr.appendChild(oTd1);
 		var oTd2 = document.createElement("td");
 		dCaracteristiques[i] = document.createElement("div");
@@ -24935,7 +27129,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 
 	var rotateHandler;
 	var jScreenScale = iScreenScale;
-	var oItemSelect, oPointSelect, oClassSelect, oDoubleItemCheckbox;
+	var oItemSelect, oPointSelect, oClassSelect, oDoubleItemCheckbox, oRaceModeSelect;
 	function tourner(kart) {
 		var size = Math.round(jScreenScale*5*(kart.naturalWidth/768));
 		var rotation = parseFloat(kart.style.left);
@@ -25060,6 +27254,17 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				}
 				else
 					oDoubleItemsEnabled = true;
+				if (oRaceModeSelect) {
+					localStorage.setItem("knockoutOpts", JSON.stringify(knockoutOptions));
+					if (oRaceModeSelect.value === "knockout") {
+						selectedKnockout = knockoutOptions;
+						localStorage.setItem("knockout", "1");
+					}
+					else {
+						selectedKnockout = null;
+						localStorage.removeItem("knockout");
+					}
+				}
 				if (oClassSelect) {
 					selectedCc = parseInt(oClassSelect.value);
 					selectedMirror = oClassSelect.value.endsWith("m");
@@ -25072,6 +27277,10 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 						else
 							localStorage.removeItem("mirror");
 					}
+				}
+				else if (cupOpts && cupOpts.gp && cupOpts.gp.cc != null) {
+					fSelectedClass = getRelSpeedFromCc(cupOpts.gp.cc);
+					bSelectedMirror = !!cupOpts.gp.mirror;
 				}
 				else {
 					fSelectedClass = 1;
@@ -25094,6 +27303,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 					else {
 						aPlayers = [];
 						var waitBeforeStart;
+						gpDefaultRoster = false;
 						if (isCustomSel) {
 							for (var i=strPlayer.length-1;i>=oContainers.length;i--)
 								aPlayers.push(strPlayer[i]);
@@ -25121,35 +27331,8 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 							};
 						}
 						else {
-							var i = 0;
-							for (joueurs in cp) {
-								if (pUnlockMap[joueurs]) {
-									aPlayers.push(joueurs);
-									i++;
-								}
-							}
-							aPlayers.sort(function(){return 0.5-Math.random()});
-							var nbPlayers = (course!="GP") ? fInfos.nbPlayers : 8;
-							if (aPlayers.length < nbPlayers) {
-								var aLength = aPlayers.length;
-								aPlayers.length = aPlayers.length*Math.ceil(nbPlayers/aPlayers.length);
-								for (var i=aLength;i<aPlayers.length;i++)
-									aPlayers[i] = aPlayers[i%aLength];
-							}
-							else {
-								for (var i=0;i<aPlayers.length;i++) {
-									var joueur = aPlayers[i];
-									for (var j=0;j<strPlayer.length;j++) {
-										if (strPlayer[j] == joueur) {
-											aPlayers.splice(i,1);
-											i--;
-											break;
-										}
-									}
-								}
-							}
-							var oSuppr = aPlayers.length-nbPlayers+strPlayer.length;
-							aPlayers.splice(0,oSuppr);
+							gpDefaultRoster = true;
+							buildCpuRoster();
 						}
 						aPlaces = [];
 						aTeams = [];
@@ -25162,7 +27345,9 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 							});
 						}
 					}
-					if (isOnline) {
+					if (isOnline && isRanked && !shareLink.key)
+						openLoungeOverlay({ perso: strPlayer[0] });
+					else if (isOnline) {
 						var shownOptions = {};
 						var autoAcceptedRules = {
 							nbTeams:1,
@@ -25181,7 +27366,8 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 							if (!autoAcceptedRules[key])
 								shownOptions[key] = shareLink.options[key];
 						}
-						if (!enableSpectatorMode && isCustomOptions(shownOptions) && !shareLink.accepted && (shareLink.player != identifiant))
+						// ranked players accepted the lounge rules by queueing up
+						if (!isRanked && !enableSpectatorMode && isCustomOptions(shownOptions) && !shareLink.accepted && (shareLink.player != identifiant))
 							acceptRulesScreen();
 						else {
 							searchCourse({
@@ -25329,7 +27515,17 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			eClassement.style.left = (iScreenScale*41) +"px";
 			eClassement.style.top = (iScreenScale*34) +"px";
 			eClassement.innerHTML = toLanguage("Rankings", "Classement");
-			if (shareLink.options && shareLink.options.localScore) {
+			eClassement.onclick = function() {};
+			if (isRanked) {
+				eClassement.title = toLanguage("CT Lounge leaderboard","Classement du CT Lounge");
+				eClassement.style.color = "white";
+				eClassement.setAttribute("href", "#null");
+				eClassement.onclick = function() {
+					openLoungeOverlay({ tab: "leaderboard" });
+					return false;
+				};
+			}
+			else if (shareLink.options && shareLink.options.localScore) {
 				eClassement.title = toLanguage("Private game ranking","Classement partie privée");
 				eClassement.style.color = "#CF8";
 				eClassement.setAttribute("href", "localscores.php"+window.location.search);
@@ -25338,11 +27534,10 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				eClassement.style.color = "white";
 				eClassement.setAttribute("href", "bestscores.php" + ((course=="BB")?"?battle":""));
 			}
-			eClassement.onclick = function() {};
 			oScr.appendChild(eClassement);
 
 			if (shareLink.key) {
-				if (shareLink.player == identifiant) {
+				if (shareLink.player == identifiant || shareLink.canEdit) {
 					var oPInput = document.createElement("input");
 					oPInput.type = "button";
 					oPInput.value = toLanguage("Private game options...", "Options partie privée...");
@@ -25393,7 +27588,33 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 					oScr.appendChild(oPInput);
 				}
 			}
+			else if (isRanked)
+				oScr.appendChild(discordButton());
 			else {
+				// Ranked is hidden from anyone who could not enter it anyway: online VS points
+				// and account age are checked server-side and handed over as loungeEligible.
+				if (document.location.pathname.split("/").pop() == "online.php" && !document.location.search
+					&& (typeof loungeEligible !== "undefined") && loungeEligible) {
+					var oPInput = document.createElement("input");
+					oPInput.type = "button";
+					oPInput.value = toLanguage("Ranked game...", "Partie classée...");
+					oPInput.title = toLanguage(
+						"Play ranked mogis: you are matched with players of your level, and every race moves your MMR on the CT Lounge ladder.",
+						"Jouez des mogis classés : vous êtes placé face à des joueurs de votre niveau, et chaque course fait bouger votre MMR au classement du CT Lounge."
+					);
+					oPInput.style.fontSize = (2*iScreenScale)+"px";
+					oPInput.style.position = "absolute";
+					oPInput.style.left = (62*iScreenScale)+"px";
+					oPInput.style.top = (30*iScreenScale)+"px";
+					oPInput.style.color = "white";
+					oPInput.onclick = function() {
+						document.location.href = "ranked.php";
+					}
+					oScr.appendChild(oPInput);
+					if ((typeof loungeUnlockBanner !== "undefined") && loungeUnlockBanner)
+						rankedUnlockBanner(oPInput);
+				}
+
 				var oPInput = document.createElement("input");
 				oPInput.type = "button";
 				oPInput.value = toLanguage("Private game...", "Partie privée...");
@@ -25412,64 +27633,68 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 	}
 
 	var enableSpectatorMode = false;
-	var oTeamsDiv, oParticipantsDiv;
+	var oTeamsDiv, oParticipantsDiv, oNbPlayersSelect;
 	if (isOnline && !isCustomSel) {
 		if (additionalOptions && additionalOptions.enableSpectatorMode)
 			enableSpectatorMode = true;
 
-		var $spectatorModeCtn = document.createElement("div");
-		$spectatorModeCtn.style.position = "absolute";
-		$spectatorModeCtn.style.left = (toLanguage(24,21)*iScreenScale)+"px";
-		$spectatorModeCtn.style.top = (29*iScreenScale)+"px";
-		$spectatorModeCtn.style.fontSize = Math.round(2*iScreenScale)+"px";
-		$spectatorModeCtn.style.display = "flex";
-		$spectatorModeCtn.style.alignItems = "center";
+		// watching without playing only makes sense on a private game: the public lobby and a
+		// ranked room both put you in the race
+		if (shareLink.key && !isRanked) {
+			var $spectatorModeCtn = document.createElement("div");
+			$spectatorModeCtn.style.position = "absolute";
+			$spectatorModeCtn.style.left = (toLanguage(24,21)*iScreenScale)+"px";
+			$spectatorModeCtn.style.top = (29*iScreenScale)+"px";
+			$spectatorModeCtn.style.fontSize = Math.round(2*iScreenScale)+"px";
+			$spectatorModeCtn.style.display = "flex";
+			$spectatorModeCtn.style.alignItems = "center";
 
-		var $spectatorModeLabel = document.createElement("label");
-		$spectatorModeLabel.style.display = "inline-flex";
-		$spectatorModeLabel.style.alignItems = "center";
-		$spectatorModeLabel.style.cursor = "pointer";
-		$spectatorModeLabel.style.gap = Math.round(iScreenScale*0.5) +"px";
-		$spectatorModeLabel.style.marginRight = iScreenScale +"px";
-		var $spectatorModeCheckbox = document.createElement("input");
-		$spectatorModeCheckbox.type = "checkbox";
-		$spectatorModeCheckbox.checked = enableSpectatorMode;
-		$spectatorModeCheckbox.style.transform = "scale("+ (iScreenScale/8) +")";
-		$spectatorModeCheckbox.style.transformOrigin = "center";
-		$spectatorModeCheckbox.style.marginRight = (iScreenScale-5) +"px";
-		$spectatorModeCheckbox.onclick = function() {
-			enableSpectatorMode = this.checked;
-		}
-		$spectatorModeLabel.appendChild($spectatorModeCheckbox);
-		var $spectatorModeCheckboxText = document.createElement("span");
-		$spectatorModeCheckboxText.innerHTML = toLanguage("Join in spectator mode", "Rejoindre en mode spectateur");
-		$spectatorModeLabel.appendChild($spectatorModeCheckboxText);
-		$spectatorModeCtn.appendChild($spectatorModeLabel);
-
-		var $spectatorModeHelp = document.createElement("a");
-		$spectatorModeHelp.href = "#null";
-		$spectatorModeHelp.style.color = "#CCF";
-		$spectatorModeHelp.innerHTML = "[?]";
-		$spectatorModeHelp.style.cursor = "help";
-		$spectatorModeHelp.onclick = function() {
-			return false;
-		}
-		$spectatorModeHelp.dataset.noselect = "1";
-		$spectatorModeCtn.appendChild($spectatorModeHelp);
-
-		addFancyTitle({
-			elt: $spectatorModeHelp,
-			title: toLanguage("Check this to see races<br />without playing on them", "Cochez cette case pour voir<br />les courses sans y participer"),
-			style: function(rect) {
-				return {
-					left: (rect.left - iScreenScale*10)+"px",
-					top: (rect.top + iScreenScale*4)+"px",
-					backgroundColor: "rgba(51,51,160, 0.95)"
-				};
+			var $spectatorModeLabel = document.createElement("label");
+			$spectatorModeLabel.style.display = "inline-flex";
+			$spectatorModeLabel.style.alignItems = "center";
+			$spectatorModeLabel.style.cursor = "pointer";
+			$spectatorModeLabel.style.gap = Math.round(iScreenScale*0.5) +"px";
+			$spectatorModeLabel.style.marginRight = iScreenScale +"px";
+			var $spectatorModeCheckbox = document.createElement("input");
+			$spectatorModeCheckbox.type = "checkbox";
+			$spectatorModeCheckbox.checked = enableSpectatorMode;
+			$spectatorModeCheckbox.style.transform = "scale("+ (iScreenScale/8) +")";
+			$spectatorModeCheckbox.style.transformOrigin = "center";
+			$spectatorModeCheckbox.style.marginRight = (iScreenScale-5) +"px";
+			$spectatorModeCheckbox.onclick = function() {
+				enableSpectatorMode = this.checked;
 			}
-		});
+			$spectatorModeLabel.appendChild($spectatorModeCheckbox);
+			var $spectatorModeCheckboxText = document.createElement("span");
+			$spectatorModeCheckboxText.innerHTML = toLanguage("Join in spectator mode", "Rejoindre en mode spectateur");
+			$spectatorModeLabel.appendChild($spectatorModeCheckboxText);
+			$spectatorModeCtn.appendChild($spectatorModeLabel);
 
-		oScr.appendChild($spectatorModeCtn);
+			var $spectatorModeHelp = document.createElement("a");
+			$spectatorModeHelp.href = "#null";
+			$spectatorModeHelp.style.color = "#CCF";
+			$spectatorModeHelp.innerHTML = "[?]";
+			$spectatorModeHelp.style.cursor = "help";
+			$spectatorModeHelp.onclick = function() {
+				return false;
+			}
+			$spectatorModeHelp.dataset.noselect = "1";
+			$spectatorModeCtn.appendChild($spectatorModeHelp);
+
+			addFancyTitle({
+				elt: $spectatorModeHelp,
+				title: toLanguage("Check this to see races<br />without playing on them", "Cochez cette case pour voir<br />les courses sans y participer"),
+				style: function(rect) {
+					return {
+						left: (rect.left - iScreenScale*10)+"px",
+						top: (rect.top + iScreenScale*4)+"px",
+						backgroundColor: "rgba(51,51,160, 0.95)"
+					};
+				}
+			});
+
+			oScr.appendChild($spectatorModeCtn);
+		}
 	}
 	else if (course == "VS" || course == "BB") {
 		var oForm = document.createElement("form");
@@ -25570,20 +27795,24 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 		oOption.innerHTML = toLanguage("More...","Plus...");
 		oSelect.appendChild(oOption);
 		setCustomValue(oSelect,fInfos.nbPlayers);
-		oSelect.onchange = function() {
-			if (this.value == -1) {
+		function handleNbPlayersChange(oSelect, minPlayers) {
+			if (oSelect.value == -1) {
 				var customNb = parseInt(prompt(toLanguage("Number of players:", "Nombre de joueurs :")));
-				if (!isNaN(customNb) && (customNb > 1))
-					setCustomValue(this,Math.min(customNb,999));
+				if (!isNaN(customNb) && (customNb >= minPlayers))
+					setCustomValue(oSelect,Math.min(customNb,999));
 				else {
 					if (!isNaN(customNb))
 						alert(toLanguage("Invalid value", "Valeur invalide"));
-					setCustomValue(this,fInfos.nbPlayers);
+					setCustomValue(oSelect,fInfos.nbPlayers);
 				}
 			}
-			fInfos.nbPlayers = parseInt(this.value);
+			fInfos.nbPlayers = parseInt(oSelect.value);
+		}
+		oSelect.onchange = function() {
+			handleNbPlayersChange(this, 2);
 		};
 		oParticipantsDiv.appendChild(oSelect);
+		oNbPlayersSelect = oSelect;
 		var oChoosePerso = document.createElement("a");
 		oChoosePerso.innerHTML = toLanguage("Choose characters...", "Choix des persos...");
 		oChoosePerso.href = "#null";
@@ -25652,6 +27881,21 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			moreOptions.style.color = "white";
 			moreOptions.innerHTML = toLanguage("More options...", "Plus d'options...");
 			moreOptions.style.marginLeft = (iScreenScale*1) +"px";
+			var oKnockoutBadge = document.createElement("span");
+			oKnockoutBadge.innerHTML = toLanguage("Knockout Tour", "Survie");
+			oKnockoutBadge.style.display = "none";
+			oKnockoutBadge.style.marginLeft = iScreenScale +"px";
+			oKnockoutBadge.style.padding = "0 "+ Math.round(iScreenScale*0.75) +"px";
+			oKnockoutBadge.style.borderRadius = Math.round(iScreenScale*0.5) +"px";
+			oKnockoutBadge.style.backgroundColor = "#F90";
+			oKnockoutBadge.style.color = "black";
+			oKnockoutBadge.style.fontSize = "0.85em";
+			oKnockoutBadge.style.fontWeight = "bold";
+			moreOptions.appendChild(oKnockoutBadge);
+			function updateMoreOptionsLabel() {
+				var isKnockout = oRaceModeSelect && (oRaceModeSelect.value === "knockout");
+				oKnockoutBadge.style.display = isKnockout ? "inline-block" : "none";
+			}
 			moreOptions.onclick = function(e) {
 				oMoreOptionsScreen.style.display = "block";
 				return false;
@@ -25702,9 +27946,9 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oLabel.setAttribute("for", "option-itemDistrib");
 
 			var oH1 = document.createElement("h1");
-			oH1.style.fontSize = (3*iScreenScale) +"px";
-			oH1.innerHTML = toLanguage("Item distribution :", "Distribution des objets :");
-			oH1.style.marginTop = iScreenScale +"px";
+			oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
+			oH1.innerHTML = toLanguage("Item distribution:", "Distribution des objets :");
+			oH1.style.marginTop = Math.round(0.75*iScreenScale) +"px";
 			oH1.style.marginBottom = "0px";
 			oLabel.appendChild(oH1);
 			tDiv.appendChild(oLabel);
@@ -25718,8 +27962,8 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oItemSelect.name = "option-itemDistrib";
 			oItemSelect.style.backgroundColor = "black";
 			oItemSelect.style.width = (iScreenScale*24) +"px";
-			oItemSelect.style.fontSize = Math.round(iScreenScale*2.5) +"px";
-			oItemSelect.style.marginTop = Math.round(iScreenScale*1.5) +"px";
+			oItemSelect.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+			oItemSelect.style.marginTop = iScreenScale +"px";
 			for (var i=0;i<modeItemDistributions.length;i++) {
 				var oItemOption = document.createElement("option");
 				oItemOption.value = i;
@@ -25760,7 +28004,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oItemCustomEdit.type = "button";
 			oItemCustomEdit.style.backgroundColor = "rgb(51, 160, 51)";
 			oItemCustomEdit.style.color = "white";
-			oItemCustomEdit.style.fontSize = Math.round(iScreenScale*2.5) +"px";
+			oItemCustomEdit.style.fontSize = Math.round(iScreenScale*2.2) +"px";
 			oItemCustomEdit.value = "\u270E";
 			oItemCustomEdit.onclick = function() {
 				selectItemScreen(oScr, function(newDistribution) {
@@ -25780,7 +28024,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oItemCustomDel.style.backgroundColor = "rgb(204, 51, 51)";
 			oItemCustomDel.style.color = "white";
 			oItemCustomDel.value = "\xD7";
-			oItemCustomDel.style.fontSize = Math.round(iScreenScale*2.5) +"px";
+			oItemCustomDel.style.fontSize = Math.round(iScreenScale*2.2) +"px";
 			oItemCustomDel.onclick = function() {
 				var itemSetName = modeItemDistributions[oItemSelect.value].name;
 				if (confirm(toLanguage('Delete item set "'+ itemSetName +'"?', 'Supprimer le set "'+ itemSetName +'" ?'))) {
@@ -25829,9 +28073,9 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oLabel.setAttribute("for", "option-ptDistrib");
 
 				var oH1 = document.createElement("h1");
-				oH1.style.fontSize = (3*iScreenScale) +"px";
-				oH1.innerHTML = toLanguage("Point distribution :", "Distribution des points :");
-				oH1.style.marginTop = iScreenScale +"px";
+				oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
+				oH1.innerHTML = toLanguage("Point distribution:", "Distribution des points :");
+				oH1.style.marginTop = Math.round(0.75*iScreenScale) +"px";
 				oH1.style.marginBottom = "0px";
 				oLabel.appendChild(oH1);
 				tDiv.appendChild(oLabel);
@@ -25845,8 +28089,8 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oPointSelect.name = "option-ptDistrib";
 				oPointSelect.style.backgroundColor = "black";
 				oPointSelect.style.width = (iScreenScale*24) +"px";
-				oPointSelect.style.fontSize = Math.round(iScreenScale*2.5) +"px";
-				oPointSelect.style.marginTop = Math.round(iScreenScale*1.5) +"px";
+				oPointSelect.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+				oPointSelect.style.marginTop = iScreenScale +"px";
 				for (var i=0;i<modePtDistributions.length;i++) {
 					var oPtOption = document.createElement("option");
 					oPtOption.value = i;
@@ -25890,7 +28134,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oPtCustomEdit.type = "button";
 				oPtCustomEdit.style.backgroundColor = "rgb(51, 160, 51)";
 				oPtCustomEdit.style.color = "white";
-				oPtCustomEdit.style.fontSize = Math.round(iScreenScale*2.5) +"px";
+				oPtCustomEdit.style.fontSize = Math.round(iScreenScale*2.2) +"px";
 				oPtCustomEdit.value = "\u270E";
 				oPtCustomEdit.onclick = function() {
 					selectPtScreen(oScr, function(newDistribution) {
@@ -25910,7 +28154,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oPtCustomDel.style.backgroundColor = "rgb(204, 51, 51)";
 				oPtCustomDel.style.color = "white";
 				oPtCustomDel.value = "\xD7";
-				oPtCustomDel.style.fontSize = Math.round(iScreenScale*2.5) +"px";
+				oPtCustomDel.style.fontSize = Math.round(iScreenScale*2.2) +"px";
 				oPtCustomDel.onclick = function() {
 					var ptSetName = modePtDistributions[oPointSelect.value].name;
 					if (confirm(toLanguage('Delete point set "'+ ptSetName +'"?', 'Supprimer le set "'+ ptSetName +'" ?'))) {
@@ -25938,13 +28182,214 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oTable.appendChild(oTr);
 			}
 
+			if ((course == "VS") && !isOnline && knockoutAvailable) {
+				var oTr = document.createElement("tr");
+				var oTd = document.createElement("td");
+				oTd.setAttribute("colspan", 2);
+
+				var cDiv = document.createElement("div");
+				cDiv.style.display = "flex";
+				cDiv.style.flexDirection = "row";
+				cDiv.style.alignItems = "center";
+				var tDiv = document.createElement("div");
+				tDiv.style.paddingLeft = (iScreenScale*3) +"px";
+				tDiv.style.paddingRight = Math.round(iScreenScale*1.5) +"px";
+				var oLabel = document.createElement("label");
+				oLabel.style.cursor = "pointer";
+				oLabel.setAttribute("for", "option-raceMode");
+
+				var oH1 = document.createElement("h1");
+				oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
+				oH1.innerHTML = toLanguage("Race mode:", "Mode de course :");
+				oH1.style.marginTop = Math.round(0.75*iScreenScale) +"px";
+				oH1.style.marginBottom = "0px";
+				oLabel.appendChild(oH1);
+				tDiv.appendChild(oLabel);
+				tDiv.style.display = "flex";
+				tDiv.style.alignItems = "center";
+				var knockoutHelp = toLanguage(
+					"Knockout Tour: mode based on Mario Kart World - at the end of each lap, the racers at the back are eliminated. Stay ahead to reach the final lap and fight for first place!",
+					"Survie : mode inspiré de Mario Kart World - à la fin de chaque tour, les derniers joueurs sont éliminés. Restez devant pour atteindre le dernier tour et viser la 1re place !"
+				);
+				var oRaceModeHelp = document.createElement("a");
+				oRaceModeHelp.href = "#null";
+				oRaceModeHelp.innerHTML = "?";
+				oRaceModeHelp.title = knockoutHelp;
+				oRaceModeHelp.style.display = "inline-block";
+				oRaceModeHelp.style.width = oRaceModeHelp.style.height = oRaceModeHelp.style.lineHeight = Math.round(iScreenScale*2.4) +"px";
+				oRaceModeHelp.style.marginLeft = iScreenScale +"px";
+				oRaceModeHelp.style.marginTop = Math.round(0.75*iScreenScale) +"px";
+				oRaceModeHelp.style.borderRadius = "50%";
+				oRaceModeHelp.style.border = "solid 1px white";
+				oRaceModeHelp.style.color = "white";
+				oRaceModeHelp.style.textAlign = "center";
+				oRaceModeHelp.style.textDecoration = "none";
+				oRaceModeHelp.style.fontSize = Math.round(iScreenScale*1.8) +"px";
+				oRaceModeHelp.style.fontWeight = "bold";
+				oRaceModeHelp.onclick = function() {
+					alert(knockoutHelp);
+					return false;
+				};
+				tDiv.appendChild(oRaceModeHelp);
+				cDiv.appendChild(tDiv);
+
+				var tDiv = document.createElement("div");
+				tDiv.style.display = "flex";
+				tDiv.style.alignItems = "center";
+				oRaceModeSelect = document.createElement("select");
+				oRaceModeSelect.id = "option-raceMode";
+				oRaceModeSelect.name = "option-raceMode";
+				oRaceModeSelect.style.backgroundColor = "black";
+				oRaceModeSelect.style.width = (iScreenScale*14) +"px";
+				oRaceModeSelect.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+				oRaceModeSelect.style.marginTop = iScreenScale +"px";
+				var raceModes = [
+					["normal", toLanguage("Normal", "Normal")],
+					["knockout", toLanguage("Knockout Tour", "Survie"), knockoutHelp]
+				];
+				for (var i=0;i<raceModes.length;i++) {
+					var oRaceModeOption = document.createElement("option");
+					oRaceModeOption.value = raceModes[i][0];
+					oRaceModeOption.innerHTML = raceModes[i][1];
+					if (raceModes[i][2])
+						oRaceModeOption.title = raceModes[i][2];
+					oRaceModeSelect.appendChild(oRaceModeOption);
+				}
+				oRaceModeSelect.value = selectedKnockout ? "knockout" : "normal";
+				tDiv.appendChild(oRaceModeSelect);
+
+				var oKnockoutOptionsLink = document.createElement("a");
+				oKnockoutOptionsLink.href = "#null";
+				oKnockoutOptionsLink.style.color = "white";
+				oKnockoutOptionsLink.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+				oKnockoutOptionsLink.style.marginLeft = Math.round(iScreenScale*1.5) +"px";
+				oKnockoutOptionsLink.style.marginTop = iScreenScale +"px";
+				oKnockoutOptionsLink.innerHTML = toLanguage("Options...", "Options...");
+				oKnockoutOptionsLink.onclick = function() {
+					if (oKnockoutPlayersSelect)
+						setCustomValue(oKnockoutPlayersSelect, fInfos.nbPlayers);
+					oKnockoutOptionsScreen.style.display = "block";
+					return false;
+				};
+				tDiv.appendChild(oKnockoutOptionsLink);
+
+				oRaceModeSelect.onchange = function() {
+					oKnockoutOptionsLink.style.visibility = (this.value === "knockout") ? "visible" : "hidden";
+					updateMoreOptionsLabel();
+				};
+				oRaceModeSelect.onchange();
+
+				cDiv.appendChild(tDiv);
+				oTd.appendChild(cDiv);
+				oTr.appendChild(oTd);
+				oTable.appendChild(oTr);
+
+				var oKnockoutOptionsScreen = document.createElement("div");
+				oKnockoutOptionsScreen.style.position = "absolute";
+				oKnockoutOptionsScreen.style.width = "100%";
+				oKnockoutOptionsScreen.style.height = "100%";
+				oKnockoutOptionsScreen.style.left = "0px";
+				oKnockoutOptionsScreen.style.top = "0px";
+				oKnockoutOptionsScreen.style.backgroundColor = "#000";
+				oKnockoutOptionsScreen.style.display = "none";
+				oKnockoutOptionsScreen.style.zIndex = 4;
+				oKnockoutOptionsScreen.appendChild(toTitle(toLanguage("Knockout Tour", "Survie"), 2));
+
+				var oKnockoutTable = document.createElement("table");
+				oKnockoutTable.style.position = "absolute";
+				oKnockoutTable.style.left = "0px";
+				oKnockoutTable.style.right = "0px";
+				oKnockoutTable.style.top = (12*iScreenScale) +"px";
+				oKnockoutTable.style.marginLeft = "auto";
+				oKnockoutTable.style.marginRight = "auto";
+				oKnockoutTable.style.borderSpacing = Math.round(iScreenScale*1.5) +"px "+ iScreenScale +"px";
+				function addKnockoutOptionRow(id, label, options, value, onchange) {
+					var oTr = document.createElement("tr");
+					var oTd = document.createElement("td");
+					var oLabel = document.createElement("label");
+					oLabel.style.cursor = "pointer";
+					oLabel.setAttribute("for", id);
+					var oH1 = document.createElement("h1");
+					oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
+					oH1.style.margin = "0px";
+					oH1.innerHTML = label;
+					oLabel.appendChild(oH1);
+					oTd.appendChild(oLabel);
+					oTr.appendChild(oTd);
+					var oTd = document.createElement("td");
+					var oSelect = document.createElement("select");
+					oSelect.id = id;
+					oSelect.style.backgroundColor = "black";
+					oSelect.style.width = (iScreenScale*22) +"px";
+					oSelect.style.fontSize = Math.round(iScreenScale*2.2) +"px";
+					for (var i=0;i<options.length;i++) {
+						var oOption = document.createElement("option");
+						oOption.value = options[i][0];
+						oOption.innerHTML = options[i][1];
+						oSelect.appendChild(oOption);
+					}
+					oSelect.value = value;
+					if (oSelect.selectedIndex == -1)
+						oSelect.selectedIndex = 0;
+					oSelect.onchange = onchange;
+					oTd.appendChild(oSelect);
+					oTr.appendChild(oTd);
+					oKnockoutTable.appendChild(oTr);
+					return oSelect;
+				}
+				function addKnockoutSettingRow(id, label, options, key) {
+					addKnockoutOptionRow(id, label, options, knockoutOptions[key], function() {
+						knockoutOptions[key] = +this.value;
+					});
+				}
+				var oKnockoutPlayersSelect;
+				if (oNbPlayersSelect && (oParticipantsDiv.style.display != "none")) {
+					var playerOptions = [];
+					var playerCounts = [4,6,8,12,16,20,24];
+					for (var i=0;i<playerCounts.length;i++)
+						playerOptions.push([playerCounts[i], playerCounts[i]]);
+					playerOptions.push([-1, toLanguage("More...", "Plus...")]);
+					oKnockoutPlayersSelect = addKnockoutOptionRow("option-knockoutPlayers", toLanguage("Number of participants:", "Nombre de participants :"), playerOptions, null, function() {
+						handleNbPlayersChange(this, 3);
+						setCustomValue(oNbPlayersSelect, fInfos.nbPlayers);
+					});
+					setCustomValue(oKnockoutPlayersSelect, fInfos.nbPlayers);
+				}
+				var lapOptions = [[0, toLanguage("Auto (track default)", "Auto (selon le circuit)")]];
+				for (var i=2;i<=9;i++)
+					lapOptions.push([i, i+" "+toLanguage("laps", "tours")]);
+				addKnockoutSettingRow("option-knockoutLaps", toLanguage("Number of laps:", "Nombre de tours :"), lapOptions, "laps");
+				var intervalOptions = [[1, toLanguage("Every lap", "À chaque tour")]];
+				for (var i=2;i<=4;i++)
+					intervalOptions.push([i, toLanguage("Every "+ i +" laps", "Tous les "+ i +" tours")]);
+				addKnockoutSettingRow("option-knockoutInterval", toLanguage("Elimination rate:", "Période d'élimination :"), intervalOptions, "interval");
+				var elimOptions = [[0, toLanguage("Auto", "Auto")]];
+				for (var i=1;i<=6;i++)
+					elimOptions.push([i, i]);
+				addKnockoutSettingRow("option-knockoutElims", toLanguage("Players eliminated:", "Nb joueurs éliminés :"), elimOptions, "elims");
+				oKnockoutOptionsScreen.appendChild(oKnockoutTable);
+
+				var oKnockoutBack = document.createElement("input");
+				oKnockoutBack.type = "button";
+				oKnockoutBack.value = toLanguage("Back", "Retour");
+				oKnockoutBack.style.fontSize = (2*iScreenScale)+"px";
+				oKnockoutBack.style.position = "absolute";
+				oKnockoutBack.style.left = (4*iScreenScale)+"px";
+				oKnockoutBack.style.top = (32*iScreenScale)+"px";
+				oKnockoutBack.onclick = function() {
+					oKnockoutOptionsScreen.style.display = "none";
+				};
+				oKnockoutOptionsScreen.appendChild(oKnockoutBack);
+				oMoreOptionsScreen.appendChild(oKnockoutOptionsScreen);
+			}
+
 			var oTr = document.createElement("tr");
 			var oTd = document.createElement("td");
 			oTd.style.textAlign = "center";
-			oTd.style.width = (iScreenScale*8) +"px";
+			oTd.style.width = (iScreenScale*6) +"px";
 			oTd.style.paddingLeft = (iScreenScale*2) +"px";
 			var oDoubleItemCheckbox = document.createElement("input");
-			oDoubleItemCheckbox.style.transform = oDoubleItemCheckbox.style.WebkitTransform = oDoubleItemCheckbox.style.MozTransform = "scale("+ Math.round(iScreenScale/3) +")";
+			oDoubleItemCheckbox.style.transform = oDoubleItemCheckbox.style.WebkitTransform = oDoubleItemCheckbox.style.MozTransform = "scale("+ Math.round(iScreenScale/4) +")";
 			oDoubleItemCheckbox.id = "option-doubleItems";
 			oDoubleItemCheckbox.name = "option-doubleItems";
 			oDoubleItemCheckbox.type = "checkbox";
@@ -25957,12 +28402,12 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 			oLabel.style.cursor = "pointer";
 			oLabel.setAttribute("for", "option-doubleItems");
 			var oH1 = document.createElement("h1");
-			oH1.style.fontSize = (3*iScreenScale) +"px";
+			oH1.style.fontSize = Math.round(2.5*iScreenScale) +"px";
 			oH1.style.margin = Math.round(0.5*iScreenScale) +"px auto";
 			oH1.innerHTML = toLanguage("Disable double items", "Désactiver les double objets");
 			oLabel.appendChild(oH1);
 			oTd.appendChild(oLabel);
-			oTd.style.padding = Math.round(iScreenScale*1.5) +"px 0";
+			oTd.style.padding = Math.round(iScreenScale*0.75) +"px 0";
 			oTr.appendChild(oTd);
 			oTable.appendChild(oTr);
 
@@ -26207,6 +28652,31 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 		}
 	}
 
+	if (rankedPerso && !force && !isCustomSel) {
+		var rankedPersoKey = rankedPerso;
+		rankedPerso = null;
+		var rankedCharCb;
+		if (isCustomPerso(rankedPersoKey, {
+			forceReload: true,
+			own: true,
+			callback: function() { rankedCharCb() }
+		})) {
+			rankedCharCb = function() {
+				pUnlockMap[rankedPersoKey] = 1;
+				var oDiv = createPersoSelector(rankedPersoKey);
+				oDiv.dataset.autoset = 1;
+				oDiv.onclick();
+			}
+			oScr.style.visibility = "hidden";
+			return;
+		}
+		var rankedSelector = document.getElementById("perso-selector-"+rankedPersoKey);
+		if (rankedSelector && rankedSelector.onclick) {
+			rankedSelector.onclick();
+			return;
+		}
+	}
+
 	function addMyPersos(newPersos) {
 		var lastCp = cp;
 		cp = {};
@@ -26290,7 +28760,7 @@ function handleCcSelectChange(oSelect,oScr, onSubmit) {
 				'<label>'+toLanguage("Class", "Cylindrée&nbsp;")+': <input type="number" style="font-size: '+ Math.round(iScreenScale*2.5) +'px" name="cc" value="'+ parseInt(oSelect.currentValue) +'" style="width: 3em" required min="1" max="999" /></label>',
 				'<label><input type="checkbox" style="transform: scale('+ Math.round(iScreenScale/4) +')" name="mirror" '+ (oSelect.currentValue.endsWith("m") ? ' checked="checked"':'') +' />&nbsp;'+ toLanguage("Mirror", "Miroir") +'</label>',
 			],
-			submitVal: toLanguage("Validate", "Valider"),
+			submitVal: toLanguage("Confirm", "Valider"),
 			submit: function(e) {
 				var customNb = +e.target.elements["cc"].value;
 				var customMirror = +e.target.elements["mirror"].checked;
@@ -26333,7 +28803,7 @@ function selectItemScreen(oScr, callback, options) {
 	if (selectedItemDistrib.value && oItemDistributions.indexOf(selectedItemDistrib) == -1)
 		oItemDistributions.push(selectedItemDistrib);
 	
-	const distribOrder = ["fauxobjet", "banane", "bananeX3", "carapace", "carapacerouge", "champi", "poison", "carapaceX3", "bloops", "bobomb", "carapacerougeX3", "pow", "carapacebleue", "megachampi", "champiX3", "etoile", "champior", "billball", "eclair"];
+	const distribOrder = ["fauxobjet", "banane", "bananeX3", "carapace", "carapacerouge", "champi", "poison", "carapaceX3", "bloops", "bobomb", "boomerang", "carapacerougeX3", "pow", "carapacebleue", "champiX3", "megachampi", "etoile", "champior", "billball", "eclair"];
 	const possibleItems = distribOrder.slice();
 	const battleForbidden = ["billball", "eclair"];
 
@@ -26569,6 +29039,7 @@ function selectItemScreen(oScr, callback, options) {
 
 	var advancedOptions = {
 		"algorithm": options.algorithm || "",
+		"lightning-rank": options.lightningrank == 1,
 		"prevent-pow-x2": options.powx2 != 1,
 		"prevent-blueshell-x2": options.blueshellx2 != 1,
 		"prevent-lightning-x2": options.lightningx2 != 1,
@@ -26593,6 +29064,8 @@ function selectItemScreen(oScr, callback, options) {
 	function applyAdvancedOptions(newDistribution) {
 		if (advancedOptions["algorithm"])
 			newDistribution.algorithm = advancedOptions["algorithm"];
+		if (advancedOptions["lightning-rank"] && (advancedOptions["algorithm"] != "rank"))
+			newDistribution.lightningrank = 1;
 		if (!advancedOptions["prevent-pow-x2"])
 			newDistribution.powx2 = 1;
 		if (!advancedOptions["prevent-blueshell-x2"])
@@ -26643,6 +29116,12 @@ function selectItemScreen(oScr, callback, options) {
 									'<option value="">'+ toLanguage("Rank+distance", "Position+distance") +'</option>'+
 								'</select>'+
 							'</div>'+
+						'</div>'+
+						'<div class="item-option item-option-lightning-rank">'+
+							'<div>'+
+								'<input type="checkbox" id="item-options-lightning-rank" name="lightning-rank" />'+
+							'</div>'+
+							'<label for="item-options-lightning-rank">'+ toLanguage("Lightning item always based on player rank", "Éclair toujours basé sur la position du joueur") +'</label>'+
 						'</div>'+
 					'</div>'+
 					'<div class="item-optgroup">'+
@@ -26723,7 +29202,7 @@ function selectItemScreen(oScr, callback, options) {
 				'</div>'+
 				'<div class="item-submit">'+
 					'<a href="#null">'+ toLanguage("Back", "Retour") +'</a>'+
-					'<input type="submit" value="'+ toLanguage("Validate", "Valider") +'" />'+
+					'<input type="submit" value="'+ toLanguage("Confirm", "Valider") +'" />'+
 				'</siv>'+
 			'</form>';
 			oOptionsScreen.querySelector(".item-submit a").onclick = function() {
@@ -26751,6 +29230,12 @@ function selectItemScreen(oScr, callback, options) {
 				else
 					$input.value = advancedOptions[key];
 			}
+			var $algorithm = $form.elements["algorithm"];
+			var $lightningRankOption = oOptionsScreen.querySelector(".item-option-lightning-rank");
+			$algorithm.onchange = function() {
+				$lightningRankOption.style.display = (this.value === "rank") ? "none" : "";
+			};
+			$algorithm.onchange();
 			if (options.readOnly)
 				oOptionsScreen.querySelector('.item-submit input[type="submit"]').style.display = "none";
 			oScr2.appendChild(oOptionsScreen);
@@ -26761,7 +29246,7 @@ function selectItemScreen(oScr, callback, options) {
 		var oVInput = document.createElement("input");
 		oVInput.type = "submit";
 		oVInput.style.fontSize = (iScreenScale*2) +"px";
-		oVInput.value = toLanguage("Validate!","Valider !");
+		oVInput.value = toLanguage("Confirm!","Valider !");
 		oVInput.style.marginLeft = iScreenScale +"px";
 		oSetForm.appendChild(oVInput);
 
@@ -26805,7 +29290,7 @@ function selectItemScreen(oScr, callback, options) {
 						'</div>'+
 						'<div class="tab-export-submit">'+
 							'<a href="#null">'+ toLanguage("Back", "Retour") +'</a>'+
-							'<input type="submit" value="'+ toLanguage("Validate", "Valider") +'" />'+
+							'<input type="submit" value="'+ toLanguage("Confirm", "Valider") +'" />'+
 						'</div>'+
 					'</form>'+
 				'</div>'+
@@ -27056,7 +29541,7 @@ function selectPtScreen(oScr, callback, options) {
 	oSubmit.type = "submit";
 	oSubmit.style.fontSize = Math.round(2.5*iScreenScale)+"px";
 	oSubmit.style.marginTop = iScreenScale+"px";
-	oSubmit.value = toLanguage("Validate", "Valider");
+	oSubmit.value = toLanguage("Confirm", "Valider");
 	oForm.appendChild(oSubmit);
 
 	oScr2.appendChild(oForm);
@@ -27144,7 +29629,7 @@ function selectCpuNamesScreen(oScr, callback, options) {
 	var oSubmit = document.createElement("input");
 	oSubmit.type = "submit";
 	oSubmit.style.fontSize = (3*iScreenScale)+"px";
-	oSubmit.value = toLanguage("Validate", "Valider");
+	oSubmit.value = toLanguage("Confirm", "Valider");
 	oScroll.appendChild(oSubmit);
 
 	oScr2.appendChild(oScroll);
@@ -27497,7 +29982,7 @@ function acceptRulesScreen() {
 		oDiv.style.fontSize = (2*iScreenScale) +"px";
 		oDiv.style.color = "white";
 		var nbTeams = shareLink.options.nbTeams || defaultGameOptions.nbTeams;
-		oDiv.innerHTML = toLanguage(nbTeams + " teams are selected in each game. You object: defeat the opposing team"+ (nbTeams>2 ? "s":"") +".", nbTeams + " équipes sont sélectionnées à chaque partie. Votre objectif : vaincre "+ (nbTeams>2 ? "les équipes adverses":"l'équipe adverse") + ".");
+		oDiv.innerHTML = toLanguage(nbTeams + " teams are selected in each game. Your objective: defeat the opposing team"+ (nbTeams>2 ? "s":"") +".", nbTeams + " équipes sont sélectionnées à chaque partie. Votre objectif : vaincre "+ (nbTeams>2 ? "les équipes adverses":"l'équipe adverse") + ".");
 		oLabel.appendChild(oDiv);
 		oTd.appendChild(oLabel);
 		oTr.appendChild(oTd);
@@ -28118,7 +30603,7 @@ function selectChallengesScreen() {
 	oScr.appendChild(oPInput);
 
 	if (aChallenge) {
-		if (myCircuit) {
+		if (canManageChallenges) {
 			var oPInput = document.createElement("input");
 			oPInput.type = "button";
 			oPInput.value = toLanguage("Manage challenges...", "Gérer les défis...");
@@ -28164,7 +30649,7 @@ function selectChallengesScreen() {
 			}
 			oLink.style.fontSize = (2*iScreenScale)+"px";
 			oLink.style.position = "absolute";
-			oLink.style.right = ((myCircuit ? 22:2)*iScreenScale)+"px";
+			oLink.style.right = ((canManageChallenges ? 22:2)*iScreenScale)+"px";
 			oLink.style.top = (35*iScreenScale)+"px";
 			if (!oLink.dataset)
 				oLink.dataset = {};
@@ -28216,6 +30701,7 @@ function selectChallengesScreen() {
 }
 
 function searchCourse(opts) {
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "lobby"});
 	opts = opts || {};
 
 	var oScr = document.createElement("div");
@@ -28248,6 +30734,9 @@ function searchCourse(opts) {
 	var oAlert = document.createElement("input");
 	oAlert.type = "checkbox";
 	oAlert.id = "iAlert";
+	oAlert.onchange = function() {
+		if (this.checked) mkNotify.request();
+	};
 	oAlert.style.transform = oAlert.style.WebkitTransform = oAlert.style.MozTransform = "scale("+ (iScreenScale/6) +") translateY(8%)";
 	oAlert.style.transformOrigin = oAlert.style.WebkitTransformOrigin = oAlert.style.MozTransformOrigin = "bottom right";
 	oAlertCtn.appendChild(oAlert);
@@ -28331,6 +30820,10 @@ function searchCourse(opts) {
 						return false;
 					}
 					if (!reponse.found) {
+						if (reponse.loungeVoided) {
+							goToLoungeResults();
+							return true;
+						}
 						rCount = 10;
 						if (reponse.nb_players) {
 							if (reponse.nb_players < 2)
@@ -28359,18 +30852,20 @@ function searchCourse(opts) {
 						oScr.innerHTML = "";
 						oContainers[0].removeChild(oScr);
 						if (isAlert) {
-							var oMusicAlert = document.createElement("embed");
-							oMusicAlert.src = "musics/mkalert.wav";
-							oMusicAlert.setAttribute("loop", false);
-							oMusicAlert.setAttribute("autostart", true);
-							oMusicAlert.style.position = "absolute";
-							oMusicAlert.style.left = "-1000px";
-							oMusicAlert.style.top = "-1000px";
-							document.body.appendChild(oMusicAlert);
+							// alert() stays deferred while the tab is in the background, so the
+							// notification is what actually reaches a player who looked away.
+							mkNotify.fire({
+								title: toLanguage("Opponents have been found!", "Des adversaires ont \xE9t\xE9 trouv\xE9s !"),
+								body: toLanguage("Your online race is starting. Good luck!", "Votre course en ligne commence. Bonne chance !"),
+								flash: "\u25B6 " + toLanguage("Opponents found!", "Adversaires trouv\xE9s !"),
+								tag: "mkpc-online",
+								sound: "musics/mkalert.wav",
+								volume: vSfx
+							});
 							var sTime = new Date().getTime();
-							alert(toLanguage("Opponents have been found !\nGood luck !", "Des adversaires ont \xE9t\xE9 trouv\xE9s !\nBonne chance !"));
+							alert(toLanguage("Opponents have been found!\nGood luck!", "Des adversaires ont \xE9t\xE9 trouv\xE9s !\nBonne chance !"));
+							mkNotify.clear();
 							reponse.time -= Math.round((new Date().getTime()-sTime)/1000);
-							document.body.removeChild(oMusicAlert);
 						}
 						handleMatchmakingSuccess(reponse);
 					}
@@ -28535,6 +31030,15 @@ function handleMatchmakingSuccess(reponse) {
 		if (reponse.spectatorState)
 			onlineSpectatorState = reponse.spectatorState;
 	}
+	// seeded before the selection screen, so a player joining mid-game sees which courses
+	// are already used up on their very first pick, and counts the races already run rather
+	// than from zero - which is what would hand a whole extra race to anyone reloading the
+	// page once the mogi is over.
+	if (reponse.tracks)
+		aTracksHist = reponse.tracks.slice();
+	aLockedTracks = reponse.lockedTracks || [];
+	if (reponse.raceCount >= 0)
+		iRaceCount = reponse.raceCount;
 	selectMapScreen({ racecountdown: reponse.time-5 });
 	dRest();
 	setTimeout(setChat, 1);
@@ -28603,6 +31107,17 @@ function chooseRandMap() {
 	else
 		chooseWithin(0, NBCIRCUITS);
 }
+// Rule 4c: a course may only be played once per mogi. Ranked only for now.
+function noRepeatTracks() {
+	return isOnline && (typeof shareLink !== "undefined") && shareLink.options && !!shareLink.options.lounge;
+}
+var aLockedTracks = [];
+function isTrackLocked(ref) {
+	return aLockedTracks.indexOf(+ref) >= 0;
+}
+function isTrackUnavailable(ref) {
+	return noRepeatTracks() && ((aTracksHist.indexOf(ref) >= 0) || isTrackLocked(ref));
+}
 function chooseWithin(min,range) {
 	var max = min+range;
 	var availableTracks = {};
@@ -28610,15 +31125,47 @@ function chooseWithin(min,range) {
 		availableTracks[i] = 1;
 	for (var i=0;i<aTracksHist.length;i++)
 		delete availableTracks[aTracksHist[i]];
+	if (noRepeatTracks()) {
+		for (var i=min+1;i<=max;i++) {
+			if (isTrackLocked(i))
+				delete availableTracks[i];
+		}
+	}
 	availableTracks = Object.keys(availableTracks);
-	if (!availableTracks.length && aTracksHist.length) {
+	if (!availableTracks.length && aTracksHist.length && !noRepeatTracks()) {
 		aTracksHist = aTracksHist.slice(aTracksHist.length-Math.floor(range/2));
 		return chooseWithin(min,range);
 	}
 	return choose(availableTracks[Math.floor(Math.random()*availableTracks.length)], true);
 }
 
+// A ranked player who misses the first track vote - the mogi starting while they look at
+// another tab - is replaced by a bot and struck, so that vote is announced. Only once: Back
+// from the race list comes through here again. It follows the lounge's "Match alerts" switch
+// rather than the game's sound settings.
+var rankedTrackVoteAnnounced = false;
+function announceRankedTrackVote() {
+	if (!isRanked || onlineSpectatorId || rankedTrackVoteAnnounced || (iRaceCount !== 0))
+		return;
+	rankedTrackVoteAnnounced = true;
+	try {
+		if (localStorage.getItem("lounge.alerts") === "0")
+			return;
+	}
+	catch (e) {}
+	var title = toLanguage("Choose the next track!", "Choisissez le prochain circuit !");
+	mkNotify.fire({
+		title: "CT Lounge \u2014 " + title,
+		body: toLanguage("The track vote has started - pick a track before the timer runs out.", "Le vote du circuit a commencé - choisissez un circuit avant la fin du chrono."),
+		flash: "\u25B6 " + title,
+		tag: "lounge-track-vote",
+		sound: "musics/events/ctalert.mp3",
+		volume: Math.max(vSfx, 0.3)
+	});
+}
 function selectMapScreen(opts) {
+	if (exitIfRaceLimitReached())
+		return;
 	if (!opts) opts = {};
 	if (typeof shareLink !== "undefined")
 		bSelectedMirror = (shareLink.options && shareLink.options.mirror);
@@ -28627,6 +31174,7 @@ function selectMapScreen(opts) {
 		document.getElementById("waitrace").style.visibility = "visible";
 		if (opts.racecountdown != null)
 			document.getElementById("racecountdown").innerHTML = opts.racecountdown;
+		announceRankedTrackVote();
 	}
 	if ((isCup&&!isMCups)) {
 		selectRaceScreen(0);
@@ -28657,6 +31205,7 @@ function selectMapScreen(opts) {
 				break;
 			}
 		}
+		if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "cupSelect"});
 		var oScr = document.createElement("div");
 		var oStyle = oScr.style;
 
@@ -28932,6 +31481,7 @@ function selectMapScreen(opts) {
 			}
 
 			oPImg.onclick = function() {
+				applyMulticupCupOpts(this.alt);
 				clearMapScreen();
 				hadInputDuringRace = true;
 				selectRaceScreen(this.alt*4);
@@ -29073,6 +31623,7 @@ function selectMapScreen(opts) {
 					if (!hadInputDuringRace) {
 						var $spectatorLink = document.getElementById("enable-spectator-mode");
 						if ($spectatorLink) {
+							if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("afkSpectator", {});
 							$spectatorLink.click();
 							return;
 						}
@@ -29136,6 +31687,28 @@ function exitCircuit() {
 		document.location.href = "index.php";
 }
 
+function getRaceLimit() {
+	if (isOnline && shareLink.options && shareLink.options.raceLimit)
+		return +shareLink.options.raceLimit;
+	return 0;
+}
+
+function goToLoungeResults() {
+	window.onbeforeunload = undefined;
+	document.location.href = "lounge.php?key=" + encodeURIComponent(shareLink.key);
+}
+
+function exitIfRaceLimitReached() {
+	var iLimit = getRaceLimit();
+	if (!iLimit || (iRaceCount < iLimit))
+		return false;
+	if (shareLink.options.lounge)
+		goToLoungeResults();
+	else
+		document.location.href = "localscores.php?key=" + encodeURIComponent(shareLink.key);
+	return true;
+}
+
 // race counter in track selection
 function showRaceCountIfRelevant(oScr, opts) {
 	if ((course != "CM") && isLocalScore() && iRaceCount > 0) {
@@ -29158,7 +31731,10 @@ function appendContainers() {
 }
 
 function selectRaceScreen(cup) {
+	if (exitIfRaceLimitReached())
+		return;
 	if (isOnline || (!isSingle && course != "GP")) {
+		if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "trackSelect", cup: cup});
 		var oScr = document.createElement("div");
 		var oStyle = oScr.style;
 
@@ -29240,6 +31816,14 @@ function selectRaceScreen(cup) {
 			}
 			mDiv.map = aAvailableMaps[i];
 			mDiv.ref = i+1;
+			if (isTrackUnavailable(mDiv.ref)) {
+				mDiv.style.cursor = "default";
+				mDiv.style.opacity = 0.35;
+				if (isTrackLocked(mDiv.ref))
+					mDiv.title = toLanguage("Not available in ranked for now", "Pas disponible en classé pour le moment");
+				else
+					mDiv.title = toLanguage("Already played in this mogi", "Déjà jouée dans ce mogi");
+			}
 
 			var oPImg = new Image();
 			setMapSrc(oPImg, cup,i, getMapSelectorSrc(i));
@@ -29281,6 +31865,8 @@ function selectRaceScreen(cup) {
 			}
 
 			mDiv.onclick = function() {
+				if (isTrackUnavailable(this.ref))
+					return;
 				forceClic4 = false;
 				hadInputDuringRace = true;
 				oScr.innerHTML = "";
@@ -29350,6 +31936,7 @@ function selectRaceScreen(cup) {
 					if (!hadInputDuringRace) {
 						var $spectatorLink = document.getElementById("enable-spectator-mode");
 						if ($spectatorLink) {
+							if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("afkSpectator", {});
 							$spectatorLink.click();
 							return;
 						}
@@ -29369,7 +31956,9 @@ function selectRaceScreen(cup) {
 	}
 	else {
 		if (course == "GP") {
-			if (page != "MK")
+			if (cupOpts && cupOpts.gp && cupOpts.gp.difficulty != null)
+				iDificulty = 4 + cupOpts.gp.difficulty * 0.5;
+			else if (page != "MK")
 				iDificulty = 5;
 			else {
 				var cupNb = Math.floor(cup/4)%5;
@@ -29400,6 +31989,7 @@ function choose(map,rand) {
 		resetGame("map"+map);
 		return;
 	}
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("screen", {name: "trackVote", map: map, random: !!rand});
 	var choixJoueurs = [];
 	var oTable = document.createElement("table");
 	oTable.className = "online-track-sel";
@@ -29427,12 +32017,29 @@ function choose(map,rand) {
 					return false;
 				}
 				choixJoueurs = rCode[0];
+				if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("chooseResponse", {selected: rCode[1], track: choixJoueurs[rCode[1]] ? choixJoueurs[rCode[1]][2] : null, players: choixJoueurs.length, rules: rCode[4]});
+				// a voided mogi has nothing left to race: everyone still in the room is sent
+				// to its results, which say why
+				if (rCode[4] && rCode[4].loungeVoided) {
+					if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("redirect", {reason: "loungeVoided"});
+					goToLoungeResults();
+					return true;
+				}
 				var trs = oTBody.getElementsByTagName("tr");
 				while (trs.length)
 					oTBody.removeChild(trs[0]);
 				var nbChoices = 0;
+				// Which kart each row of the table stands for: substitutes and CPUs have
+				// nothing to pick, so they hold no row, and the two lists are not the same
+				// length any more.
+				var rowChoices = [];
 				for (i=0;i<choixJoueurs.length;i++) {
+					// A substitute races in its member's place, so the lineup is not short of
+					// them - it just has nothing to pick, so it stays out of the track table.
+					if (choixJoueurs[i][8])
+						nbChoices++;
 					if (!choixJoueurs[i][7]) {
+						rowChoices.push(i);
 						var oTr = document.createElement("tr");
 
 						let nameCell = document.createElement("td");
@@ -29515,10 +32122,14 @@ function choose(map,rand) {
 							bSelectedMirror = false;
 						if (gameRules.raceCount >= 0)
 							iRaceCount = gameRules.raceCount;
+						if (gameRules.tracks && gameRules.tracks.length)
+							aTracksHist = gameRules.tracks.slice();
 						aTeams = new Array();
 						for (i=0;i<choixJoueurs.length;i++) {
 							var aID = choixJoueurs[i][0];
-							if (aID != identifiant) {
+							// a member's substitute carries their id, but it is a bot driven by
+							// someone else: the member watching it is a spectator, not its driver
+							if ((aID != identifiant) || choixJoueurs[i][7]) {
 								aIDs.push(aID);
 								var sPlayerName = choixJoueurs[i][1];
 								aPlayers.push(sPlayerName);
@@ -29555,6 +32166,7 @@ function choose(map,rand) {
 						else
 							oDoubleItemsEnabled = true;
 						var tNow = new Date().getTime();
+						if (typeof MK_DEV !== "undefined" && MK_DEV) rCode[2] = mkDevTime(rCode[2]);
 						tnCourse = tNow+rCode[2];
 						if (isSingle)
 							rCode[2] = 0;
@@ -29566,18 +32178,17 @@ function choose(map,rand) {
 									rCode[2] -= gameRules.selectionTime;
 							}
 							else
-								tnCourse += 5000;
+								tnCourse += (typeof MK_DEV !== "undefined" && MK_DEV ? mkDevTime(5000):5000);
 						}
-						//rCode[2] = 0; // TODO remove
 						var tThen = tNow+rCode[2];
 						connecte = rCode[3]+1;
 						var cCursor = 0;
 						var cTime = 50;
 						function moveCursor() {
 							var isInFuckingLoop = true;
-							if (cCursor == rCode[1]) {
+							if (rowChoices[cCursor] == rCode[1]) {
 								var pTime = 0, iTime = cTime;
-								for (var i=0;i<nbChoices;i++) {
+								for (var i=0;i<rowChoices.length;i++) {
 									iTime = Math.round(iTime*1.05);
 									pTime += iTime;
 								}
@@ -29588,7 +32199,7 @@ function choose(map,rand) {
 								trs[cCursor].style.backgroundColor = "";
 								trs[cCursor].style.color = "";
 								cCursor++;
-								if (cCursor == nbChoices)
+								if (cCursor == rowChoices.length)
 									cCursor = 0;
 								trs[cCursor].style.backgroundColor = "#F80";
 								trs[cCursor].style.color = "white";
@@ -29606,7 +32217,7 @@ function choose(map,rand) {
 							else
 								setTimeout(function(){$mkScreen.removeChild(oTable);proceedOnlineRaceSelection(rCode)}, 500);
 							if (cID == 1)
-								trs[cCursor].getElementsByTagName("td")[1].innerHTML = dCircuits[choixJoueurs[cCursor][2]-1];
+								trs[cCursor].getElementsByTagName("td")[1].innerHTML = dCircuits[choixJoueurs[rowChoices[cCursor]][2]-1];
 						}
 						oMap = oMaps[aAvailableMaps[choixJoueurs[rCode[1]][2]-1]];
 						if (onlineSpectatorState) {
@@ -29781,6 +32392,7 @@ function clearRaceWheenScreen() {
 
 var onlineSpectatorState;
 function setSpectatorId(id) {
+	if (typeof MK_DEV !== "undefined" && MK_DEV && id != onlineSpectatorId) mkDevLog(id ? "spectatorOn" : "spectatorOff", {id: id});
 	onlineSpectatorId = id;
 	if (!onlineSpectatorId)
 		onlineSpectatorState = undefined;
@@ -30192,7 +32804,7 @@ function selectOnlineTeams(strMap,choixJoueurs,selecter) {
 		oTeamsSelected.style.marginTop = iScreenScale +"px";
 		oTeamsSelected.style.color = "#DFC";
 		if (selectedTeams)
-			oTeamsSelected.innerHTML = toLanguage("Teams have been selected !", "Les équipes ont été sélectionnées !");
+			oTeamsSelected.innerHTML = toLanguage("Teams have been selected!", "Les équipes ont été sélectionnées !");
 		else
 			oTeamsSelected.innerHTML = toLanguage("Mode &quot;no teams&quot; selected. In this game, you're playing for yourself!", "Mode &quot;Chacun pour soi&quot; sélectionné. Cette partie se déroulera sans équipes");
 		oTableCtn.appendChild(oTeamsSelected);
@@ -30263,7 +32875,7 @@ function selectOnlineTeams(strMap,choixJoueurs,selecter) {
 	oSubmit.type = "button";
 	oSubmit.style.fontSize = (iScreenScale*3) +"px";
 	oSubmit.style.marginTop = iScreenScale +"px";
-	oSubmit.value = toLanguage("Validate","Valider");
+	oSubmit.value = toLanguage("Confirm","Valider");
 	oSubmit.onclick = function() {
 		clearTimeout(forceTeamHandler);
 		var teamsPayload = "";
@@ -30415,6 +33027,7 @@ function selectOnlineTeams(strMap,choixJoueurs,selecter) {
 }
 
 function iDeco() {
+	if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("disconnected", {});
 	var oDiv = document.createElement("div");
 	oDiv.style.position = "absolute";
 	oDiv.style.left = (iScreenScale*15) +"px";
@@ -30437,6 +33050,7 @@ function iDeco() {
 	oQuit.value = toLanguage("Back", "Retour");
 	oQuit.style.fontSize = (iScreenScale*3) +"px";
 	oQuit.onclick = function() {
+		if (typeof MK_DEV !== "undefined" && MK_DEV) mkDevLog("redirect", {reason: "disconnected"});
 		location.reload();
 	}
 	oDiv.appendChild(oQuit);
@@ -30738,7 +33352,11 @@ function connexion() {
 	aInscription.style.left = (iScreenScale*20) +"px";
 	aInscription.style.top = (iScreenScale*35) +"px";
 	aInscription.innerHTML = toLanguage("Register", "Inscription");
-	aInscription.setAttribute("href", "inscription.php" + ((course=="BB")?"?battle":""));
+	// come back to this exact online page after registering, so a ranked or multicup
+	// entry point is not lost on the way through the signup form
+	var sPage = document.location.pathname.split("/").pop();
+	var sReturn = (sPage == "online.php") ? sPage + document.location.search : "";
+	aInscription.setAttribute("href", "inscription.php" + (sReturn ? "?" + sReturn : ((course=="BB")?"?battle":"")));
 	oScr.appendChild(aInscription);
 
 	var eClassement = document.createElement("a");
@@ -32184,11 +34802,68 @@ function editCommands(options) {
 			$controlSelect.appendChild($controlOption);
 		}
 		$controlSelect.value = (localStorage.getItem("settings.engine") === "canvas") ? "canvas" : "webgl";
+		var engineAutoSwitched = false;
+		try {
+			engineAutoSwitched = !!localStorage.getItem("settings.engine.auto");
+		}
+		catch (e) {
+		}
+		var $engineAutoNote;
 		$controlSelect.onchange = function() {
-			if (this.value === "canvas")
-				localStorage.setItem("settings.engine", "canvas");
+			try {
+				if (this.value === "canvas")
+					localStorage.setItem("settings.engine", "canvas");
+				else {
+					localStorage.removeItem("settings.engine");
+					if (localStorage.getItem("settings.engine.auto")) {
+						localStorage.removeItem("settings.engine.auto");
+						localStorage.removeItem("settings.engine.fallbacks");
+						localStorage.setItem("settings.engine.optout", "1");
+						if ($engineAutoNote)
+							$engineAutoNote.style.display = "none";
+					}
+				}
+			}
+			catch (e) {
+			}
+		};
+		$controlSetting.appendChild($controlSelect);
+		$controlSettings.appendChild($controlSetting);
+		if (engineAutoSwitched) {
+			$engineAutoNote = document.createElement("div");
+			$engineAutoNote.style.margin = "0 15px 4px 15px";
+			$engineAutoNote.style.fontSize = "0.85em";
+			$engineAutoNote.style.color = "#BBB";
+			$engineAutoNote.innerHTML = toLanguage("Switched automatically after WebGL errors", "Changé automatiquement suite à des erreurs WebGL");
+			$controlSettings.appendChild($engineAutoNote);
+		}
+	}
+	{
+		var $controlSetting = document.createElement("label");
+		$controlSetting.className = "control-setting-select";
+		var $controlText = document.createElement("span");
+		$controlText.innerHTML = toLanguage("Max track image size", "Taille max des images de circuit");
+		$controlSetting.appendChild($controlText);
+		var $controlSelect = document.createElement("select");
+		$controlSelect.name = "maxmap";
+		var mapSizeOptions = [
+			[0, toLanguage("Unlimited", "Illimitée")],
+			[4, toLanguage("4 megapixels", "4 mégapixels")],
+			[2, toLanguage("2 megapixels", "2 mégapixels")]
+		];
+		for (var i=0;i<mapSizeOptions.length;i++) {
+			var $controlOption = document.createElement("option");
+			$controlOption.value = mapSizeOptions[i][0];
+			$controlOption.innerHTML = mapSizeOptions[i][1];
+			$controlSelect.appendChild($controlOption);
+		}
+		$controlSelect.value = currentSettings.maxmap || 0;
+		$controlSelect.onchange = function() {
+			if (+this.value)
+				currentSettings.maxmap = +this.value;
 			else
-				localStorage.removeItem("settings.engine");
+				delete currentSettings.maxmap;
+			localStorage.setItem("settings", JSON.stringify(currentSettings));
 		};
 		$controlSetting.appendChild($controlSelect);
 		$controlSettings.appendChild($controlSetting);
@@ -32371,6 +35046,8 @@ function editCommands(options) {
 			localStorage.removeItem("settings");
 			localStorage.removeItem("settings.vol");
 			localStorage.removeItem("settings.engine");
+			localStorage.removeItem("settings.engine.auto");
+			localStorage.removeItem("settings.engine.fallbacks");
 			localStorage.removeItem("iQuality");
 			editCommands(options);
 		}
@@ -32911,7 +35588,7 @@ else {
 							for (var i=0;i<challengesList.length;i++) {
 								var challenge = challengesList[i];
 								if (challenge.id == res.id) {
-									if (!clSelected && !challenge.succeeded) {
+									if (!clSelected) {// && !challenge.succeeded) {
 										clSelected = challenge;
 										clSelected.trackType = type;
 										clSelected.trackId = cid;

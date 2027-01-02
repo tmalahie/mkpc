@@ -12,7 +12,7 @@ require_once('../includes/persos.php');
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-<link rel="stylesheet" href="styles/perso-editor.css?reload=1" />
+<link rel="stylesheet" href="styles/perso-editor.css" />
 <title><?php echo $language ? "Choose character":"Éditeur de persos"; ?></title>
 <?php
 include('../includes/o_xhr.php');
@@ -544,7 +544,7 @@ updateCursors = function() {
 					<?php echo $language ? 'Select character stats':'Choisir les stats du perso'; ?>
 				</div>
 				<div id="statstemplate">
-					<?php echo $language ? 'Retreive stats from another character:':'Reprendre les stats de:'; ?> <select id="stats-template">
+					<?php echo $language ? 'Retrieve stats from another character:':'Reprendre les stats de:'; ?> <select id="stats-template">
 						<option><?php echo $language ? 'Character':'Perso'; ?>...</option>
 					</select>
 				</div>

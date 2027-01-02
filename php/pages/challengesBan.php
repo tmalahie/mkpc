@@ -7,11 +7,14 @@ if (!$id) {
 include('../includes/language.php');
 include('../includes/initdb.php');
 require_once('../includes/getRights.php');
+require_once('../includes/utils-logs.php');
 if (!hasRight('clvalidator')) {
 	echo "Vous n'&ecirc;tes pas validateur";
 	mysql_close();
 	exit;
 }
+require_once('../includes/tokens.php');
+assign_token();
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">
@@ -20,7 +23,7 @@ if (!hasRight('clvalidator')) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/classement.css" />
+<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 <style type="text/css">
 h1 {
@@ -79,7 +82,10 @@ if ($ban) {
             $banId = substr($ban, strlen($profileUrl));
         elseif (str_starts_with($ban, $challengeUrl)) {
             $challengeId = intval(substr($ban, strlen($challengeUrl)));
-            if ($getIp = mysql_fetch_array(mysql_query('SELECT l.identifiant,l.circuit,l.type FROM `mkchallenges` c INNER JOIN `mkclrace` l ON c.clist=l.id WHERE c.id="'. $challengeId .'" AND l.circuit IS NOT NULL'))) {
+            require_once('../includes/utils-publishers.php');
+            if ($publishers = getPublishers('mkchallenges', $challengeId))
+                $banId = $publishers['last_editor'];
+            elseif ($getIp = mysql_fetch_array(mysql_query('SELECT l.identifiant,l.circuit,l.type FROM `mkchallenges` c INNER JOIN `mkclrace` l ON c.clist=l.id WHERE c.id="'. $challengeId .'" AND l.circuit IS NOT NULL'))) {
                 $banIp = $getIp['identifiant'];
                 $circuitId = $getIp['circuit'];
                 $circuitType = $getIp['type'];
@@ -103,7 +109,7 @@ if ($ban) {
     else {
         if ($getId = mysql_fetch_array(mysql_query('SELECT id FROM `mkjoueurs` WHERE nom="'. $ban .'"'))) {
             $banId = $getId['id'];
-            $banLink = "$origin/profil.php?id=". $getId['id'];
+            $banLink = mysql_real_escape_string("$origin/profil.php?id=". $getId['id']);
         }
     }
 
@@ -118,15 +124,22 @@ if ($ban) {
         mysql_query('DELETE FROM `mkclbans` WHERE identifiant='. $banIp);
         mysql_query('INSERT INTO `mkclbans` SET identifiant='. $banIp .',link="'. $banLink .'",username="'.mysql_real_escape_string($banUsername).'",msg="'. $_POST['msg'] .'",ban_until_date='. (!empty($_POST['ban_until_date']) ? '"'. $_POST['ban_until_date'] .'"':'NULL'));
         $insertId = mysql_insert_id();
-        mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. $id .', "CBan '. $insertId .'")');
+        insertLog($id, 'CBan '. $insertId, array_merge(
+            array('type' => 'challenge_ban', 'id' => intval($insertId), 'member' => snapshotMember($banId)),
+            snapshotWord('mkclbans', $insertId, 'link,username,msg,ban_until_date')
+        ));
 	}
 }
-$unban = isset($_GET['unban']) ? $_GET['unban']:null;
+$unban = isset($_GET['unban'], $_GET['token'], $_SESSION['csrf']) && $_GET['token'] === $_SESSION['csrf'] ? $_GET['unban']:null;
 if ($unban) {
     if ($getUsername = mysql_fetch_array(mysql_query('SELECT username FROM `mkclbans` WHERE id="'. $unban .'"'))) {
         $banUsername = $getUsername['username'];
+        $liftedSnapshot = snapshotWord('mkclbans', $unban, 'link,username,msg,ban_until_date');
         mysql_query('DELETE FROM `mkclbans` WHERE id="'. $unban .'"');
-        mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. $id .', "CUnban '. $unban .'")');
+        insertLog($id, 'CUnban '. $unban, array_merge(
+            array('type' => 'challenge_unban', 'id' => intval($unban)),
+            $liftedSnapshot
+        ));
     }
     else
         $unban = null;
@@ -136,16 +149,16 @@ if ($unban) {
 	<?php
 	if ($banIp) {
         if ($language)
-            echo '<p><strong>'. $banUsername .'</strong> has been banned</p>';
+            echo '<p><strong>'. htmlspecialchars($banUsername) .'</strong> has been banned</p>';
         else
-            echo '<p><strong>'. $banUsername .'</strong> a été banni</p>';
+            echo '<p><strong>'. htmlspecialchars($banUsername) .'</strong> a été banni</p>';
     }
 	elseif ($unban) {
         if (!$banUsername) $banUsername = $language ? 'Anonymous':'Anonyme';
         if ($language)
-            echo '<p><strong>'. $banUsername .'</strong> has been unbanned</p>';
+            echo '<p><strong>'. htmlspecialchars($banUsername) .'</strong> has been unbanned</p>';
         else
-            echo '<p><strong>'. $banUsername .'</strong> a été débanni</p>';
+            echo '<p><strong>'. htmlspecialchars($banUsername) .'</strong> a été débanni</p>';
 	}
 	?>
 	<h1><?php
@@ -166,9 +179,9 @@ if ($unban) {
             echo $language ? 'Ban a member':'Bannir un membre';
         ?></strong></label><?php echo $language ? ':':' :'; ?> <input type="text" name="ban" id="joueur" onkeypress="handleValidate(event)" onblur="handleNameBlur()" />
 		<div id="ban_msg">
-			<?= _('Message:'); ?> <textarea name="msg" cols="30" rows="4"></textarea><br />
+			<?= t('common.message'); ?> <textarea name="msg" cols="30" rows="4"></textarea><br />
             <label><input type="checkbox" name="ban_until" onclick="hanleBanUntil(this.checked)" /> <?php echo $language ? "Ban until:":"Bannir jusqu'à :"; ?> <input type="date" name="ban_until_date" disabled /></label><br />
-            <input type="submit" value="<?php echo $language ? 'Validate' : 'Valider'; ?>" class="action_button" />
+            <input type="submit" value="<?php echo $language ? 'Confirm' : 'Valider'; ?>" class="action_button" />
 		</div>
 	</p>
 	</blockquote>
@@ -224,14 +237,14 @@ if ($unban) {
 	while ($joueur = mysql_fetch_array($bannished)) {
 		?>
 		<tr>
-		<td><a class="profile" href="<?php echo $joueur['link']; ?>"><?php echo $joueur['username'] ? $joueur['username'] : ($language ? 'Anonymous':'Anonyme'); ?></a></td>
+		<td><a class="profile" href="<?php echo htmlspecialchars($joueur['link']); ?>"><?php echo $joueur['username'] ? htmlspecialchars($joueur['username']) : ($language ? 'Anonymous':'Anonyme'); ?></a></td>
 		<td title="<?php if ($joueur['msg']) echo htmlspecialchars($joueur['msg']); ?>"><?php
 			if ($joueur['msg']) echo nl2br(htmlspecialchars(controlLength($joueur['msg'],150)));
 		?></td>
 		<?php
         echo '<td>'. $joueur['ban_until_date'] .'</td>';
         ?>
-		<td><a href="?unban=<?php echo $joueur['id']; ?>" class="action_button"><?php
+		<td><a href="?unban=<?php echo $joueur['id']; ?>&amp;token=<?php echo $_SESSION['csrf']; ?>" class="action_button"><?php
         echo $language ? 'Unban':'Débannir';
         ?></a></td>
 		</tr>

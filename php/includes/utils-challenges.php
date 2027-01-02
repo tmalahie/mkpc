@@ -2,6 +2,8 @@
 require_once('touch.php');
 require_once('challenge-consts.php');
 require_once('cache_creations.php');
+require_once('rosterNames.php');
+require_once('knockout.php');
 $clRulesByType = array(
 	'main' => array(
 		'finish_circuit_first' => array(
@@ -43,7 +45,7 @@ $clRulesByType = array(
 			'parser' => function(&$scope) {
 				$scope['value'] = intval($scope['value']);
 			},
-			'course' => array('battle')
+			'course' => array('vs','battle')
 		),
 		'eliminate' => array(
 			'description' => $language ? 'Eliminate $value opponent$s by yourself':'Éliminer $value adversaire$s par vous-même',
@@ -65,7 +67,7 @@ $clRulesByType = array(
 			'formatter' => function(&$scope) {
 				$scope->value = formatTime($scope->value);
 			},
-			'course' => array('battle')
+			'course' => array('vs','battle')
 		),
 		'reach_zone' => array(
 			'description_mockup' => $language ? 'Reach zone...':'Atteindre la zone...',
@@ -132,7 +134,22 @@ $clRulesByType = array(
 			'course' => array('vs')
 		),
 		'hit_items' => array(
-			'description' => $language ? 'Hit all item boxes':'Toucher toutes les boites à objet',
+			'description_mockup' => $language ? 'Hit item boxes...':'Toucher les boites à objet...',
+			'description_lambda' => function($language,&$scope) {
+				if (isset($scope->nb)) {
+					$nb = $scope->nb;
+					if ($nb >= 2)
+						return $language ? "Hit $nb item boxes":"Toucher $nb boites à objet";
+					return $language ? 'Hit an item box':'Toucher une boite à objet';
+				}
+				return $language ? 'Hit all item boxes':'Toucher toutes les boites à objet';
+			},
+			'parser' => function(&$scope) {
+				if (empty($scope['nb']))
+					unset($scope['nb']);
+				else
+					$scope['nb'] = intval($scope['nb']);
+			},
 			'course' => array('vs','battle')
 		),
 		'collect_coins' => array(
@@ -174,7 +191,7 @@ $clRulesByType = array(
 				$nbItems = count($decors);
 				foreach ($decors as $i=>$options) {
 					if (isset($options->nb)) {
-						$nb = $options->nb;
+						$nb = htmlspecialchars($options->nb);
 						$decorName = getChallengeDecorName($options->key, $options->name, $nb);
 						$decorNameLabel = "$nb $decorName";
 					}
@@ -258,31 +275,37 @@ $clRulesByType = array(
 	'basic' => array(
 		'game_mode' => array(
 			'description' => $language ? 'in $options[$value] mode':'en mode $options[$value]',
-			'description_mockup' => $language ? 'game mode (VS, TT)...':'mode de jeu (VS, CLM)...',
-			'scope' => array(
-				'options' => $language ? array('VS','Time Trial') : array('Course VS','Contre-la-montre')
-			),
-			'parser' => function(&$scope) {
-				$scope['value'] = intval($scope['value']);
+			'description_mockup' => function($language) {
+				if (isKnockoutAvailable())
+					return $language ? 'game mode (VS, TT, Knockout)...':'mode de jeu (VS, CLM, Survie)...';
+				return $language ? 'game mode (VS, TT)...':'mode de jeu (VS, CLM)...';
 			},
+			'description_lambda' => 'getKnockoutModeDescription',
+			'scope' => array(
+				'options' => $language ? array('VS','Time Trial','Knockout Tour') : array('Course VS','Contre-la-montre','Survie')
+			),
+			'parser' => 'parseGameModeScope',
 			'autoset' => function(&$res, $scope) {
 				$courseValues = array('VS','CM');
-				$res['course'] = $courseValues[$scope->value];
+				autosetGameMode($res, $scope, $courseValues);
 			},
 			'course' => array('vs')
 		),
 		'game_mode_cup' => array(
 			'description' => $language ? 'in $options[$value] mode':'en mode $options[$value]',
-			'description_mockup' => $language ? 'game mode (GP, VS)...':'mode de jeu (GP, VS)...',
-			'scope' => array(
-				'options' => $language ? array('Grand Prix','VS') : array('Grand Prix','Course VS')
-			),
-			'parser' => function(&$scope) {
-				$scope['value'] = intval($scope['value']);
+			'description_mockup' => function($language) {
+				if (isKnockoutAvailable())
+					return $language ? 'game mode (GP, VS, Knockout)...':'mode de jeu (GP, VS, Survie)...';
+				return $language ? 'game mode (GP, VS)...':'mode de jeu (GP, VS)...';
 			},
+			'description_lambda' => 'getKnockoutModeDescription',
+			'scope' => array(
+				'options' => $language ? array('Grand Prix','VS','Knockout Tour') : array('Grand Prix','Course VS','Survie')
+			),
+			'parser' => 'parseGameModeScope',
 			'autoset' => function(&$res, $scope) {
 				$courseValues = array('GP','VS');
-				$res['course'] = $courseValues[$scope->value];
+				autosetGameMode($res, $scope, $courseValues);
 			},
 			'course' => array('cup', 'mcup')
 		),
@@ -306,9 +329,9 @@ $clRulesByType = array(
 			'course' => array('vs', 'battle', 'cup', 'mcup', 'bcup', 'mbcup'),
 			'description_lambda' => function($language,&$scope) {
 				if ($language)
-					return 'in '.$scope->value.'cc'.(isset($scope->mirror) ? ' mirror':'');
+					return 'in '.htmlspecialchars($scope->value).'cc'.(isset($scope->mirror) ? ' mirror':'');
 				else
-					return 'en '.$scope->value.'cc'.(isset($scope->mirror) ? ' miroir':'');
+					return 'en '.htmlspecialchars($scope->value).'cc'.(isset($scope->mirror) ? ' miroir':'');
 				exit;
 			},
 			'parser' => function(&$scope) {
@@ -410,8 +433,50 @@ $clRulesByType = array(
 			'group' => 'no_action',
 			'course' => array('vs', 'battle')
 		),
+		'no_rails' => array(
+			'description' => $language ? 'without riding rails':'sans prendre de rails',
+			'group' => 'no_action',
+			'course' => array('vs', 'battle', 'cup', 'mcup', 'bcup', 'mbcup')
+		),
 		'avoid_walls' => array(
 			'description' => $language ? 'without touching the walls':'sans toucher les murs',
+			'group' => 'no_action',
+			'course' => array('vs', 'battle', 'cup', 'mcup', 'bcup', 'mbcup')
+		),
+		'avoid_offroads' => array(
+			'description_mockup' => $language ? 'without touching off-road...':'sans toucher le hors-piste...',
+			'description_lambda' => function($language,&$scope) {
+				$offroadNames = array();
+				foreach ($scope->value as $key=>$offroad)
+					$offroadNames[] = getChallengeOffroadName($key, isset($offroad->name) ? $offroad->name : null);
+				$offroadNames = array_values(array_unique($offroadNames));
+				$nbOffroads = count($offroadNames);
+				if (!$nbOffroads)
+					return $language ? 'without touching any off-road':'sans toucher de hors-piste';
+				$offroadNamesString = '';
+				foreach ($offroadNames as $i=>$offroadName) {
+					if ($i) {
+						if ($i === ($nbOffroads-1))
+							$offroadNamesString .= $language ? ' nor ':' ni ';
+						else
+							$offroadNamesString .= ', ';
+					}
+					$offroadNamesString .= $offroadName;
+				}
+				return $language ? 'without touching any '. $offroadNamesString:'sans toucher '. (in_array(mb_strtolower(mb_substr($offroadNamesString,0,1)),array('a','e','é','i','o','u','h')) ? "d'":"de ") . $offroadNamesString;
+			},
+			'parser' => function(&$scope) {
+				$offroads = array();
+				if (!empty($scope['value']) && is_array($scope['value'])) {
+					foreach ($scope['value'] as $key => $options) {
+						$offroad = new stdClass();
+						if (isset($options['name']) && trim($options['name']) !== '')
+							$offroad->name = trim($options['name']);
+						$offroads[$key] = $offroad;
+					}
+				}
+				$scope['value'] = (object) $offroads;
+			},
 			'group' => 'no_action',
 			'course' => array('vs', 'battle', 'cup', 'mcup', 'bcup', 'mbcup')
 		),
@@ -451,7 +516,7 @@ $clRulesByType = array(
 			'description_lambda' => function($language,&$scope) {
 				$sPerso = $scope->value;
 				$characterName = isset($scope->custom_name) ? $scope->custom_name : getCharacterName($sPerso);
-				return ($language ? 'with ':'avec ') . $characterName;
+				return ($language ? 'with ':'avec ') . htmlspecialchars($characterName);
 			},
 			'parser' => function(&$scope) {
 				if (!empty($scope['value'])) {
@@ -518,6 +583,11 @@ $clRulesByType = array(
 		),
 		'no_stunt' => array(
 			'description' => $language ? 'without making tricks':'sans faire de figures',
+			'group' => 'no_action',
+			'course' => array('vs', 'battle', 'cup', 'mcup', 'bcup', 'mbcup')
+		),
+		'avoid_boomerang_break' => array(
+			'description' => $language ? 'without breaking any boomerang' : 'sans casser vos boomerangs',
 			'group' => 'no_action',
 			'course' => array('vs', 'battle', 'cup', 'mcup', 'bcup', 'mbcup')
 		),
@@ -887,6 +957,10 @@ function listChallenges($clRace, &$params=array()) {
 				$myCircuit = true;
 				$isClKey = true;
 			}
+			elseif (getChallengeCollabKey() && ($collabClist = getClRace($clRace, false, 'manage_challenges'))) {
+				$getClist = $collabClist;
+				$myCircuit = true;
+			}
 		}
 		if ($myCircuit)
 			$statusCheck = 'status!="deleted"';
@@ -1085,7 +1159,7 @@ function getCircuitPayload(&$clRace) {
 			foreach ($linksCached as $link) {
 				$filename = cachePath($link);
 				if (file_exists($filename))
-					touch_async($filename);
+					touch_cache_file($filename);
 				else {
 					$allCached = false;
 					break;
@@ -1099,46 +1173,50 @@ function getCircuitPayload(&$clRace) {
 	}
 	return $res;
 }
-function getChallenge($chId, $isModerator=false) {
+function getChallenge($chId, $isModerator=false, $collabRight=null) {
 	global $identifiants;
 	if ($res = mysql_fetch_array(mysql_query('SELECT c.* FROM `mkchallenges` c'. ($isModerator ? ' WHERE c.id="'. $chId .'"':' LEFT JOIN `mkclrace` l ON l.id=c.clist WHERE c.id="'. $chId .'" AND (l.id IS NULL OR (l.identifiant='.$identifiants[0].' AND l.identifiant2='.$identifiants[1].' AND l.identifiant3='.$identifiants[2].' AND l.identifiant4='.$identifiants[3].'))'))))
 		return $res;
+	if ($collabRight && ($res = mysql_fetch_array(mysql_query('SELECT * FROM `mkchallenges` WHERE id="'. $chId .'"')))) {
+		if (getClRace($res['clist'], false, $collabRight))
+			return $res;
+	}
 }
-function getClRace($clId, $isModerator=false) {
-	global $identifiants;
+function getClRace($clId, $isModerator=false, $collabRight=null) {
 	if ($res = mysql_fetch_array(mysql_query('SELECT * FROM `mkclrace` WHERE id="'. $clId .'"'))) {
 		if ($isModerator)
 			return $res;
-		if (($res['identifiant'] == $identifiants[0]) && ($res['identifiant2'] == $identifiants[1]) && ($res['identifiant3'] == $identifiants[2]) && ($res['identifiant4'] == $identifiants[3]))
+		if (isClRaceOwner($res))
+			return $res;
+		if ($collabRight && hasClRaceCollabRight($res, $collabRight))
 			return $res;
 	}
 	return null;
 }
-function getCharacterName($sPerso) {
-	global $language;
-	if ($language) {
-		if ($sPerso == "maskass")
-			$res = "shy guy";
-		elseif ($sPerso == "skelerex")
-			$res = "dry bones";
-		elseif ($sPerso == "harmonie")
-			$res = "rosalina";
-		elseif ($sPerso == "roi_boo")
-			$res = "king boo";
-		elseif ($sPerso == "frere_marto")
-			$res = "hammer bro";
-		elseif ($sPerso == "bowser_skelet")
-			$res = "dry bowser";
-		elseif ($sPerso == "flora_piranha")
-			$res = "petey piranha";
-	}
-	else {
-		if ($sPerso == "frere_marto")
-			$res = "frère marto";
-	}
-	if (!isset($res)) $res = $sPerso;
-	$res = ucwords(str_replace('_', ' ', $res));
-	return $res;
+function isClRaceOwner(&$clRace) {
+	global $identifiants;
+	return ($clRace['identifiant'] == $identifiants[0]) && ($clRace['identifiant2'] == $identifiants[1]) && ($clRace['identifiant3'] == $identifiants[2]) && ($clRace['identifiant4'] == $identifiants[3]);
+}
+function getChallengeCollabKey() {
+	if (isset($_POST['collab']) && is_string($_POST['collab']))
+		return $_POST['collab'];
+	if (isset($_GET['collab']) && is_string($_GET['collab']))
+		return $_GET['collab'];
+	return null;
+}
+function getChallengeCollabParam() {
+	$key = getChallengeCollabKey();
+	return $key ? '&collab='. urlencode(stripslashes($key)) : '';
+}
+function hasCircuitChallengeCollabRight($table, $circuitId, $right) {
+	require_once('collabUtils.php');
+	$key = getChallengeCollabKey();
+	return hasCollabGrants($table, $circuitId, $key, $right);
+}
+function hasClRaceCollabRight(&$clRace, $right) {
+	if (!$clRace['type'])
+		return false;
+	return hasCircuitChallengeCollabRight($clRace['type'], $clRace['circuit'], $right);
 }
 function getPositionName($place) {
 	global $language;
@@ -1199,8 +1277,11 @@ function getRuleDescription($rule,$rulesClass=null) {
 	else
 		$data = $clRules[$rule->type];
 	if (!empty($rule->mockup)) {
-		if (isset($data['description_mockup']))
+		if (isset($data['description_mockup'])) {
 			$res = $data['description_mockup'];
+			if ($res instanceof Closure)
+				$res = $res($language);
+		}
 		elseif (!empty($rule->mockup) && isset($data['placeholder'])) {
 			foreach ($data['placeholder'] as $name => $value) {
 				if (!isset($rule->$name))
@@ -1227,14 +1308,14 @@ function getRuleDescription($rule,$rulesClass=null) {
 		$res = preg_replace_callback('#\$\{?(\w+)\}?#', function($matches) use ($scope) {
 			$k = $matches[1];
 			if (isset($scope[$k]) && !is_array($scope[$k]))
-				return $scope[$k];
+				return htmlspecialchars($scope[$k]);
 			return $matches[0];
 		}, $res);
 		$res = preg_replace_callback('#\$\{?(\w+)\[(\w+)\]\}?#', function($matches) use ($scope) {
 			$a = $matches[1];
 			$k = $matches[2];
 			if (isset($scope[$a]) && is_array($scope[$a]) && isset($scope[$a][$k]))
-				return $scope[$a][$k];
+				return htmlspecialchars($scope[$a][$k]);
 			return $matches[0];
 		}, $res);
 	}
@@ -1295,6 +1376,10 @@ function resetChallengeCompletion($challenge) {
 	mysql_query('DELETE FROM `mkclwin` WHERE challenge="'. $challengeId .'"');
 	mysql_query('UPDATE `mkchallenges` SET status="pending_completion",avgrating=0,nbratings=0 WHERE id="'. $challengeId .'"');
 }
+// An active challenge only goes back to moderation through a logged remoderation
+function wasChallengeActive($challengeId) {
+	return (bool) mysql_fetch_array(mysql_query('SELECT id FROM `mklogs` WHERE log="UAChallenge '. $challengeId .'" LIMIT 1'));
+}
 function activateChallenge($challenge) {
 	global $id;
 	$challengeId = $challenge['id'];
@@ -1305,7 +1390,7 @@ function activateChallenge($challenge) {
 	while ($clWin = mysql_fetch_array($getWins))
 		mysql_query('UPDATE `mkjoueurs` SET pts_challenge=pts_challenge+'.$challengeReward.' WHERE id="'. $clWin['player'] .'"');
 	mysql_query('UPDATE `mkchallenges` SET status="active",date=NULL WHERE id="'. $challengeId .'"');
-	if ($id) {
+	if ($id && !wasChallengeActive($challengeId)) {
 		$getFollowers = mysql_query('SELECT follower FROM `mkfollowusers` WHERE followed="'. $id .'"');
 		while ($follower = mysql_fetch_array($getFollowers))
 			mysql_query('INSERT INTO `mknotifs` SET type="follower_challenge", user="'. $follower['follower'] .'", link="'. $challengeId .'"');
@@ -1361,6 +1446,56 @@ function getRewardedPlayers($filters) {
 function isRuleElligible(&$rule,&$course) {
 	return in_array($course, $rule['course']);
 }
+define('KNOCKOUT_GAME_MODE', 2);
+function parseGameModeScope(&$scope) {
+	$scope['value'] = intval($scope['value']);
+	if ($scope['value'] !== KNOCKOUT_GAME_MODE) {
+		unset($scope['elims'], $scope['laps'], $scope['interval']);
+		return;
+	}
+	$scope['elims'] = isset($scope['elims']) ? intval($scope['elims']) : 0;
+	foreach (array('laps' => 2, 'interval' => 2) as $key => $min) {
+		if (isset($scope[$key]) && (intval($scope[$key]) >= $min))
+			$scope[$key] = intval($scope[$key]);
+		else
+			unset($scope[$key]);
+	}
+}
+function autosetGameMode(&$res, $scope, $courseValues) {
+	if ($scope->value != KNOCKOUT_GAME_MODE) {
+		$res['course'] = $courseValues[$scope->value];
+		return;
+	}
+	$res['course'] = 'VS';
+	$res['knockoutSettings'] = array(
+		'elims' => isset($scope->elims) ? intval($scope->elims):0,
+		'laps' => isset($scope->laps) ? intval($scope->laps):0,
+		'interval' => isset($scope->interval) ? intval($scope->interval):1
+	);
+}
+function getKnockoutModeDescription($language, &$scope) {
+	if ($scope->value != KNOCKOUT_GAME_MODE)
+		return null;
+	$details = array();
+	if (!empty($scope->laps))
+		$details[] = $language ? "$scope->laps laps":"$scope->laps tours";
+	$interval = empty($scope->interval) ? 1 : intval($scope->interval);
+	if ($language)
+		$every = ($interval > 1) ? "every $interval laps" : "per lap";
+	else
+		$every = ($interval > 1) ? "tous les $interval tours" : "par tour";
+	if (!empty($scope->elims)) {
+		$elims = intval($scope->elims);
+		$s = ($elims > 1) ? 's':'';
+		$details[] = $language ? "$elims eliminated $every":"$elims éliminé$s $every";
+	}
+	elseif ($interval > 1)
+		$details[] = $language ? "eliminations $every":"éliminations $every";
+	if (empty($details))
+		return null;
+	$mode = $language ? 'in Knockout Tour mode':'en mode Survie';
+	return $mode .' ('. implode(', ', $details) .')';
+}
 function getChallengeDecorName($key, &$name, $nb=0) {
 	global $language;
 	$plural = ($nb > 1);
@@ -1393,7 +1528,7 @@ function getChallengeDecorName($key, &$name, $nb=0) {
 		'goomba' => "Goomba$s",
 		'fireplant' => $language ? "fire plant$s" : "plante$s de feu",
 		'piranhaplant' => $language ? "Piranha Plant$s":"Plante$s Piranha",
-		'tortitaupe' => $language ? "Monty Mole$s" : "Torti Taupe$s",
+		'tortitaupe' => $language ? "Rocky Wrench$e$s" : "Torti Taupe$s",
 		'billball' => $language ? "Bullet Bill$s" : "Bill Ball$s",
 		'billball1' => $language ? "Bullet Bill$s" : "Bill Ball$s",
 		'billball2' => $language ? "Bullet Bill$s" : "Bill Ball$s",
@@ -1427,7 +1562,29 @@ function getChallengeDecorName($key, &$name, $nb=0) {
 		return htmlspecialchars($name);
 	if (isset($decorMapping[$key]))
 		return $decorMapping[$key];
-	return $key;
+	return htmlspecialchars($key);
+}
+function getChallengeOffroadNames() {
+	global $language;
+	return array(
+		'herbe' => $language ? 'grass':'herbe',
+		'eau' => $language ? 'water':'eau',
+		'glace' => $language ? 'ice':'glace',
+		'choco' => $language ? 'choco':'choco'
+	);
+}
+function getChallengeOffroadName($key, $name) {
+	global $language;
+	if (!empty($name))
+		return htmlspecialchars($name);
+	$offroadNames = getChallengeOffroadNames();
+	if (isset($offroadNames[$key]))
+		return $offroadNames[$key];
+	return htmlspecialchars(getChallengeDeletedOffroadName());
+}
+function getChallengeDeletedOffroadName() {
+	global $language;
+	return $language ? '<Deleted profile>':'<Profil supprimé>';
 }
 function getChallengeItemNames(&$scope) {
 	global $language;
@@ -1454,6 +1611,9 @@ function getChallengeItemNames(&$scope) {
 		),
 		'bobomb' => array(
 			'label' => $language ? 'a bobomb' : 'une bobomb'
+		),
+		'boomerang' => array(
+			'label' => $language ? 'a boomerang' : 'un boomerang'
 		),
         'pow' => array(
             'label' => $language ? 'a POW block' : 'un block POW'
@@ -1501,7 +1661,7 @@ function getChallengeItemNames(&$scope) {
 function getChallengeItemName(&$itemMapping,$key) {
 	if (isset($itemMapping[$key]))
 		return $itemMapping[$key]['label'];
-	return $key;
+	return htmlspecialchars($key);
 }
 function allChallengeItemSelected(&$itemMapping,&$scope) {
 	$usedItemsDict = array();

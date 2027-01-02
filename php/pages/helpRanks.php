@@ -6,7 +6,7 @@ include('../includes/language.php');
 	<head> 
 		<title><?php echo $language ? 'Help: ranks':'Aide : Les rangs'; ?></title> 
 		<meta charset="utf-8" /> 
-		<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+		<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 		<style type="text/css">
 		.mBody > span {
 			display: inline-block;

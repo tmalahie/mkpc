@@ -3,16 +3,29 @@ include('../includes/getId.php');
 include('../includes/language.php');
 include('../includes/session.php');
 include('../includes/initdb.php');
+$pageNum = isset($_GET['page']) && is_numeric($_GET['page']) ? (int)$_GET['page'] : 1;
+$noFollow = isset($_GET['y0']) && $_GET['y0'] === '2018';
+$MAX_INDEXED_PAGE = 100;
+if ($noFollow) {
+	if ((isset($_GET['m0']) && $_GET['m0'] === '1') || (isset($_GET['d0']) && $_GET['d0'] === '1')) {
+		$_GET = array();
+	}
+}
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">
 <head>
-<title><?= _('Mario Kart PC Forum') ?></title>
+<title><?= t('common.mario_kart_pc_forum') ?></title>
 <?php
 include('../includes/heads.php');
+if ($pageNum > $MAX_INDEXED_PAGE || $noFollow) {
+	?>
+<meta name="robots" content="noindex,follow" />
+	<?php
+}
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/forms.css" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 <style type="text/css">
@@ -25,7 +38,7 @@ include('../includes/heads.php');
 	top: -0.1em;
 }
 </style>
-<script type="text/javascript" src="scripts/topic.js"></script>
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <script type="text/javascript" src="scripts/forum-search.js"></script>
 <?php
 include('../includes/o_online.php');
@@ -37,7 +50,7 @@ include('../includes/header.php');
 $page = 'forum';
 include('../includes/menu.php');
 $RES_PER_PAGE = 20;
-$page = isset($_GET['page']) && is_numeric($_GET['page']) ? $_GET['page']:1;
+$page = max(1, $pageNum);
 
 function zerofill($s,$l) {
 	while (strlen($s) < $l)
@@ -59,9 +72,15 @@ $y1 = isset($_GET['y1']) ? $_GET['y1']:'';
 $date1 = $y1 ? zerofill($y1,4).'-'.zerofill($m1?$m1:31,2).'-'.zerofill($d1?$d1:12,2).' 23:59:59':'';
 $topiconly = isset($_GET['type']) && ('topics' === $_GET['type']);
 $oneset = (is_numeric($category)||$title||$author||$message||$date0||$date1||$topiconly);
+if ($date0) {
+	$firstMessage = mysql_fetch_array(mysql_query('SELECT MIN(date) AS date FROM `mkmessages`'));
+	if ($firstMessage && $date0 <= $firstMessage['date'])
+		$date0 = '';
+}
+$guestPageCapped = !$id && ($page > $MAX_INDEXED_PAGE);
 ?>
 <main>
-<h1><?= _('Mario Kart PC Forum') ?> - <?php echo $language ? 'Advanced search':'Recherche avancée'; ?></h1>
+<h1><?= t('common.mario_kart_pc_forum') ?> - <?php echo $language ? 'Advanced search':'Recherche avancée'; ?></h1>
 <?php
 require_once('../includes/utils-ads.php');
 showRegularAdSection();
@@ -148,7 +167,10 @@ function toSQLSearch($search) {
     $search = '%'. $search .'%';
     return $search;
 }
-if ($oneset) {
+if ($oneset && $guestPageCapped) {
+	echo '<h4>'. t('forum.search_log_in_to_see_more_pages', page: $MAX_INDEXED_PAGE, url: 'forum.php') .'</h4>';
+}
+elseif ($oneset) {
 	include('../includes/avatars.php');
 	require_once('../includes/getRights.php');
 	include('../includes/bbCode.php');
@@ -175,7 +197,7 @@ if ($oneset) {
 		$wheres[] = 'm.date <= "'. $date1 .'"';
 	if ($topiconly)
 		$wheres[] = 'm.id=1';
-	$where = implode(' AND ',$wheres);
+	$where = empty($wheres) ? '1' : implode(' AND ',$wheres);
 	$maxRes = ($page+7)*$RES_PER_PAGE;
 	$getNbRes = mysql_fetch_array(mysql_query("SELECT COUNT(*) AS nb FROM (SELECT m.id FROM $from WHERE $where LIMIT $maxRes) t"));
 	$nbres = $getNbRes['nb'];
@@ -197,8 +219,9 @@ if ($oneset) {
 		require_once('../includes/reactions.php');
 		printReactionUI();
 
-		$sql = "SELECT m.id,t.titre,m.topic,m.message,m.auteur,t.private,m.date FROM $from WHERE $where";
-		$sql .= ' ORDER BY t.dernier DESC, m.topic DESC, m.date DESC LIMIT '.(($page-1)*$RES_PER_PAGE).','.$RES_PER_PAGE;
+		$order = 'ORDER BY t.dernier DESC, m.topic DESC, m.date DESC, m.id DESC';
+		$pageIds = "SELECT m.topic,m.id FROM $from WHERE $where $order LIMIT ".(($page-1)*$RES_PER_PAGE).','.$RES_PER_PAGE;
+		$sql = "SELECT m.id,t.titre,m.topic,m.message,m.auteur,t.private,m.date FROM ($pageIds) p INNER JOIN `mkmessages` m ON m.topic=p.topic AND m.id=p.id INNER JOIN `mktopics` t ON t.id=m.topic $order";
 		$search = mysql_query($sql);
 		?>
 		<div class="fMessages">
@@ -249,8 +272,10 @@ if ($oneset) {
 						$get['page'] = $p;
 						if ($p == $page)
 							echo $p;
-						else
-							echo '<a href="?'. http_build_query($get) .'#search-results">'. $p .'</a>';
+						else {
+							$rel = ($p > $MAX_INDEXED_PAGE) || $noFollow ? ' rel="nofollow"' : '';
+							echo '<a href="?'. http_build_query($get) .'#search-results"'. $rel .'>'. $p .'</a>';
+						}
 						echo ' &nbsp; ';
 					}
 				}

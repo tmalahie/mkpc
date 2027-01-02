@@ -12,6 +12,7 @@ if (!$id) {
 	exit;
 }
 require_once('../includes/getRights.php');
+require_once('../includes/utils-logs.php');
 if (!hasRight('manager')) {
 	echo "Vous n'&ecirc;tes pas mod&eacute;rateur";
 	mysql_close();
@@ -27,7 +28,7 @@ mysql_query('INSERT IGNORE INTO mkips (SELECT id AS player,identifiant AS ip1,id
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/classement.css" />
+<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 
 <?php
@@ -43,14 +44,23 @@ $ban = isset($_POST['joueur']) ? $_POST['joueur']:null;
 if ($ban) {
 	if ($getId = mysql_fetch_array(mysql_query('SELECT id FROM `mkjoueurs` WHERE nom="'. $ban .'"'))) {
 		mysql_query('UPDATE `mkjoueurs` SET banned=2 WHERE id='. $getId['id']);
-		mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. $id .', "Ban '. $getId['id'] .'")');
+		insertLog($id, 'Ban '. $getId['id'], array(
+			'type' => 'ban',
+			'member' => snapshotMember($getId['id']),
+			'reason' => 'alt account'
+		));
 	}
 }
-$unban = isset($_GET['unban']) ? $_GET['unban']:null;
+$unban = isset($_GET['unban'], $_GET['token'], $_SESSION['csrf']) && ($_GET['token'] === $_SESSION['csrf']) ? $_GET['unban']:null;
 if ($unban) {
+	$liftedSnapshot = array(
+		'type' => 'unban',
+		'member' => snapshotMember($unban),
+		'lifted_ban' => snapshotQuery('SELECT msg,ban_date,end_date FROM `mkbans` WHERE player="'. $unban .'"')
+	);
 	mysql_query('UPDATE `mkjoueurs` SET banned=0 WHERE id="'. $unban .'"');
 	mysql_query('DELETE FROM `ip_bans` WHERE player="'. $unban .'"');
-	mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. $id .', "Unban '. $unban .'")');
+	insertLog($id, 'Unban '. $unban, $liftedSnapshot);
 }
 ?>
 <main>
@@ -74,7 +84,7 @@ if ($unban) {
 	?>
 	<form method="get" action="doublecomptes.php">
 	<blockquote>
-	<p><label for="pseudo"><strong><?php echo $language ? 'Enter the username':'Pseudo du joueur'; ?></strong></label><?php echo $language ? ':' : ' :'; ?> <input type="text" name="pseudo" id="pseudo" /> <input type="submit" value="<?php echo $language ? 'Validate' : 'Valider'; ?>" class="action_button" /></p>
+	<p><label for="pseudo"><strong><?php echo $language ? 'Enter the username':'Pseudo du joueur'; ?></strong></label><?php echo $language ? ':' : ' :'; ?> <input type="text" name="pseudo" id="pseudo" /> <input type="submit" value="<?php echo $language ? 'Confirm' : 'Valider'; ?>" class="action_button" /></p>
 	</blockquote>
 	</form>
 	<p><a href="forum.php"><?php echo $language ? 'Back to the forum':'Retour au forum'; ?></a><br />

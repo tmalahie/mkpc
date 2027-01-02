@@ -49,8 +49,24 @@ function bbcode($msg) {
 function print_league($pts,$ic) {
 	echo '<div class="player-league" style="color:'.get_league_color($pts).'">';
 	echo '<img src="images/'.$ic.'_pts.png" alt="'.$ic.'" class="mPtsIc" />';
-		echo $pts . ' pts ';
+		echo $pts . ' pt'. (($pts != 1) ? 's':'') .' ';
 		echo '&#9733;&nbsp;'.get_league_name($pts);
+	echo '</div>';
+}
+function print_lounge_league($playerId) {
+	static $states = array();
+	if (!isset($states[$playerId])) {
+		require_once(__DIR__.'/lounge/common.php');
+		$states[$playerId] = lounge_get_player_state($playerId);
+	}
+	$state = $states[$playerId];
+	if (!$state['games'] && !$state['placed'])
+		return;
+	echo '<div class="player-league">';
+	echo '<img src="images/cups/cup2.png" alt="CT Lounge" class="mPtsIc" />';
+	echo $state['mmr'] .' MMR';
+	if ($state['rank'])
+		echo ' &#9733;&nbsp;<a href="lounge.php?season='. LOUNGE_CURRENT_SEASON .'&amp;tab=leaderboard&amp;player='. $playerId .'" target="_blank" onclick="return (typeof openLoungePopup !== \'function\') || openLoungePopup(this)" class="player-league-tier" style="background-color:'. htmlspecialchars($state['rank']['color']) .';color:'. lounge_rank_ink($state['rank']['color']) .'">'. htmlspecialchars($state['rank']['label']) .'</a>';
 	echo '</div>';
 }
 require_once('trials.php');
@@ -92,11 +108,12 @@ function print_forum_msg($message,$options=array()) {
 		if (!$getAuteur['deleted']) {
 			print_league($getAuteur['pts_vs'],'vs');
 			print_league($getAuteur['pts_battle'],'battle');
+			print_lounge_league($message['auteur']);
 			print_flag($message['auteur']);
 		}
 	}
 	else {
-		echo '<div class="mPseudo"><em>Compte supprimé</em></div>';
+		echo '<div class="mPseudo"><em>'. ($language ? 'Deleted account':'Compte supprimé') .'</em></div>';
 		print_avatar($message['auteur'], 100);
 	}
 	echo '</div>';

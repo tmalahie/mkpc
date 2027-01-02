@@ -13,7 +13,7 @@ $pts_ = 'pts_'.$game;
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <style type="text/css">
 main {
     padding-left: 3%;

@@ -21,11 +21,13 @@ elseif (isset($_GET['id'])) {
 }
 if (isset($profileId)) {
 	include('../includes/session.php');
+	require_once('../includes/tokens.php');
+	assign_token();
 	$me = ($id == $profileId);
 	include('../includes/language.php');
 	include('../includes/avatars.php');
 	$their = $me ? ($language ? 'your':'mes') : ($language ? 'their':'ses');
-	if (!$me) {
+	if (!$me && isset($_GET['token']) && ($_GET['token'] === $_SESSION['csrf'])) {
 		if (isset($_GET['unignore'])) {
 			mysql_query('DELETE FROM `mkignores` WHERE ignorer="'. $id .'" AND ignored="'. $profileId .'"');
 			$unignored = true;
@@ -37,7 +39,7 @@ if (isset($profileId)) {
 		if ($getInfos['banned'])
 			$error = $language ? 'This account has been banned.':'Ce compte a été banni.';
 		elseif (mysql_fetch_array(mysql_query('SELECT * FROM `mkignores` WHERE ignorer="'.$id.'" AND ignored="'.$profileId.'"')))
-			$error = $language ? 'You are ignoring '. $getInfos['nom'] .'. You won\'t see their messages in MKPC chat nor in online mode. <a href="?id='. urlencode($profileId) .'&amp;unignore=1">Unignore</a>':'Vous venez d\'ignorer '. $getInfos['nom'] .'. Vous ne verrez plus ses messages dans le chat MKPC ni dans le mode en ligne. <a href="?id='. urlencode($profileId) .'&amp;unignore=1">Désignorer</a>';
+			$error = $language ? 'You are ignoring '. $getInfos['nom'] .'. You won\'t see their messages in MKPC chat nor in online mode. <a href="?id='. urlencode($profileId) .'&amp;unignore=1&amp;token='. $_SESSION['csrf'] .'">Unignore</a>':'Vous venez d\'ignorer '. $getInfos['nom'] .'. Vous ne verrez plus ses messages dans le chat MKPC ni dans le mode en ligne. <a href="?id='. urlencode($profileId) .'&amp;unignore=1&amp;token='. $_SESSION['csrf'] .'">Désignorer</a>';
 		$getProfile = mysql_fetch_array(mysql_query('SELECT identifiant,identifiant2,identifiant3,identifiant4,nbmessages,description,country,birthdate,DATE(sub_date) AS sub_date,NULLIF(DATE(last_connect),0) AS last_connect FROM `mkprofiles` WHERE id="'. $profileId .'"'));
 		if ($getProfile['identifiant'] === null)
 			$getProfile['identifiant'] = -1;
@@ -46,7 +48,7 @@ if (isset($profileId)) {
 		$isModerator = hasRight('moderator');
 		if ($me) {
 			mysql_query('DELETE FROM `mknotifs` WHERE type="award" AND user="'. $profileId .'"');
-			if (isset($_FILES['avatar'])) {
+			if (isset($_FILES['avatar']) && !$getInfos['banned']) {
 				if (!$_FILES['avatar']['error']) {
 					$avatar_size = $_FILES['avatar']['size'];
 					if ($avatar_size < 2000000) {
@@ -167,7 +169,7 @@ if (isset($profileId)) {
 				$success = $language ? 'You have stopped following '. $getInfos['nom']:'Vous ne suivez plus '. $getInfos['nom'];
 		}
 		elseif (isset($unignored)) {
-			$success = $language ? 'You have stopped ignoring '. $getInfos['nom'] .'. <a href="?id='. urlencode($profileId) .'&amp;ignore=1">Reignore</a>':'Vous avez désignoré '. $getInfos['nom'] .'. <a href="?id='. urlencode($profileId) .'&amp;ignore=1">Réignorer</a>';
+			$success = $language ? 'You have stopped ignoring '. $getInfos['nom'] .'. <a href="?id='. urlencode($profileId) .'&amp;ignore=1&amp;token='. $_SESSION['csrf'] .'">Reignore</a>':'Vous avez désignoré '. $getInfos['nom'] .'. <a href="?id='. urlencode($profileId) .'&amp;ignore=1&amp;token='. $_SESSION['csrf'] .'">Réignorer</a>';
 			$successCenter = true;
 		}
 		include('../includes/bbCode.php');
@@ -179,11 +181,11 @@ if (isset($profileId)) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <link rel="stylesheet" type="text/css" href="styles/challenge-creations.css?reload=1" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 
-<script type="text/javascript" src="scripts/topic.js"></script>
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <script type="text/javascript" src="scripts/profile.js"></script>
 <script type="text/javascript" src="scripts/posticons.js?reload=1"></script>
 
@@ -258,7 +260,7 @@ include('../includes/menu.php');
 				<?php
 				$avatarSrc = get_avatar_img($profileId);
 				if ($me || $isModerator) {
-					if ($me) {
+					if ($me && !$getInfos['banned']) {
 						echo '<form method="post" enctype="multipart/form-data" action="profil.php?id='. $id .'" class="avatar-edit'. ($avatarSrc ? ' preview-avatar':'') .'"'. ($avatarSrc ? ' onclick="apercu(\''. AVATAR_DIR.$avatarSrc['hd'] .'\')"':'') .'>';
 						echo '<label for="editAvatar" class="edit" onclick="event.stopPropagation()">
 						'. ($language ? 'Edit':'Modifier') .'
@@ -272,7 +274,7 @@ include('../includes/menu.php');
 							$warningMsg = ($language ? 'Delete your avatar?':'Supprimer votre avatar ?');
 						else
 							$warningMsg = ($language ? 'Delete '. $getInfos['nom'] .'\\\'s avatar?':'Supprimer l\\\'avatar de '. $getInfos['nom'] .' ?');
-						echo '<br /><a href="delAvatar.php'. ($me ? '':'?id='.$profileId) .'" class="suppr" onclick="event.stopPropagation();return confirm(\''. $warningMsg .'\')">'. ($language ? 'Delete':'Supprimer') .'</a>';
+						echo '<br /><a href="delAvatar.php?token='. $_SESSION['csrf'] . ($me ? '':'&amp;id='.$profileId) .'" class="suppr" onclick="event.stopPropagation();return confirm(\''. $warningMsg .'\')">'. ($language ? 'Delete':'Supprimer') .'</a>';
 					}
 					echo '</form>';
 				}
@@ -291,7 +293,8 @@ include('../includes/menu.php');
 				<h2><?php echo $language ? 'General stats':'Stats générales'; ?></h2>
 				<div class="player-followers">
 				<?php
-				$followedUsers = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS nb, '.($id?'SUM(follower='.$id.')':'0').' AS userisfollower FROM `mkfollowusers` WHERE followed="'. $profileId .'"'));
+				require_once('../includes/banUtils.php');
+				$followedUsers = mysql_fetch_array(mysql_query('SELECT COALESCE(SUM('. visibleFollowerCondition() .'),0) AS nb, '.($id?'SUM(f.follower='.$id.')':'0').' AS userisfollower FROM `mkfollowusers` f'. visibleFollowerJoin('f.follower') .' WHERE f.followed="'. $profileId .'"'));
 				$s = plural($followedUsers['nb']);
 				$view = $language ? 'View' : 'Voir';
 				echo '<img src="images/followers.png" alt="Followers" />';
@@ -302,7 +305,8 @@ include('../includes/menu.php');
 				}
 				elseif ($id) {
 					$isFollower = $followedUsers['userisfollower'];
-					echo ' <a class="follow-user'. ($isFollower ? ' followed':'') .'" href="follow-user.php?user='. $profileId . ($isFollower?'':'&amp;follow') .'"><span>'.($isFollower?'&ndash;':'+').'</span>'. ($language ? ($isFollower?'Unfollow':'Follow'):($isFollower?'Ne plus suivre':'Suivre')) .'</a></span>';
+					if ($isFollower || !isPermanentlyBanned($profileId))
+						echo ' <a class="follow-user'. ($isFollower ? ' followed':'') .'" href="follow-user.php?user='. $profileId . ($isFollower?'':'&amp;follow') .'&amp;token='. $_SESSION['csrf'] .'"><span>'.($isFollower?'&ndash;':'+').'</span>'. ($language ? ($isFollower?'Unfollow':'Follow'):($isFollower?'Ne plus suivre':'Suivre')) .'</a></span>';
 				}
 				?>
 				</div>
@@ -319,21 +323,27 @@ include('../includes/menu.php');
 				?>
 				</div>
 				<?php
+				function getPlayerRank($column, $pts, $profileId, $defaultPts) {
+					$sql = 'SELECT (SELECT COUNT(*) FROM `mkjoueurs` j WHERE j.'.$column.'>"'. $pts .'" AND j.deleted=0)';
+					if ($pts != $defaultPts)
+						$sql .= '+(SELECT COUNT(*) FROM `mkjoueurs` j WHERE j.'.$column.'="'. $pts .'" AND j.id<"'. $profileId .'" AND j.deleted=0)';
+					$sql .= ' AS cnt';
+					$res = mysql_fetch_array(mysql_query($sql));
+					return 1+$res['cnt'];
+				}
 				$pts = $getInfos['pts_vs'];
-				$place = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS cnt FROM `mkjoueurs` WHERE (pts_vs!=5000) AND (pts_vs>"'. $pts .'" OR (pts_vs="'. $pts .'" AND id<"'. $profileId .'")) AND deleted=0'));
-				$place = 1+$place['cnt'];
+				$place = getPlayerRank('pts_vs', $pts, $profileId, 5000);
 				echo '<div class="player-league">';
 					echo '<img src="images/vs_pts.png" alt="VS" />';
-					echo '<strong>'. $pts . ' pts</strong> ';
+					echo '<strong>'. $pts . ' pt'. plural($pts) .'</strong> ';
 					echo '- <strong style="color:'.get_league_color($pts).'">'.get_league_name($pts).'</strong><sup><a href="javascript:helpLeagues()">[?]</a></sup> ';
 					echo '- '. toPlace($place);
 				echo '</div>';
 				$pts = $getInfos['pts_battle'];
-				$place = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS cnt FROM `mkjoueurs` j WHERE (j.pts_battle!=5000) AND (j.pts_battle>"'. $pts .'" OR (j.pts_battle="'. $pts .'" AND j.id<"'. $profileId .'")) AND j.deleted=0'));
-				$place = 1+$place['cnt'];
+				$place = getPlayerRank('pts_battle', $pts, $profileId, 5000);
 				echo '<div class="player-league">';
 					echo '<img src="images/battle_pts.png" alt="Battle" />';
-					echo '<strong>'. $pts . ' pts</strong> ';
+					echo '<strong>'. $pts . ' pt'. plural($pts) .'</strong> ';
 					echo '- <strong style="color:'.get_league_color($pts).'">'.get_league_name($pts).'</strong><sup><a href="javascript:helpLeagues()">[?]</a></sup> ';
 					echo '- '. toPlace($place);
 				echo '</div>';
@@ -342,7 +352,7 @@ include('../includes/menu.php');
 				$place = 1+$place['cnt'];
 				$whereIP = 'identifiant="'.$getProfile['identifiant'].'" AND identifiant2='.$getProfile['identifiant2'].' AND identifiant3='.$getProfile['identifiant3'].' AND identifiant4='.$getProfile['identifiant4'].'';
 				$nbClSucceess = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS nb FROM `mkclwin` WHERE player="'. $profileId .'" AND creator=0'));
-				$nbClCreate = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS nb FROM `mkclrace` l INNER JOIN `mkchallenges` c ON c.clist=l.id WHERE '. $whereIP .' AND c.status="active"'));
+				$nbClCreate = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS nb FROM `mkpublishers` p INNER JOIN `mkchallenges` c ON c.id=p.creation_id WHERE p.type="mkchallenges" AND p.last_editor="'. $profileId .'" AND c.status="active"'));
 				if ($pts) {
 					echo '<div class="player-league">';
 						echo '<img src="images/cups/cup1.png" alt="Challenges" />';
@@ -360,6 +370,31 @@ include('../includes/menu.php');
 							echo ' - <strong>'. $nbClCreate['nb'] .' '. ($language ? 'challenge':'défi') . $s .'</strong> '. ($language ? 'created':'créé'.$s);
 						}
 						echo ' - '. toPlace($place);
+					echo '</div>';
+				}
+				require_once('../includes/lounge/common.php');
+				$loungeState = lounge_get_player_state($profileId);
+				$loungeOnLadder = $loungeState['games'] > 0;
+				// a voided mogi can charge a player before they have played a rated one
+				if ($loungeOnLadder || !is_null(lounge_player_placement($profileId))) {
+					$getLoungePlace = mysql_fetch_array(mysql_query(
+						'SELECT 1+COUNT(*) AS place FROM `mklounge_players` p
+						INNER JOIN `mkjoueurs` j ON j.id=p.player
+						INNER JOIN `mklounge_players` me ON me.player="'. $profileId .'" AND me.season=p.season
+						WHERE p.season="'. LOUNGE_CURRENT_SEASON .'" AND '. lounge_on_ladder_sql('p') .' AND j.deleted=0
+						AND p.mmr>me.mmr'
+					));
+					echo '<div class="player-league">';
+						echo '<img src="images/cups/cup2.png" alt="CT Lounge" title="CT Lounge" />';
+						echo '<strong>'. $loungeState['mmr'] .' MMR</strong> ';
+						if ($loungeState['rank'])
+							echo '- <strong style="color:'. $loungeState['rank']['color'] .'">'. $loungeState['rank']['label'] .'</strong> ';
+						echo '- <strong>'. $loungeState['games'] .' mogi'. plural($loungeState['games']) .'</strong>';
+						if (!is_null($loungeState['avg_score']))
+							echo ' - '. ($language ? 'avg. score' : 'score moyen') .' <strong>'. $loungeState['avg_score'] .'</strong>';
+						if ($loungeOnLadder)
+							echo ' - '. toPlace($getLoungePlace['place']);
+						echo $language ? ' <a class="lounge-leaderboard" href="lounge.php?season='. LOUNGE_CURRENT_SEASON .'&tab=leaderboard&player='. $profileId .'">[View]</a>' : ' <a class="lounge-leaderboard" href="lounge.php?season='. LOUNGE_CURRENT_SEASON .'&tab=leaderboard&player='. $profileId .'">[Voir]</a>';
 					echo '</div>';
 				}
 				$getRecordsByCc = mysql_query('SELECT class,COUNT(*) AS nb FROM `mkrecords` WHERE player="'. $profileId .'" AND type="" AND best=1 GROUP BY class ORDER BY class');
@@ -556,7 +591,7 @@ include('../includes/menu.php');
 					$oneData = true;
 					?>
 					<div>
-						<strong><?php echo ($language ? 'Validator':'Validateur'); ?></strong> <?php echo $language ? 'of challenges':'de défis'; ?>
+						<?php if ($language) { ?><strong>Challenge validator</strong><?php } else { ?><strong>Validateur</strong> de défis<?php } ?>
 					</div>
 					<?php
 				}
@@ -568,7 +603,7 @@ include('../includes/menu.php');
 						<strong><?php echo htmlspecialchars($award['name']); ?></strong><?php
 						if ($award['link'])
 							echo '<sup><a href="'. htmlspecialchars($award['link']) .'">[?]</a></sup>';
-						?> : <?php
+						?><?php echo $language ? ':':' :'; ?> <?php
 						echo htmlspecialchars($award['value']);
 						?>
 					</div>
@@ -599,9 +634,9 @@ include('../includes/menu.php');
 					<ul>
 						<?php
 						if (mysql_fetch_array(mysql_query('SELECT * FROM `mkignores` WHERE ignorer="'. $id .'" AND ignored="'. $profileId .'"')))
-							echo '<li><a href="?id='. $profileId .'&amp;unignore">'. ($language ? 'Stop ignoring ' . $getInfos['nom']:'Ne plus ignorer ' . $getInfos['nom']) .'</a></li>';
+							echo '<li><a href="?id='. $profileId .'&amp;unignore&amp;token='. $_SESSION['csrf'] .'">'. ($language ? 'Stop ignoring ' . $getInfos['nom']:'Ne plus ignorer ' . $getInfos['nom']) .'</a></li>';
 						else
-							echo '<li><a href="?id='. $profileId .'&amp;ignore">'. ($language ? 'Ignore ' . $getInfos['nom']:'Ignorer ' . $getInfos['nom']) .'</a></li>';
+							echo '<li><a href="?id='. $profileId .'&amp;ignore&amp;token='. $_SESSION['csrf'] .'">'. ($language ? 'Ignore ' . $getInfos['nom']:'Ignorer ' . $getInfos['nom']) .'</a></li>';
 						if ($isModerator) {
 							echo '<li><a href="edit-profile.php?member='. $profileId .'">'. ($language ? 'Edit profile':'Modifier le profil') .'</a></li>';
 							echo '<li><a href="edit-pseudo.php?member='. $profileId .'">'. ($language ? 'Edit username':'Modifier le pseudo') .'</a></li>';
@@ -626,12 +661,12 @@ include('../includes/menu.php');
 			);
 			$lastMessages = array();
 			while ($message = mysql_fetch_array($getLastMessages)) {
-				$message['infosDate'] = ' '. ($language ? 'in':'dans') . ' <a href="topic.php?topic='. $message['topic'] .'&message='. $message['id'] .'" title="'. $message['titre'] .'">'. controlLength($message['titre'], 35) .'</a>';
+				$message['infosDate'] = ' '. ($language ? 'in':'dans') . ' <a href="topic.php?topic='. $message['topic'] .'&message='. $message['id'] .'" title="'. htmlspecialchars($message['titre']) .'">'. htmlspecialchars(controlLength($message['titre'], 35)) .'</a>';
 				$lastMessages[] = $message;
 			}
 			if (!empty($lastMessages)) {
 				?>
-				<h2><?php echo $language ? 'Last messages on the forum:':'Derniers messages sur le forum&nbsp;:'; ?></h2>
+				<h2><?php echo $language ? 'Latest messages on the forum:':'Derniers messages sur le forum&nbsp;:'; ?></h2>
 				<?php
 				require_once('../includes/reactions.php');
 				printReactionUI();
@@ -643,7 +678,7 @@ include('../includes/menu.php');
 				<?php
 			}
 			else
-				echo '<h2><em>'. ($language ? 'No message on the forum':'Aucun message sur le forum') .'</em></h2>';
+				echo '<h2><em>'. ($language ? 'No messages on the forum':'Aucun message sur le forum') .'</em></h2>';
 			?>
 			<hr />
 			<?php
@@ -798,7 +833,7 @@ include('../includes/menu.php');
 				'circuit' => true
 			);
 			if ($nbClCreate['nb']) {
-				$getChallenges = mysql_query('SELECT c.*,l.type,l.circuit FROM mkchallenges c INNER JOIN mkclrace l ON c.clist=l.id WHERE l.type!="" AND c.status="active" AND '. $whereIP .' ORDER BY c.avgrating DESC, c.nbratings DESC, c.date DESC LIMIT 3');
+				$getChallenges = mysql_query('SELECT c.*,l.type,l.circuit FROM mkchallenges c INNER JOIN mkclrace l ON c.clist=l.id INNER JOIN mkpublishers p ON p.type="mkchallenges" AND p.creation_id=c.id WHERE l.type!="" AND c.status="active" AND p.last_editor="'. $profileId .'" ORDER BY c.avgrating DESC, c.nbratings DESC, c.date DESC LIMIT 3');
 				if (mysql_numrows($getChallenges)) {
 					?>
 					<hr />
@@ -885,7 +920,7 @@ include('../includes/menu.php');
 					return "images/sprites/sprite_" . $playerName . ".png";
 				}
 				?>
-				<h2><?php echo $language ? 'Best scores in time trial:':'Meilleurs temps en contre-la-montre&nbsp;:'; ?></h2>
+				<h2><?php echo $language ? 'Best time trial records:':'Meilleurs temps en contre-la-montre&nbsp;:'; ?></h2>
 				<table class="clm-records">
 					<tr>
 						<td><?php echo $language ? 'Rank':'Place'; ?></td>
@@ -940,7 +975,7 @@ include('../includes/menu.php');
 					$name = mysql_fetch_array(mysql_query('SELECT nom FROM `mkjoueurs` WHERE id='. $auteur['auteur']));
 					$nbMsgs = $topic['nbmsgs'];
 					?>
-					<a href="topic.php?topic=<?php echo $topic['id']; ?>" title="<?php echo $topic['titre']; ?>">
+					<a href="topic.php?topic=<?php echo $topic['id']; ?>" title="<?php echo htmlspecialchars($topic['titre']); ?>">
 						<h2><?php echo htmlspecialchars(controlLength($topic['titre'],40)); ?></h2>
 						<h3><?php echo $language ? 'Last message':'Dernier message'; ?> <?php echo ($name ? ($language ? 'by':'par') .' <strong>'. $name['nom'].'</strong> ':'').pretty_dates_short($topic['dernier'],array('lower'=>true)); ?></h3>
 						<div class="creation_comments" title="<?php echo $nbMsgs. ' message'. (($nbMsgs>1) ? 's':''); ?>"><img src="images/comments.png" alt="Messages" /> <?php echo $nbMsgs; ?></div>

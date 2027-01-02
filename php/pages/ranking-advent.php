@@ -10,7 +10,7 @@ include('../includes/initdb.php');
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/classement.css" />
+<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/autocompletion.css" />
 
 <?php
@@ -24,7 +24,8 @@ $page = 'game';
 include('../includes/menu.php');
 $page = isset($_GET['page']) ? max(intval($_GET['page']),1):1;
 $joueur = isset($_POST['joueur']) ? $_POST['joueur']:null;
-$year = isset($_GET['y']) ? $_GET['y'] : 2025;
+require_once('../includes/advent-topic.php');
+$year = isset($_GET['y']) ? $_GET['y'] : $adventYear;
 $day = isset($_GET['d']) ? $_GET['d'] : null;
 $get = $_GET;
 unset($get['page']);
@@ -38,7 +39,7 @@ foreach ($get as $k => $getk)
 		$yGet = $get;
 		if (isset($yGet['d']))
 			$yGet['d'] = 1;
-		$calendarYears = array(2025,2024,2023,2022,2018);
+		$calendarYears = array(2026,2025,2024,2023,2022,2018);
 		foreach ($calendarYears as $y) {
 			if ($y == $year)
 				echo '<span>'.$y.'</span>';
@@ -80,7 +81,7 @@ foreach ($get as $k => $getk)
 	else {
 		?>
 		<form method="post" action="?<?php echo http_build_query($get) ?>">
-		<p><label for="joueur"><strong><?php echo $language ? 'See member':'Voir membre'; ?></strong></label><?php echo $language ? ':':' :'; ?> <input type="text" name="joueur" id="joueur" value="<?php echo $joueur; ?>" /> <input type="submit" value="<?php echo $language ? 'Search':'Rechercher'; ?>" class="action_button" /></p>
+		<p><label for="joueur"><strong><?php echo $language ? 'See member':'Voir membre'; ?></strong></label><?php echo $language ? ':':' :'; ?> <input type="text" name="joueur" id="joueur" value="<?php echo htmlspecialchars(stripslashes((string) $joueur)); ?>" /> <input type="submit" value="<?php echo $language ? 'Search':'Rechercher'; ?>" class="action_button" /></p>
 		</form>
 		<?php
 	}
@@ -131,7 +132,7 @@ foreach ($get as $k => $getk)
 	<td><a href="profil.php?id=<?php echo $record['id']; ?>" class="recorder"><?php
 	if ($record['code'])
 		echo '<img src="images/flags/'.$record['code'].'.png" alt="'.$record['code'].'" /> ';
-		echo $joueur;
+		echo htmlspecialchars(stripslashes($joueur));
 	?></a></td>
 	<td><?php echo $record['nb'] ?></td>
 	</tr>

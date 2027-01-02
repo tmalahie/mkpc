@@ -73,7 +73,7 @@ function handle_bg_upload($files,$options=array()) {
 
 	foreach ($layerFiles as $layerFile) {
 		if (isset($options['layer']))
-			$layerId = $options['layer'];
+			$layerId = intval($options['layer']);
 		else {
 			mysql_query('INSERT INTO `mkbglayers` SET bg="'. $id .'",ordering="'. $ordering .'",filename="",url=""');
 			$layerId = mysql_insert_id();
@@ -140,6 +140,6 @@ function print_bg_div($options) {
 	foreach ($bgLayers as $bgLayer)
 		$layerStyles[] = "url('".$bgLayer['src']."')";
 		$layerStyles = array_reverse($layerStyles);
-	echo '<div class="bg-preview" style="background-image: '. implode(', ', $layerStyles) .'"'. $customAttrs .'></div>';
+	echo '<div class="bg-preview" style="background-image: '. htmlspecialchars(implode(', ', $layerStyles)) .'"'. $customAttrs .'></div>';
 }
 ?>

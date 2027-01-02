@@ -84,6 +84,10 @@ function printCollabImportPopup($type, $mode, $isBattle) {
     </div>
     <?php
 }
+function normalizeCupOptions($optionsJson) {
+    $options = json_decode($optionsJson);
+    return ($options === null) ? null : json_encode($options);
+}
 function getTrackPayloads($options) {
     global $isCup, $isMCup, $id, $nid, $edittingCircuit, $cName, $cName0, $cPseudo, $cPrefix, $cAuteur, $cThumb, $cDesc, $commentsLocked, $hdescription, $cDate, $cOptions, $cupIDs, $clId, $dCircuits, $cupPayloads, $pNote, $pNotes, $clPayloadParams, $hthumbnail, $cShared, $cEditting, $infos, $NBCIRCUITS, $trackIDs, $circuitsData, $creationData, $creationMode, $challenges;
     include('creation-entities.php');
@@ -117,7 +121,7 @@ function getTrackPayloads($options) {
             $pNote = $getMCup['note'];
             $pNotes = $getMCup['nbnotes'];
             $cDate = $getMCup['publication_date'];
-            $cOptions = $getMCup['options'];
+            $cOptions = normalizeCupOptions($getMCup['options']);
             $creationData = $getMCup;
             $cShared = true;
             $getCups = mysql_query('SELECT cup FROM `mkmcups_tracks` WHERE mcup="'. $id .'" ORDER BY ordering');
@@ -145,6 +149,7 @@ function getTrackPayloads($options) {
             $pNote = $getCup['note'];
             $pNotes = $getCup['nbnotes'];
             $cDate = $getCup['publication_date'];
+            $cOptions = isset($getCup['options']) ? normalizeCupOptions($getCup['options']) : null;
             $creationData = $getCup;
             $cShared = true;
             for ($i=0;$i<4;$i++) {
@@ -199,6 +204,8 @@ function getTrackPayloads($options) {
                 'mode' => $creationMode,
             );
         }
+        $cOptions = isset($_GET['opt']) ? json_decode(stripslashes($_GET['opt'])) : null;
+        if ($cOptions) $cOptions = json_encode($cOptions);
         $edittingCircuit = true;
     }
     elseif (isset($_GET['mid0'])) { // Multicups being created
@@ -281,7 +288,7 @@ function getTrackPayloads($options) {
             $cupById = array();
             $getAllCups = getCreationDataQuery(array(
                 'table' => 'mkcups',
-                'select' => 'c.id,c.mode,c.circuit0,c.circuit1,c.circuit2,c.circuit3,s.prefix',
+                'select' => 'c.id,c.mode,c.circuit0,c.circuit1,c.circuit2,c.circuit3,c.options,s.prefix',
                 'where' => 'c.id IN ('. implode(',',$cupIDs) .')'
             ));
             while ($getCup = mysql_fetch_array($getAllCups)) {
@@ -313,6 +320,10 @@ function getTrackPayloads($options) {
                     );
                     if ($cupObj['prefix'])
                         $cupPayload['prefix'] = $cupObj['prefix'];
+                    if (!empty($cupObj['options'])) {
+                        $opts = json_decode($cupObj['options']);
+                        if ($opts) $cupPayload['options'] = $opts;
+                    }
                     $cupPayloads[] = $cupPayload;
                 }
             }

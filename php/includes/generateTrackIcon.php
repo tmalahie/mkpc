@@ -12,19 +12,34 @@ function getSrcFromType($type) {
         return 'mcuppreview';
     }
 }
+function cachedTrackIcon($id,$type) {
+    $isrc = getSrcFromType($type);
+    if (!isset($isrc) || !is_numeric($id))
+        return null;
+    $res = cachePath($isrc.$id.'.png');
+    if (!file_exists($res))
+        return null;
+    touch_cache_file($res);
+    return $res;
+}
 function cache($file,$id) {
     $cacheSrc = $file.$id.'.png';
-    if (cacheExists($cacheSrc)) {
-        $res = cachePath($cacheSrc);
-        touch_async($res);
+    $res = cachePath($cacheSrc);
+    if (file_exists($res)) {
+        touch_cache_file($res);
         return $res;
     }
-    $w_ic = 120; $h_ic = $w_ic;
-    $temp = true;
-    $cacheFile = $file.$id.'.png';
-    include(__DIR__.'/../pages/'.$file .'.php');
-    $res = setCacheFile($tempName, $cacheSrc, $w_ic,$h_ic, ($file!=='mcuppreview'));
-    @unlink($tempName);
+    $lock = lockCacheFile($cacheSrc);
+    if (!file_exists($res)) {
+        $w_ic = 120; $h_ic = $w_ic;
+        $temp = true;
+        include(__DIR__.'/../pages/'.$file .'.php');
+        if (isset($tempName)) {
+            setCacheFile($tempName, $cacheSrc, $w_ic,$h_ic, ($file!=='mcuppreview'));
+            @unlink($tempName);
+        }
+    }
+    unlockCacheFile($lock);
     return $res;
 }
 function generateTrackIcon($id,$type) {

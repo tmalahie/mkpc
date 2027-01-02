@@ -2,6 +2,7 @@
 include('../includes/initdb.php');
 include('../includes/getId.php');
 include('../includes/language.php');
+require_once('../includes/session-config.php');
 session_start();
 require_once('../includes/circuitEnums.php');
 $isBattle = true;
@@ -32,6 +33,8 @@ if (isset($_GET['i'])) {
 		if ($hasReadGrants) {
 			if ($getCircuitData = mysql_fetch_array(mysql_query('SELECT data FROM arenes_data WHERE id="'. $circuitId .'"')))
 				$circuitData = gzuncompress($getCircuitData['data']);
+			require_once('../includes/editor-challenges.php');
+			$circuitChallenges = getEditorCircuitChallenges('arenes', $circuitId);
 			$circuitImg = json_decode($circuit['img_data']);
 			require_once('../includes/circuitImgUtils.php');
 			$circuitImgSrc = getCircuitImgUrl($circuitImg);
@@ -68,7 +71,7 @@ if (isset($_GET['i'])) {
 		<title><?php echo $language ? 'Create arena':'Créer arène'; ?> - Mario Kart PC</title> 
 		<meta charset="utf-8" />
 		<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=2" />
+		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=4" />
 		<link rel="stylesheet" type="text/css" href="styles/course.css" />
 		<script type="text/javascript">
 		var language = <?php echo $language ? 1:0; ?>;
@@ -77,15 +80,26 @@ if (isset($_GET['i'])) {
 		var circuitId = <?php echo $circuitId; ?>;
 		var circuitData = <?php echo isset($circuitData) ? $circuitData:'null'; ?>;
 		var imgData = <?php echo json_encode($circuitImgPayload); ?>;
+		var circuitChallenges = <?php echo json_encode($circuitChallenges); ?>;
 		var isBattle = true;
 		var readOnly = <?php echo $hasWriteGrants ? 0 : 1; ?>;
+		var dataVersion = "<?php
+			$loadedVersion = '';
+			if (isset($circuitData)) {
+				$loadedDecoded = json_decode($circuitData);
+				if ($loadedDecoded && isset($loadedDecoded->version))
+					$loadedVersion = $loadedDecoded->version;
+			}
+			echo $loadedVersion;
+		?>";
 		</script>
 		<script src="scripts/vanilla-picker.min.js"></script>
 		<?php
 		include('../includes/o_xhr.php');
 		?>
-		<script type="text/javascript" src="scripts/editor.js"></script>
+		<script type="text/javascript" src="scripts/editor.js?reload=4"></script>
 		<script type="text/javascript" src="scripts/course.js"></script>
+		<?php include('../includes/lounge/widget.php'); ?>
 	</head>
 	<body onkeydown="handleKeySortcuts(event)" onbeforeunload="return handlePageExit()" class="editor-body">
 		<div id="editor-wrapper"<?php if (!$hasWriteGrants) echo ' class="readonly"'; ?>  oncontextmenu="handleCtxmenu(event)" onmousemove="handleMove(event)" onclick="handleClick(event)">
@@ -156,6 +170,21 @@ if (isset($_GET['i'])) {
 				</div>
 			</div>
 			<div id="mode-options">
+				<div id="mode-option-items">
+					<div id="items-option" class="items-option-decors">
+						<div id="items-decors">
+							<label>
+								<?php echo $language ? 'Route:':'Trajet :'; ?>
+								<select name="items-currenttraject" id="items-currenttraject" onchange="currentItemsTrajectChange(this.value)"></select>
+							</label>
+							<a href="javascript:manageItemsTrajects()"><?php echo $language ? 'Manage item routes...':'Gérer les trajets...'; ?></a>
+						</div>
+						<div id="items-trajects">
+							<a href="javascript:manageItemsDecor()"><?php echo $language ? 'Back':'Retour'; ?></a>&nbsp;
+							<select name="items-traject" id="items-traject" onchange="trajectChange(this.value,'items')"></select>
+						</div>
+					</div>
+				</div>
 				<div id="mode-option-walls">
 					<?php echo $language ? 'Shape:':'Forme :'; ?>
 					<div class="radio-selector" id="walls-shape" data-change="shapeChange">
@@ -171,6 +200,7 @@ if (isset($_GET['i'])) {
 											 :	array('Herbe',	'Eau',	'Glace','Choco');
 						foreach ($typesOffroad as $i=>$typeOffroad)
 							echo '<option value="'. $i .'">'. $typeOffroad .'</option>';
+						echo '<option value="-2" class="special-option">'. ($language ? 'Custom...':'Personnalisé...') .'</option>';
 						echo '<option value="-1" class="special-option">'. ($language ? 'Transfer...':'Transférer...') .'</option>';
 						?>
 					</select>
@@ -310,6 +340,7 @@ if (isset($_GET['i'])) {
 			</div>
 			<div class="traject-info">
 				<div id="traject-menu">
+					<div class="traject-specific traject-specific-bus">
 					<?php
 					echo $language ? 'This menu allows you to create several routes
 									  for the bus trajects.<br />
@@ -321,6 +352,17 @@ if (isset($_GET['i'])) {
 									  Par exemple, si vous voulez que certains bus aillent dans	 
 									  un sens et que d\'autres aillent dans l\'autre sens,
 									  vous allez définir 2 trajets, un pour chaque sens.<br />';
+					?>
+					</div>
+					<div class="traject-specific traject-specific-items">
+					<?php
+					echo $language ? 'This menu allows you to create routes that item boxes can follow.<br />
+									  Once a route is defined, right-click an item box and select &quot;Move along route…&quot; to attach it to that route.'
+								   : 'Ce menu vous permet de créer des trajets que les boîtes à objet peuvent suivre.<br />
+									  Une fois un trajet défini, faites un clic droit sur une boîte à objet et sélectionnez &quot;Suivre un trajet…&quot; pour l\'y rattacher.';
+					?>
+					</div>
+					<?php
 					echo '<div class="traject-manage">';
 					echo '<a href="javascript:showTrajectAdd()">'. ($language ? 'Add a route':'Ajouter un trajet') .'</a>';
 					echo '<a href="javascript:showTrajectCopy()">'. ($language ? 'Copy a route':'Copier un trajet') .'</a>';
@@ -409,6 +451,7 @@ if (isset($_GET['i'])) {
 							<?php echo $language ? 'Override trigger':'Déclencheur'; ?>:
 							<span class="lapoverride-trigger selected" data-value="zone" onclick="selectOverrideTrigger(this)"><?php echo $language ? 'Zone':'Zone' ?></span>
 							<span class="lapoverride-trigger" data-value="time" onclick="selectOverrideTrigger(this)"><?php echo $language ? 'Time':'Temps' ?></span>
+							<span class="lapoverride-trigger lapoverride-trigger-challenge" data-value="challenge" onclick="selectOverrideTrigger(this)"><?php echo $language ? 'Challenge':'Défi' ?></span>
 						</div>
 						<div class="lapoverride-type-options selected" id="lapoverride-type-options-zone">
 							<input type="hidden" id="lapoverride-zone-data" value="[]" />
@@ -477,6 +520,15 @@ if (isset($_GET['i'])) {
 								</label>
 							</div>
 						</div>
+						<div class="lapoverride-type-options" id="lapoverride-type-options-challenge">
+							<label>
+								<?php echo $language ? 'Override active when this challenge is played:' : 'Modificateur actif pour ce défi :'; ?>
+								<select id="lapoverride-challenge-list"></select>
+							</label>
+							<div id="lapoverride-challenge-empty" style="display:none">
+								<?php echo $language ? 'No challenge exists for this arena yet.' : 'Aucun défi n\'existe pour cette arène.'; ?>
+							</div>
+						</div>
 						<label id="lapoverride-interactions-checker"><input type="checkbox" id="lapoverride-interactions-check" onclick="handleLapInteractionsCheck(this.checked)" /> <?php
 						echo $language ? 'Disable interactions with other overrides' : 'Désactiver les interactions avec les autres modificateurs';
 						?> <a href="javascript:showInteractionsHelp()">[?]</a></label>
@@ -532,7 +584,7 @@ if (isset($_GET['i'])) {
 						<ul id="lapoverride-reorder-list"></ul>
 						<div class="popup-buttons">
 							<button class="options" onclick="initLapOverrideOptions()"><?php echo $language ? 'Back':'Retour'; ?></button>
-							<button class="options" onclick="applyLapOverrideReorder()"><?php echo $language ? 'Validate':'Valider'; ?></button>
+							<button class="options" onclick="applyLapOverrideReorder()"><?php echo $language ? 'Confirm':'Valider'; ?></button>
 						</div>
 					</div>
 				</div>
@@ -580,6 +632,59 @@ if (isset($_GET['i'])) {
 			echo '<button class="options" onclick="transferOffroad()">'. ($language ? 'Submit':'Valider') .'</button>';
 			echo '</div>';
 			?>
+		</div>
+		<div id="custom-offroad-profile" class="fs-popup" onclick="event.stopPropagation()">
+			<div class="close-ctn">
+				<a href="javascript:closeCustomOffroadProfile()" class="close">&nbsp; &times; &nbsp;</a>
+			</div>
+			<div id="custom-offroad-profile-info">
+				<div id="custom-offroad-profile-select">
+					<h1><?php echo $language ? 'Custom offroad profile':'Profil de hors-piste personnalisé'; ?></h1>
+					<ul id="custom-offroad-profile-list" class="custom-offroad-profile-items"></ul>
+					<div id="custom-offroad-profile-empty"><?php echo $language ? 'No profiles yet.':'Aucun profil pour le moment.'; ?></div>
+					<div class="custom-offroad-profile-actions">
+						<button class="options" onclick="showNewCustomOffroadProfile()"><?php echo $language ? 'New offroad profile...':'Nouveau profil...'; ?></button>
+					</div>
+				</div>
+				<div id="custom-offroad-profile-new">
+					<h1 class="custom-offroad-profile-new-title"><?php echo $language ? 'New offroad profile':'Nouveau profil'; ?></h1>
+					<h1 class="custom-offroad-profile-update-title"><?php echo $language ? 'Update offroad profile':'Modifier un profil'; ?></h1>
+					<div class="form-row">
+						<label><?php echo $language ? 'Profile name:':'Nom du profil :'; ?>
+						<input type="text" id="custom-offroad-name" maxlength="32" placeholder="<?php echo $language ? 'Shallow water':'Eau peu profonde'; ?>" /></label>
+					</div>
+					<div class="form-row">
+						<label><?php echo $language ? 'Strength:':'Force :'; ?>
+						<input type="range" id="custom-offroad-strength" min="0" max="1" step="0.05" value="0.5" oninput="updateCustomOffroadSliderLabel(this,'custom-offroad-strength-value')" />
+						<span id="custom-offroad-strength-value">0.50</span></label>
+					</div>
+					<div class="form-row">
+						<label><input type="checkbox" id="custom-offroad-slippery" onchange="toggleCustomOffroadSlippery(this.checked)" />
+						<?php echo $language ? 'Slippery':'Sol glissant'; ?></label>
+					</div>
+					<div class="form-row" id="custom-offroad-slippery-factor-row">
+						<label><?php echo $language ? 'Slippery factor:':'Facteur de glissance :'; ?>
+						<input type="range" id="custom-offroad-slippery-factor" min="0" max="1" step="0.05" value="0.5" oninput="updateCustomOffroadSliderLabel(this,'custom-offroad-slippery-factor-value')" />
+						<span id="custom-offroad-slippery-factor-value">0.50</span></label>
+					</div>
+					<div class="form-row">
+						<label><input type="checkbox" id="custom-offroad-drifting" />
+						<?php echo $language ? 'Drifting enabled':'Dérapages activés'; ?></label>
+					</div>
+					<div class="form-row">
+						<label><input type="checkbox" id="custom-offroad-bill-boost" />
+						<?php echo $language ? 'Extends Bullet Bill duration':'Prolonge la durée des Bill Ball'; ?></label> <a href="javascript:showOffroadBillBoostHelp()">[?]</a>
+					</div>
+					<div class="form-row">
+						<label><input type="checkbox" id="custom-offroad-affect-invincible" />
+						<?php echo $language ? 'Affects <img src="images/items/etoile.png" /> and <img src="images/items/megachampi.png" />':'Affecte <img src="images/items/etoile.png" /> et <img src="images/items/megachampi.png" />'; ?></label> <a href="javascript:showOffroadInvincibleHelp()">[?]</a>
+					</div>
+					<div class="popup-buttons">
+						<button class="options" onclick="backCustomOffroadProfileForm()"><?php echo $language ? 'Back':'Retour'; ?></button>
+						<button class="options" onclick="submitCustomOffroadProfileForm()"><?php echo $language ? 'Submit':'Valider'; ?></button>
+					</div>
+				</div>
+			</div>
 		</div>
 		<?php
 		printBgSelector();
@@ -879,7 +984,7 @@ if (isset($_GET['i'])) {
 						'text' => ($language ?
 							"Introduced in Mario Kart World, rails are areas where karts follow a predefined path while being able to trick to gain speed.<br />
 							You define them the same way you define <a href=\"javascript:selectHelpTab('aipoints')\">CPUs route</a>: with a path delimited by nodes.<br />
-							Once you finished drawing the path, click on any node to validate. Then you can define some additional properties by right clicking on it:
+							Once you have finished drawing the path, click on any node to confirm. Then you can define some additional properties by right clicking on it:
 							<ul>
 								<li>Rail height: minimum altitude required to start riding it (default = 0)</li>
 								<li>Target height: altitude of the kart once on the rail (default = rail height). Works like <a href=\"javascript:selectHelpTab('elevators')\">elevators</a>, specify this value if the rail goes over a wall for example.</li>
@@ -957,9 +1062,9 @@ if (isset($_GET['i'])) {
 						'text' => ($language ?
 							"If you want to edit, resize, or rotate the arena image, you can do it in this menu.
 							<ul>
-								<li>Change the arena image: select the new image from your hard drive, and click on &quot;Validate&quot;.</li>
-								<li>Resize the image: enter the new desired dimensions and click on &quot;Validate&quot;.</li>
-								<li>Rotate / flip the image: click on the desired option and click on &quot;Validate&quot;.</li>
+								<li>Change the arena image: select the new image from your hard drive, and click on &quot;Confirm&quot;.</li>
+								<li>Resize the image: enter the new desired dimensions and click on &quot;Confirm&quot;.</li>
+								<li>Rotate / flip the image: click on the desired option and click on &quot;Confirm&quot;.</li>
 							</ul>
 							In the second and third case, in addition to the image, the various parameters of the arena (starting position, walls, etc.) are also modified to adapt to the transformation."
 							:
@@ -995,8 +1100,8 @@ if (isset($_GET['i'])) {
 				<div class="fs-popup" onclick="event.stopPropagation()" style="display:block">
 					<div>
 						<div><?php
-							echo $language ? 'The arena has been created successfully !<br />
-							Now you need to specify the arena settings : location of walls, objects, ...<br />
+							echo $language ? 'The arena has been created successfully!<br />
+							Now you need to specify the arena settings: location of walls, objects, ...<br />
 							If necessary, click on the &quot;Help&quot; link at the bottom in the right menu.<br />
 							When you have finished, don\'t forget to save the data by clicking on &quot;Save&quot;.<br />
 							Then you can access, edit or delete your arena from the creation mode home.' :
@@ -1042,14 +1147,14 @@ else {
 		<?php
 		include('../includes/o_online.php');
 		?>
-		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=2" />
+		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=4" />
 		<link rel="stylesheet" type="text/css" href="styles/course.css" />
 		<script type="text/javascript">
 		var language = <?php echo $language ? 1:0; ?>;
 		var csrf = "<?php echo $_SESSION['csrf']; ?>";
 		var isBattle = true;
 		</script>
-		<script src="scripts/editor-form.js?reload=1"></script>
+		<script src="scripts/editor-form.js"></script>
 	</head>
 	<body class="home-body">
 		<?php
@@ -1097,7 +1202,7 @@ else {
 				<div class="editor-section editor-description">
 					<?php
 					if (isset($_GET['error']))
-						echo '<div class="editor-error">'. stripslashes($_GET['error']) .'</div>';
+						echo '<div class="editor-error">'. htmlspecialchars(stripslashes($_GET['error'])) .'</div>';
 					?>
 					Welcome to the arena editor in complete mode.
 					With this mode, you will be able to create an arena from A to Z.
@@ -1125,7 +1230,7 @@ else {
 				<div class="editor-section editor-description">
 					<?php
 					if (isset($_GET['error']))
-						echo '<div class="editor-error">'. stripslashes($_GET['error']) .'</div>';
+						echo '<div class="editor-error">'. htmlspecialchars(stripslashes($_GET['error'])) .'</div>';
 					?>
 					Bienvenue dans l'éditeur d'arènes en mode complet.
 					Avec ce mode, vous allez pouvoir créer une arène de A à Z.
@@ -1160,7 +1265,7 @@ else {
 				?>
 				<h2><?php echo $language ? 'Your arenas':'Vos arènes'; ?> (<?php echo $nbTracks; ?>)</h2>
 				<?php
-				echo '<div class="file-quotas">'. ($language ? 'You use '.filesize_str($total_size).' out of '.filesize_str(MAX_FILE_SIZE).' ('. filesize_percent($total_size) .')' : 'Vous utilisez '.filesize_str($total_size).' sur '.filesize_str(MAX_FILE_SIZE).' ('.filesize_percent($total_size).')') .'</div>';
+				echo '<div class="file-quotas">'. ($language ? 'You have used '.filesize_str($total_size).' out of '.filesize_str(MAX_FILE_SIZE).' ('. filesize_percent($total_size) .')' : 'Vous utilisez '.filesize_str($total_size).' sur '.filesize_str(MAX_FILE_SIZE).' ('.filesize_percent($total_size).')') .'</div>';
 				?>
 				<div id="editor-tracks-list">
 					<?php

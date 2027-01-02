@@ -87,13 +87,13 @@ if ($getFirstMessage=mysql_fetch_array(mysql_query('SELECT auteur,message FROM `
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">
 <head>
-<title><?php echo $topic ? htmlspecialchars($titreTopic).' - '. _('MKPC Forum'): _('Mario Kart PC Forum'); ?></title>
+<title><?php echo $topic ? htmlspecialchars($titreTopic).' - '. t('forum.mkpc_forum'): t('common.mario_kart_pc_forum'); ?></title>
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=2" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
-<script type="text/javascript" src="scripts/topic.js?reload=1"></script>
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <?php
 include('../includes/o_online.php');
 ?>
@@ -158,7 +158,7 @@ if ($topic['locked'])
 					$lockunlock = ($language ? ($newLockValue?'Lock':'Unlock'):($newLockValue?'Locker':'Unlocker'));
 					?>
 				<div class="buttonGroup">
-					<a href="lock.php?topic=<?php echo $topicId; ?>&amp;value=<?php echo $newLockValue; ?>" class="action_button lock_topic" onclick="return confirm(this.innerHTML+' ?')"><?php echo $lockunlock . ($language ? ' topic':' le topic'); ?></a>
+					<a href="lock.php?topic=<?php echo $topicId; ?>&amp;value=<?php echo $newLockValue; ?>&amp;token=<?php echo $_SESSION['csrf']; ?>" class="action_button lock_topic" onclick="return confirm(this.innerHTML+' ?')"><?php echo $lockunlock . ($language ? ' topic':' le topic'); ?></a>
 				</div>
 					<?php
 				}
@@ -210,7 +210,7 @@ if ($topic['locked'])
 			if (null !== $newLockValue) {
 				?>
 			<div class="buttonGroup">
-				<a href="lock.php?topic=<?php echo $topicId; ?>&amp;value=<?php echo $newLockValue; ?>" class="action_button lock_topic" onclick="return confirm(this.innerHTML+' ?')"><?php echo $lockunlock . ($language ? ' topic':' le topic'); ?></a>
+				<a href="lock.php?topic=<?php echo $topicId; ?>&amp;value=<?php echo $newLockValue; ?>&amp;token=<?php echo $_SESSION['csrf']; ?>" class="action_button lock_topic" onclick="return confirm(this.innerHTML+' ?')"><?php echo $lockunlock . ($language ? ' topic':' le topic'); ?></a>
 			</div>
 				<?php
 			}

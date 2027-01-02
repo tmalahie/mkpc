@@ -6,7 +6,7 @@ include('../includes/language.php');
 	<head> 
 		<title><?php echo $language ? 'Help: Leagues':'Aide : Les Leagues'; ?></title> 
 		<meta charset="utf-8" /> 
-		<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+		<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 	</head> 
 	<body>
 		<main>

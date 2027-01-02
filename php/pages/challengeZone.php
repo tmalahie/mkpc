@@ -9,13 +9,14 @@ if (isset($_GET['moderate'])) {
 	if (hasRight('clvalidator'))
 		$moderate = true;
 }
+$clCollabRight = 'manage_challenges';
 if (isset($_GET['ch'])) {
-	$challenge = getChallenge($_GET['ch'], !empty($moderate));
+	$challenge = getChallenge($_GET['ch'], !empty($moderate), $clCollabRight);
 	if ($challenge)
-		$clRace = getClRace($challenge['clist'], !empty($moderate));
+		$clRace = getClRace($challenge['clist'], !empty($moderate), $clCollabRight);
 }
 elseif (isset($_GET['cl']))
-	$clRace = getClRace($_GET['cl']);
+	$clRace = getClRace($_GET['cl'], false, $clCollabRight);
 include('../includes/challenge-cldata.php');
 $circuitUrl = '';
 if (isset($clCircuit) && isset($clTable)) {
@@ -40,16 +41,16 @@ $defaultTheme = isset($_GET['theme']) ? $_GET['theme'] : null;
 $editorContext = array();
 switch ($type) {
 	case 'zones':
-		$submitTitle = $language ? 'Validate zones':'Valider les zones';
+		$submitTitle = $language ? 'Confirm zones':'Valider les zones';
 	break;
 	case 'coins':
-		$submitTitle = $language ? 'Validate coins':'Valider les pièces';
+		$submitTitle = $language ? 'Confirm coins':'Valider les pièces';
 	break;
 	case 'items':
-		$submitTitle = $language ? 'Validate items':'Valider les objets';
+		$submitTitle = $language ? 'Confirm items':'Valider les objets';
 	break;
 	case 'decors':
-		$submitTitle = $language ? 'Validate decors':'Valider les décors';
+		$submitTitle = $language ? 'Confirm decors':'Valider les décors';
 		$getDecors = mysql_query('SELECT id,name,type,sprites,img_data FROM mkdecors WHERE identifiant="'. $identifiants[0] .'" AND extra_parent_id IS NULL ORDER BY id');
 		$myDecors = array();
 		$customDecors = new \stdClass();
@@ -70,16 +71,16 @@ switch ($type) {
 		$editorContext['customDecors'] = $customDecors;
 	break;
 	case 'arms':
-		$submitTitle = $language ? 'Validate items':'Valider les objets';
+		$submitTitle = $language ? 'Confirm items':'Valider les objets';
 		$editorContext['customIcons'] = array(
 			'fauxobjet' => 'objet'
 		);
 		break;
 	case 'startpos':
-		$submitTitle = $language ? 'Validate location':'Valider la position';
+		$submitTitle = $language ? 'Confirm location':'Valider la position';
 	break;
 	default:
-		$submitTitle = $language ? 'Validate zone':'Valider la zone';
+		$submitTitle = $language ? 'Confirm zone':'Valider la zone';
 }
 ?>
 <html>
@@ -88,7 +89,7 @@ switch ($type) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <?php include('../includes/c_challenges.php'); ?>
-<link rel="stylesheet" href="styles/editor.css" />
+<link rel="stylesheet" href="styles/editor.css?reload=4" />
 <style type="text/css">
 body {
 	text-align: center;
@@ -443,7 +444,7 @@ function getShapeType(oBox) {
 	return "polygon";
 }
 function showOrderHelp() {
-	alert(language ? "If enabled, the player will have to pass through the zones in the right order to complete the challenge. If disabled, the player will have to pass the zones but in the order he wants." : "Si activé, le joueur devra traverser les zones dans le bon ordre pour réussir le défi. Si désactivé, il devra passer par toutes les zones mais dans l'ordre qu'il veut.")
+	alert(language ? "If enabled, the player will have to pass through the zones in the right order to complete the challenge. If disabled, the player will still have to pass through every zone, but in any order." : "Si activé, le joueur devra traverser les zones dans le bon ordre pour réussir le défi. Si désactivé, il devra passer par toutes les zones mais dans l'ordre qu'il veut.")
 }
 function showFloorHelp() {
 	alert(language ? "If enabled, the player will be allowed to jump over the zone, but not to touch the floor." : "Si activé, le joueur pourra sauter par-dessus la zone mais pas rouler dessus.")

@@ -1,5 +1,7 @@
 <?php
-$adventTopicId = 19219;
+$adventYear = 2026;
+$adventTopicId = 21189;
 $adventTopicUrl = "topic.php?topic=$adventTopicId";
-$now = new DateTime('now', new DateTimeZone('Europe/Paris'));
-$adventEnabled = !empty($id) && $now->format('n') == 12;
+$adventNow = new DateTime('now', new DateTimeZone('Europe/Paris'));
+$adventDay = ($adventNow->format('n') == 12) ? intval($adventNow->format('j')) : 0;
+$adventEnabled = !empty($id) && $adventNow->format('n') == 12;

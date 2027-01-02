@@ -19,7 +19,7 @@ if ($id) {
 			mysql_query('UPDATE `mkjoueurs` SET code="'. password_hash($nouveau,PASSWORD_DEFAULT) .'" WHERE id="'. $id .'"');
 			$modifie = true;
 			require_once('../includes/credentials.php');
-			setcookie('mkp', credentials_encrypt($id,$nouveau), 4294967295,'/');
+			credentials_set_cookie($id,$nouveau);
 		}
 	}
 }
@@ -31,7 +31,7 @@ if ($id) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <link rel="stylesheet" type="text/css" href="styles/forms.css" />
 
 <?php
@@ -56,9 +56,9 @@ include('../includes/menu.php');
 			?>
 	<form method="post" action="password.php">
 	<table>
-	<tr><td class="ligne"><label for="ancien"><?php echo $language ? 'Old password':'Ancien mot de passe'; ?> :</label></td><td><input type="password" name="ancien" id="ancien"<?php if (isset($ancien)) echo ' value="'.htmlspecialchars($ancien).'"'; ?> maxlength="30" /></td></tr>
-	<tr><td class="ligne"><label for="nouveau"><?php echo $language ? 'New password':'Nouveau mot de passe'; ?> :</label></td><td><input type="password" name="nouveau" id="nouveau"<?php if (isset($nouveau)) echo ' value="'.htmlspecialchars($nouveau).'"'; ?> maxlength="30" /></td></tr>
-	<tr><td class="ligne"><label for="confirm"><?php echo $language ? 'Re-enter the password':'Retapez le mot de passe'; ?> :</label></td><td><input type="password" name="confirm" id="confirm"<?php if (isset($confirm)) echo ' value="'.htmlspecialchars($confirm).'"'; ?> maxlength="30" /></td></tr>
+	<tr><td class="ligne"><label for="ancien"><?php echo $language ? 'Old password':'Ancien mot de passe'; ?><?php echo $language ? ':':' :'; ?></label></td><td><input type="password" name="ancien" id="ancien"<?php if (isset($ancien)) echo ' value="'.htmlspecialchars($ancien).'"'; ?> maxlength="30" /></td></tr>
+	<tr><td class="ligne"><label for="nouveau"><?php echo $language ? 'New password':'Nouveau mot de passe'; ?><?php echo $language ? ':':' :'; ?></label></td><td><input type="password" name="nouveau" id="nouveau"<?php if (isset($nouveau)) echo ' value="'.htmlspecialchars($nouveau).'"'; ?> maxlength="30" /></td></tr>
+	<tr><td class="ligne"><label for="confirm"><?php echo $language ? 'Re-enter the password':'Retapez le mot de passe'; ?><?php echo $language ? ':':' :'; ?></label></td><td><input type="password" name="confirm" id="confirm"<?php if (isset($confirm)) echo ' value="'.htmlspecialchars($confirm).'"'; ?> maxlength="30" /></td></tr>
 	<tr><td colspan="2"><input type="submit" value="<?php echo $language ? 'Submit':'Valider'; ?>" class="action_button" /></td></tr>
 	</table>
 	</form>

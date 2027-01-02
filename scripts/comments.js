@@ -61,7 +61,7 @@ var circuitNbComments = 0;
 		'<div id="comments-description-edit" class="comment-message">'+
 			'<textarea placeholder="'+ (language ? 'Description':'Description') +'..." class="comment-textarea comment-posting"></textarea>'+
 			'<div id="comments-description-edit-actions" class="comment-options">'+
-				'<input type="button" class="comment-send" value="'+ (language ? 'Validate':'Valider') +'" />'+
+				'<input type="button" class="comment-send" value="'+ (language ? 'Confirm':'Valider') +'" />'+
 				'<img src="images/forum/delete.png" class="comment-undo" alt="'+ (language ? 'Undo':'Annuler') +'" title="'+ (language ? 'Undo':'Annuler') +'" />'+
 			'</div>'+
 		'</div>'+
@@ -94,7 +94,7 @@ var circuitNbComments = 0;
 	var commentsLockButton = $('<span id="comments-lock-btn" class="comments-lock-button" title="'+ (language ? 'Lock comments':'Verrouiller les commentaires') +'">🔓</span>');
 	commentsHeader.append(commentsLockButton);
 	$commentsScroller.append(commentsHeader);
-	$commentsScroller.append('<div id="comments-none">'+ (language ? 'No comments yet. Be the first one to give your opinion !':'Aucun commentaire. Soyez le premier &agrave; donner votre avis !</div>'));
+	$commentsScroller.append('<div id="comments-none">'+ (language ? 'No comments yet. Be the first one to give your opinion!':'Aucun commentaire. Soyez le premier &agrave; donner votre avis !') +'</div>');
 	var comments = $('<div id="comments"></div>');
 	$commentsScroller.append(comments);
 	$("#comments-section").append($commentsScroller);
@@ -133,6 +133,7 @@ var circuitNbComments = 0;
 		setNewEvents(res);
 		return res;
 	}
+	var COMMENTS_LOCKED_BY_MODERATOR = 2;
 	function updateCommentsLockState() {
 		if (commentsLocked) {
 			commentsLockButton.addClass("comments-locked");
@@ -140,10 +141,11 @@ var circuitNbComments = 0;
 			commentsLockButton.attr("title", language ? "Unlock comments" : "Déverrouiller les commentaires");
 			$("#comments .comment-new").hide();
 			$("#comment-connect").hide();
-			if ($("#comments-locked-message").length === 0) {
-				var lockedMsg = $('<div id="comments-locked-message" class="comments-locked-message">'+ (language ? "Comments are locked for this track":"Les commentaires sont verrouillés pour ce circuit") +'</div>');
-				comments.prepend(lockedMsg);
-			}
+			$("#comments-locked-message").remove();
+			var lockedText = (commentsLocked == COMMENTS_LOCKED_BY_MODERATOR)
+				? (language ? "Comments have been locked by a moderator for this track":"Les commentaires ont été verrouillés par un modérateur pour ce circuit")
+				: (language ? "Comments are locked for this track":"Les commentaires sont verrouillés pour ce circuit");
+			comments.prepend($('<div id="comments-locked-message" class="comments-locked-message"></div>').text(lockedText));
 		} else {
 			commentsLockButton.removeClass("comments-locked");
 			commentsLockButton.html("🔓");
@@ -212,7 +214,7 @@ var circuitNbComments = 0;
 		});
 		var delButton = commentCtn.find(".comment-suppr");
 		delButton.click(function() {
-			if (confirm(language ? "Are you sure you want to delete this comment ?":"Voulez-vous vraiment supprimer ce commentaire ?")) {
+			if (confirm(language ? "Are you sure you want to delete this comment?":"Voulez-vous vraiment supprimer ce commentaire ?")) {
 				$.post("api/supprComment.php", {"id_msg":commentCtn.data("id")}).success(function() {
 					commentCtn.remove();
 					circuitNbComments--;
@@ -314,23 +316,31 @@ var circuitNbComments = 0;
 		appendComments(res.comments);
 		circuitNbComments = res.count;
 		updateNbComments();
-		// Show lock button only to track creator or admin
-		if (res.mine || myCommentAdmin) {
-			commentsLockButton.show();
-			commentsLockButton.off('click').on('click', function() {
-				if (!confirm(language ? (commentsLocked ? "Re-enable" : "Disable") + " comments for this track?" : (commentsLocked ? "Réactiver" : "Désactiver") + " les commentaires pour ce circuit ?"))
-					return;
-				commentsLocked = !commentsLocked;
-				updateCommentsLockState();
-				$.post("api/lockComments.php", {
-					"circuit": commentCircuit,
-					"type":commentType,
-					"locked":commentsLocked?1:0
-				});
-			});
-		} else {
-			commentsLockButton.hide();
+		function canToggleCommentsLock() {
+			return myCommentAdmin || (res.mine && (commentsLocked != COMMENTS_LOCKED_BY_MODERATOR));
 		}
+		function updateCommentsLockButton() {
+			if (canToggleCommentsLock())
+				commentsLockButton.show();
+			else
+				commentsLockButton.hide();
+		}
+		commentsLockButton.off('click').on('click', function() {
+			if (!canToggleCommentsLock())
+				return;
+			if (!confirm(language ? (commentsLocked ? "Re-enable" : "Disable") + " comments for this track?" : (commentsLocked ? "Réactiver" : "Désactiver") + " les commentaires pour ce circuit ?"))
+				return;
+			$.post("api/lockComments.php", {
+				"circuit": commentCircuit,
+				"type":commentType,
+				"locked":commentsLocked?0:1
+			}, function(newLock) {
+				commentsLocked = parseInt(newLock) || 0;
+				updateCommentsLockState();
+				updateCommentsLockButton();
+			});
+		});
+		updateCommentsLockButton();
 		updateCommentsLockState();
 		function updateCircuitDesc() {
 			if (circuitDesc) {

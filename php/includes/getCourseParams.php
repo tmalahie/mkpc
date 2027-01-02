@@ -5,28 +5,28 @@ $isMCup = false;
 $isSingle = false;
 $isBattle = isset($_POST['battle']);
 if (isset($_POST['mid']) && is_numeric($_POST['mid'])) {
-    $nid = $_POST['mid'];
+    $nid = intval($_POST['mid']);
     if (mysql_numrows(mysql_query('SELECT * FROM mkmcups WHERE id='. $nid))) {
         $isCup = true;
         $isMCup = true;
     }
 }
 elseif (isset($_POST['cid']) && is_numeric($_POST['cid'])) {
-    $nid = $_POST['cid'];
+    $nid = intval($_POST['cid']);
     if (mysql_numrows(mysql_query('SELECT * FROM mkcups WHERE id='. $nid .' AND mode=1'))) {
         $isCup = true;
         $complete = true;
     }
 }
 elseif (isset($_POST['sid']) && is_numeric($_POST['sid'])) {
-    $nid = $_POST['sid'];
+    $nid = intval($_POST['sid']);
     if (mysql_numrows(mysql_query('SELECT * FROM mkcups WHERE id='. $nid .' AND mode IN (0,2)'))) {
         $isCup = true;
         $complete = false;
     }
 }
 elseif (isset($_POST['id']) && is_numeric($_POST['id'])) {
-    $nid = $_POST['id'];
+    $nid = intval($_POST['id']);
     if (mysql_numrows(mysql_query('SELECT * FROM mkcircuits WHERE id='. $nid))) {
         $isCup = true;
         $complete = false;
@@ -56,7 +56,11 @@ if (isset($_POST['key']) && is_numeric($_POST['key'])) {
     elseif ($getOptions = mysql_fetch_array(mysql_query('SELECT rules,public FROM `mkgameoptions` WHERE id='.$nlink))) {
         $linkOptions->rules = json_decode($getOptions['rules']);
         $linkOptions->public = $getOptions['public'];
-        if (in_array($privGameData['player'], array(3586,5164,40764))) {
+        // Lounge rooms pin minPlayers to the exact lineup, so one player who does not make it
+        // in wedges the whole mogi - which is the case worth having a trace of. The hardcoded
+        // ids stand for the same thing on the Discord side, where staff host the mogi from a
+        // link they made by hand and the rules carry no lounge flag.
+        if (!empty($linkOptions->rules->lounge) || in_array($privGameData['player'], array(3586,5164,40764))) {
             $verboseLogs = true;
             $logCtx = bin2hex(random_bytes(8));
         }

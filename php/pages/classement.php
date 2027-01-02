@@ -10,7 +10,7 @@ $creation = false;
 $cup = false;
 $mcup = false;
 $type = '';
-$cc = isset($_GET['cc']) ? $_GET['cc'] : 150;
+$cc = isset($_GET['cc']) ? intval($_GET['cc']) : 150;
 $manage = isset($_GET['manage']);
 $moderate = $isModerator && isset($_GET['moderate']);
 $sManage = $manage || $moderate;
@@ -90,7 +90,7 @@ $pseudo = isset($_GET['pseudo']) ? $_GET['pseudo']:null;
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 
 <?php

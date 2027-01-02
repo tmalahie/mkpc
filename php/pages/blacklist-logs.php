@@ -25,7 +25,7 @@ if (!hasRight('moderator')) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/classement.css" />
+<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 
 <?php
@@ -116,7 +116,7 @@ include('../includes/menu.php');
         ?></a></td>
         <td><?php echo to_local_tz($log['date']); ?></td>
         <td><?php
-            echo $log['message'];
+            echo htmlspecialchars($log['message']);
             if ($log['code'] === -3)
                 echo '...';
         ?>

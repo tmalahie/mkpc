@@ -2,6 +2,12 @@
 if (empty($_GET['id'])) exit;
 include('../includes/session.php');
 if ($id != 1) exit;
+require_once('../includes/tokens.php');
+assign_token();
+if (!isset($_GET['token']) || ($_GET['token'] !== $_SESSION['csrf'])) {
+	echo '<a href="?id='. intval($_GET['id']) . (isset($_GET['d']) ? '&amp;d='. urlencode($_GET['d']) : '') .'&amp;token='. $_SESSION['csrf'] .'">Convert track '. intval($_GET['id']) .'</a>';
+	exit;
+}
 include('../includes/initdb.php');
 $trackID = intval($_GET['id']);
 $getMain = mysql_fetch_array(mysql_query('SELECT id,map,laps,nom,auteur,note,nbnotes,publication_date,type,identifiant,identifiant2,identifiant3,identifiant4 FROM `mkcircuits` WHERE id="'. $trackID .'"'));
@@ -874,7 +880,7 @@ $circuitImg->local = 0;
 $circuitImg->url = "https://$_SERVER[HTTP_HOST]/mapcreate.php$circuitUrl";
 $circuitFile = getCircuitLocalFile($circuitImg);
 $table = $isBattle ? 'arenes':'circuits';
-mysql_query('INSERT INTO `'.$table.'` SET nom="'.$getMain['nom'].'",auteur="'.$getMain['auteur'].'",identifiant='.$getMain['identifiant'].',identifiant2='.$getMain['identifiant2'].',identifiant3='.$getMain['identifiant3'].',identifiant4='.$getMain['identifiant4'].',img_data="'.getCircuitImgDataRaw($circuitFile['path'],$circuitImg->url,0).'"');
+mysql_query('INSERT INTO `'.$table.'` SET nom="'.mysql_real_escape_string($getMain['nom']).'",auteur="'.mysql_real_escape_string($getMain['auteur']).'",identifiant='.$getMain['identifiant'].',identifiant2='.$getMain['identifiant2'].',identifiant3='.$getMain['identifiant3'].',identifiant4='.$getMain['identifiant4'].',img_data="'.getCircuitImgDataRaw($circuitFile['path'],$circuitImg->url,0).'"');
 $nid = mysql_insert_id();
 $data = array();
 $startposition = $isBattle ? $circuitData->startposition[0] : $circuitData->startposition;

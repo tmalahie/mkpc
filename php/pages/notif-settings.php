@@ -23,15 +23,24 @@ if ($id) {
 		'currently_online' => $language ? 'A member you follow is playing online':'Un membre suivi joue actuellement en ligne',
 		'new_record' => $language ? 'Record broken in Time Trial':'Record battu en contre-la-montre',
 		'new_followuser' => $language ? 'New profile follower':'Nouvel abonné à votre profil',
-		'new_followtopic' => $language ? 'New subscriber to your topic':'Nouvel abonnement à votre topic',
+		'new_followtopic' => $language ? 'New follower to your topic':'Nouvel abonnement à votre topic',
 		'award' => $language ? 'New award on your profile':'Nouveau titre sur votre profil'
 	);
 	require_once('../includes/getRights.php');
 	if (hasRight('moderator')) {
 		$notifs['admin_report'] = $language ? 'Reported messages on the forum' : 'Messages signalés sur le forum';
 	}
+	require_once('../includes/lounge/common.php');
+	// Only ever sent to a player who could enter ranked, so only offered to one - the way the
+	// rest of the site hides ranked from anyone who cannot use it.
+	if (lounge_is_eligible($id)) {
+		$notifs['lounge_queue'] = $language ? 'A ranked lineup is gathering':'Un membre a rejoint une partie classée';
+	}
 	if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-		$getNotifMute = mysql_query('DELETE FROM `mknotifmute` WHERE user="'. $id .'"');
+		// Scoped to the types this form offered: the two conditional ones above are absent for
+		// most members, and an unscoped delete would quietly un-mute them on someone else's save.
+		$getNotifMute = mysql_query('DELETE FROM `mknotifmute` WHERE user="'. $id .'"
+			AND type IN ("'. implode('","', array_keys($notifs)) .'")');
 		foreach ($notifs as $type => $notif) {
 			if (!isset($_POST[$type]))
 				mysql_query('INSERT INTO `mknotifmute` VALUES('. $id .',"'. $type .'")');
@@ -50,10 +59,10 @@ if ($id) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/forms.css" />
-<script type="text/javascript" src="scripts/topic.js"></script>
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <?php
 include('../includes/o_online.php');
 ?>

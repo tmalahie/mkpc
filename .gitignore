@@ -1,6 +1,8 @@
 /.project
 .user.ini
 .htaccess
+!/php/cron/.htaccess
+!/php/migrations/.htaccess
 .vscode
 .DS_Store
 ads.txt
@@ -16,5 +18,11 @@ node_modules/
 /playwright/.cache/
 /.mcp.json
 /CLAUDE.md
+/CLAUDE.local.md
 /.claude
+/.codex
 /docker-compose.override.yml
+.code-graph/
+
+# real Discord bot credentials, never committed
+/docker/php/config/discord.php

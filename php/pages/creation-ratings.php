@@ -7,12 +7,15 @@ if (!$id) {
 include('../includes/language.php');
 include('../includes/initdb.php');
 require_once('../includes/getRights.php');
+require_once('../includes/utils-logs.php');
 if (!hasRight('moderator')) {
 	echo "Vous n'&ecirc;tes pas mod&eacute;rateur";
 	mysql_close();
 	exit;
 }
 include('../includes/getId.php');
+require_once('../includes/tokens.php');
+assign_token();
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">
@@ -21,7 +24,7 @@ include('../includes/getId.php');
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/classement.css" />
+<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 <style type="text/css">
 form {
@@ -60,14 +63,21 @@ include('../includes/o_online.php');
 include('../includes/header.php');
 $page = 'game';
 include('../includes/menu.php');
-if (isset($_GET['del'])) {
-    if ($rating = mysql_fetch_array(mysql_query('SELECT type,circuit,identifiant FROM mkratings WHERE id="'. $_GET['del'] .'"'))) {
+if (isset($_GET['del'], $_GET['token']) && ($_GET['token'] === $_SESSION['csrf'])) {
+    if ($rating = mysql_fetch_array(mysql_query('SELECT type,circuit,identifiant,player,rating,date FROM mkratings WHERE id="'. $_GET['del'] .'"'))) {
         if ($circuit = mysql_fetch_array(mysql_query('SELECT identifiant FROM `'. $rating['type'] .'` WHERE id='. $rating['circuit']))) {
             if ($circuit['identifiant'] != $identifiants[0]) {
                 mysql_query('DELETE FROM mkratings WHERE id="'. $_GET['del'] .'"');
                 require_once('../includes/utils-ratings.php');
                 recomputeRating($rating['type'], $rating['circuit']);
-                mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. $id .', "DRating '. $rating['type'] .' '. $rating['circuit'] .' '. $rating['identifiant'] .'")');
+                insertLog($id, 'DRating '. $rating['type'] .' '. $rating['circuit'] .' '. $rating['identifiant'], array(
+                    'type' => 'track_rating',
+                    'id' => intval($_GET['del']),
+                    'track' => snapshotTrack($rating['type'], $rating['circuit']),
+                    'author' => snapshotMember($rating['player']),
+                    'date' => $rating['date'],
+                    'rating' => intval($rating['rating'])
+                ));
             }
         }
     }
@@ -113,7 +123,7 @@ if (isset($_GET['url'])) {
             if ($getCircuit = fetchCreationData($circuitType, $circuitId, array('select' => 'c.identifiant'))) {
                 $myCircuit = ($getCircuit['identifiant'] == $identifiants[0]);
                 ?>
-                <h2><?php echo ($language ? 'Ratings of' : 'Notes de') . ' '. htmlspecialchars($getCircuit['name']); ?> :</h2>
+                <h2><?php echo ($language ? 'Ratings of' : 'Notes de') . ' '. htmlspecialchars($getCircuit['name']); ?><?php echo $language ? ':':' :'; ?></h2>
                 <table>
                 	<tr id="titres">
                         <td style="min-width: 120px"><?php echo $language ? 'Username':'Pseudo'; ?></td>
@@ -129,7 +139,7 @@ if (isset($_GET['url'])) {
                             <td>'. ($rating['player'] ? '<a href="profil.php?id='. $rating['player'] .'">'.$rating['nom'].'</a>' : '<em>'.($language ? 'No account':'Aucun compte').'</em>') .'</td>
                             <td>'.$rating['rating'].'/5</td>
                             <td>'.$rating['date'].'</td>
-                            '. ($myCircuit ? '': '<td><a class="action_button" href="?url='. urlencode($_GET['url']) .'&del='. $rating['id'] .'" onclick="return confirmDelete()">'. ($language ? 'Delete':'Supprimer') .'</a></td>') .'
+                            '. ($myCircuit ? '': '<td><a class="action_button" href="?url='. urlencode($_GET['url']) .'&amp;del='. $rating['id'] .'&amp;token='. $_SESSION['csrf'] .'" onclick="return confirmDelete()">'. ($language ? 'Delete':'Supprimer') .'</a></td>') .'
                         </tr>';
                         $i++;
                     }

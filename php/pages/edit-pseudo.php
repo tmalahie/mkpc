@@ -7,6 +7,7 @@ if (!$id) {
 include('../includes/language.php');
 include('../includes/initdb.php');
 require_once('../includes/getRights.php');
+require_once('../includes/utils-logs.php');
 if (!hasRight('moderator')) {
 	echo "Vous n'&ecirc;tes pas mod&eacute;rateur";
 	mysql_close();
@@ -20,7 +21,7 @@ if (!hasRight('moderator')) {
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/classement.css" />
+<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 
 <?php
@@ -39,9 +40,17 @@ if (isset($_POST['joueur']) && isset($_POST['newpseudo'])) {
 	$new = $_POST['newpseudo'];
 	if ($getId = mysql_fetch_array(mysql_query('SELECT id FROM `mkjoueurs` WHERE nom="'. $old .'"'))) {
 		include('../includes/utils-nicks.php');
-		$success = editNick($getId['id'],$old,$new,$message);
-		if ($success)
-			mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. $id .', "nick '. $getId['id'] .' '. $old .'")');
+		$formerNick = snapshotMember($getId['id']);
+		$success = editNick($getId['id'],$old,$new,$message,true);
+		if ($success) {
+			$newNick = snapshotMember($getId['id']);
+			insertLog($id, 'nick '. $getId['id'] .' '. $old, array(
+				'type' => 'username',
+				'member' => $newNick,
+				'before' => $formerNick['name'],
+				'after' => $newNick['name']
+			));
+		}
 	}
 	else
 		$message = $language ? 'This player does not exist':'Ce membre n\'existe pas';
@@ -72,7 +81,7 @@ if (isset($_GET['member'])) {
 	<blockquote>
 		<p><label for="joueur"><strong><?php echo $language ? 'Last username':'Ancien pseudo'; ?></strong></label><?php echo $language ? ':':' :'; ?> <input type="text" name="joueur" id="joueur" value="<?php if (isset($old)) echo htmlspecialchars($old); else echo $autocompleteNick; ?>" required="required" /></p>
 		<p><label for="newpseudo"><strong><?php echo $language ? 'New username':'Nouveau pseudo'; ?></strong></label><?php echo $language ? ':':' :'; ?> <input type="text" name="newpseudo" id="newpseudo" value="<?php if (isset($new)) echo htmlspecialchars($new); ?>" required="required" /></p>
-		<p><input type="submit" value="<?php echo $language ? 'Validate':'Valider'; ?>" class="action_button" /></p>
+		<p><input type="submit" value="<?php echo $language ? 'Confirm':'Valider'; ?>" class="action_button" /></p>
 	</blockquote>
 	</form>
 	<p><a href="forum.php"><?php echo $language ? 'Back to the forum':'Retour au forum'; ?></a><br />

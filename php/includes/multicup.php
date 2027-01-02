@@ -52,7 +52,7 @@ require_once('circuitEscape.php');
 include('o_online.php');
 ?>
 <title><?php echo $language ? 'Create multicup':'Créer multicoupe'; ?></title>
-<link rel="stylesheet" href="styles/cup.css" />
+<link rel="stylesheet" href="styles/cup.css?reload=2" />
 <script type="text/javascript" src="scripts/creations.js"></script>
 <script type="text/javascript">
 var language = <?php echo $language ? 1:0; ?>;
@@ -66,6 +66,10 @@ if (isset($mids))
 	echo 'var cids = '. json_encode($mids) .';';
 ?>
 var cp = <?php include('getPersos.php'); ?>;
+<?php
+require_once('rosterNames.php');
+echo 'var cpNames = '. json_encode(getCharacterNamesMap(), JSON_UNESCAPED_UNICODE) .';';
+?>
 var collabCharPlaceholder = "<?php
 $collabPlaceholder = array(
 	'type' => 'mkchars',
@@ -78,7 +82,7 @@ echo getCollabUrl($collabPlaceholder);
 include('handleCupOptions.php');
 ?>
 </script>
-<script type="text/javascript" src="scripts/cup.js"></script>
+<script type="text/javascript" src="scripts/cup.js?reload=1"></script>
 <script type="text/javascript" src="scripts/posticons.js?reload=1"></script>
 </head>
 <body<?php if ($readOnly) echo ' class="readonly"'; ?>>
@@ -167,7 +171,7 @@ include('handleCupOptions.php');
 					echo '<input type="hidden" name="collab" value="'. htmlspecialchars($collab['key']) .'" />';
 				?>
 				<input type="hidden" id="cup-options" name="opt" value="<?php if ($cOptions !== null) echo htmlspecialchars($cOptions) ?>" />
-				<span class="pretty-title-ctn"><input type="submit" class="submit-selection pretty-title" disabled="disabled" value="<?php echo $language ? 'Validate!':'Valider !'; ?>" /></span>
+				<span class="pretty-title-ctn"><input type="submit" class="submit-selection pretty-title" disabled="disabled" value="<?php echo $language ? 'Confirm!':'Valider !'; ?>" /></span>
 				<a class="editor-switch-options" href="javascript:showEditorContent(1)"><?php echo $language ? 'Advanced&nbsp;options':'Options&nbsp;avancées'; ?></a>
 			</p>
 		</div>
@@ -205,7 +209,7 @@ include('handleCupOptions.php');
 				</div>
 			</div>
 			<p>
-				<div class="pretty-title-ctn"><input type="submit" class="submit-selection pretty-title" disabled="disabled" value="<?php echo $language ? 'Validate!':'Valider !'; ?>" /></div>
+				<div class="pretty-title-ctn"><input type="submit" class="submit-selection pretty-title" disabled="disabled" value="<?php echo $language ? 'Confirm!':'Valider !'; ?>" /></div>
 				<a class="editor-switch-options" href="javascript:showEditorContent(0)"><?php echo $language ? 'Back':'Retour'; ?></a>
 			</p>
 		</div>

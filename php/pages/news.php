@@ -52,8 +52,8 @@ include('../includes/heads.php');
 <meta property="og:title" content="<?php echo htmlspecialchars($news['title']) ?>" />
 <meta name="og:description" content="<?php echo htmlspecialchars($hdescription); ?>" />
 <link rel="stylesheet" type="text/css" href="styles/news.css" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
-<script type="text/javascript" src="scripts/topic.js"></script>
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
+<script type="text/javascript" src="scripts/topic.js?reload=2"></script>
 <?php
 include('../includes/o_online.php');
 ?>
@@ -74,7 +74,7 @@ include('../includes/menu.php');
 		?>
 		<div class="news-options">
 			<a class="news-edit" href="editNews.php?id=<?php echo $newsId; ?>"><?php echo $language ? 'Edit':'Modifier'; ?></a>
-			<a class="news-del" href="supprNews.php?id=<?php echo $newsId; ?>" onclick="return confirm('<?php echo $language ? 'Delete news?':'Supprimer la news ?'; ?>')"><?php echo $language ? 'Delete':'Supprimer'; ?></a>
+			<a class="news-del" href="supprNews.php?id=<?php echo $newsId; ?>&amp;token=<?php echo $_SESSION['csrf']; ?>" onclick="return confirm('<?php echo $language ? 'Delete news?':'Supprimer la news ?'; ?>')"><?php echo $language ? 'Delete':'Supprimer'; ?></a>
 		</div>
 		<?php
 	}
@@ -121,7 +121,7 @@ if ($news['status'] == 'accepted') {
 		}
 		$lockunlock = ($language ? ($newLockValue?'Lock':'Unlock'):($newLockValue?'Locker':'Unlocker'));
 		?>
-<a href="lock.php?news=<?php echo $newsId; ?>&amp;value=<?php echo $newLockValue; ?>" class="action_button news-lock" onclick="return confirm(this.innerHTML+' ?')"><?php echo $lockunlock . ($language ? ' comments':' les commentaires'); ?></a>
+<a href="lock.php?news=<?php echo $newsId; ?>&amp;value=<?php echo $newLockValue; ?>&amp;token=<?php echo $_SESSION['csrf']; ?>" class="action_button news-lock" onclick="return confirm(this.innerHTML+' ?')"><?php echo $lockunlock . ($language ? ' comments':' les commentaires'); ?></a>
 		<?php
 	}
 	?>
@@ -136,7 +136,7 @@ $nbComments = count($comments);
 include('../includes/avatars.php');
 echo '<div class="news-nbcomments">'. ($language ? 'Comments':'Commentaires') .' ('. $nbComments .')</div>';
 if (!$nbComments)
-	echo '<div class="news-nocomment">'. ($language ? 'No comments yet. Be the first one to give your opinion !':'Aucun commentaire. Soyez le premier &agrave; donner votre avis !') .'</div>';
+	echo '<div class="news-nocomment">'. ($language ? 'No comments yet. Be the first one to give your opinion!':'Aucun commentaire. Soyez le premier &agrave; donner votre avis !') .'</div>';
 ?>
 <form method="post" action="addNewscom.php?news=<?php echo $newsId; ?>" id="news-comment-ctn-0" class="news-comment-ctn news-comment-editting">
 	<div class="news-avatar"><?php
@@ -257,7 +257,7 @@ elseif ($news['status'] == 'pending') {
 		<?php
 		if (hasRight('publisher')) {
 			?>
-			<a href="acceptNews.php?id=<?php echo $newsId; ?>" class="news-moderate news-accept"><?php echo $language ? 'Accept':'Accepter'; ?></a>
+			<a href="acceptNews.php?id=<?php echo $newsId; ?>&amp;token=<?php echo $_SESSION['csrf']; ?>" class="news-moderate news-accept"><?php echo $language ? 'Accept':'Accepter'; ?></a>
 			<a href="javascript:rejectNews(<?php echo $newsId; ?>)" class="news-moderate news-reject"><?php echo $language ? 'Reject':'Refuser'; ?></a>
 			<?php
 		}
@@ -290,6 +290,7 @@ mysql_close();
 include('../includes/footer.php');
 ?>
 <script type="text/javascript" src="scripts/jquery.min.js"></script>
+<script type="text/javascript">var o_newsToken = <?php echo json_encode($_SESSION['csrf']); ?>;</script>
 <script type="text/javascript" src="scripts/news.js"></script>
 </body>
 </html>

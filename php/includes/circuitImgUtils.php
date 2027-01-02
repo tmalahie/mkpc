@@ -74,7 +74,8 @@ function getCircuitLocalFile($circuitImg) {
     $context = stream_context_create(
         array(
             'http' => array(
-                'follow_location' => false
+                'follow_location' => false,
+                'timeout' => 5
             )
         )
     );

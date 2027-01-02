@@ -1,4 +1,8 @@
 <?php
+require_once('../includes/session-config.php');
+session_start();
+require_once('../includes/tokens.php');
+assign_token();
 $id = isset($_GET['i']) ? intval($_GET['i']) : 0;
 $imgData = isset($_GET['img_data']) ? $_GET['img_data'] : null;
 include('../includes/getId.php');
@@ -112,7 +116,7 @@ if ($circuit = mysql_fetch_array(mysql_query('SELECT id,img_data,identifiant,ide
 		}
 	else $error = $language ? 'An error occured. Please try again':'Une erreur est survenue, veuillez réessayez';
 	}
-	elseif (isset($_GET['delete']) && $lap) {
+	elseif (isset($_GET['delete'], $_GET['token']) && ($_GET['token'] === $_SESSION['csrf']) && $lap) {
 		if (!$newImg) {
 			deleteCircuitFile($circuitImg);
 			unset($baseCircuitImg->lapOverrides->$lap);
@@ -172,6 +176,10 @@ legend {
 }
 .import-type-picker {
 	display: none;
+}
+#import-type-override select[name="override"] {
+	max-width: 150px;
+	text-overflow: ellipsis;
 }
 .del-override {
 	color: #C24;
@@ -298,12 +306,12 @@ elseif (isset($_POST['override']) && isset($_POST['import-type']) && ($_POST['im
 	?>
 <p id="success"><?php echo $language ? "The image has been changed successfully":"L'image a &eacute;t&eacute; modifi&eacute;e avec succ&egrave;s !"; ?></p>
 <script type="text/javascript">
-window.parent.handleImageFromOverride(<?php echo $_POST['override'] ?>);
+window.parent.handleImageFromOverride(<?php echo intval($_POST['override']); ?>);
 </script>
 	<?php
 	$circuitImg = (object) array(
 		'local' => 0,
-		'override' => $_POST['override']
+		'override' => intval($_POST['override'])
 	);
 }
 elseif (isset($error))
@@ -346,10 +354,10 @@ else
 if ($lap)
 	echo '<input type="hidden" name="lap" value="'.$lap.'" />';
 ?>
-<input type="submit" value="<?php echo $language ? 'Send':'Valider'; ?>" id="modifier" disabled="disabled" />
+<input type="submit" value="<?php echo $language ? 'Confirm':'Valider'; ?>" id="modifier" disabled="disabled" />
 <?php
 if ($lap && !$newImg)
-	echo '&nbsp;<a class="del-override" href="changeMap.php?'. http_build_query($_GET) .'&amp;delete" onclick="return confirmRemoveOverride()">'. ($language ? "Remove image override" : "Supprimer l'image") .'</a>';
+	echo '&nbsp;<a class="del-override" href="changeMap.php?'. http_build_query(array_merge($_GET, array('token' => $_SESSION['csrf']))) .'&amp;delete" onclick="return confirmRemoveOverride()">'. ($language ? "Remove image override" : "Supprimer l'image") .'</a>';
 ?></p>
 </fieldset>
 </form>
@@ -368,8 +376,8 @@ function able() {
 <form method="post" action="redimensionne.php">
 <fieldset>
 <legend><?php echo $language ? 'Resize':'Redimensionner'; ?></legend>
-<p><?php echo $language ? 'Width':'Longueur'; ?> : <input type="text" name="x" value="<?php echo $circuitImg->w ?>" maxlength="4" size="3" onfocus="this.select()" onchange="if(document.getElementById('proportionnel').checked)this.form.y.value=Math.round(this.value*<?php echo $circuitImg->h ?>/<?php echo $circuitImg->w ?>);reForbid()" onblur="apercu()" />
-&nbsp; <?php echo $language ? 'Height':'Largeur'; ?> : <input type="text" name="y" value="<?php echo $circuitImg->h ?>" maxlength="4" size="3" onfocus="this.select()" onchange="if(document.getElementById('proportionnel').checked)this.form.x.value=Math.round(this.value*<?php echo $circuitImg->w ?>/<?php echo $circuitImg->h ?>);reForbid()" onblur="apercu()" /><br />
+<p><?php echo $language ? 'Width':'Longueur'; ?><?php echo $language ? ':':' :'; ?> <input type="text" name="x" value="<?php echo $circuitImg->w ?>" maxlength="4" size="3" onfocus="this.select()" onchange="if(document.getElementById('proportionnel').checked)this.form.y.value=Math.round(this.value*<?php echo $circuitImg->h ?>/<?php echo $circuitImg->w ?>);reForbid()" onblur="apercu()" />
+&nbsp; <?php echo $language ? 'Height':'Largeur'; ?><?php echo $language ? ':':' :'; ?> <input type="text" name="y" value="<?php echo $circuitImg->h ?>" maxlength="4" size="3" onfocus="this.select()" onchange="if(document.getElementById('proportionnel').checked)this.form.x.value=Math.round(this.value*<?php echo $circuitImg->w ?>/<?php echo $circuitImg->h ?>);reForbid()" onblur="apercu()" /><br />
 <label for="proportionnel"><input type="checkbox" id="proportionnel" checked="checked" /> <?php echo $language ? 'Keep proportions':'Conserver les proportions'; ?></label><br />
 <label for="apercuauto"><input type="checkbox" id="apercuauto" checked="checked" onchange="if(!this.checked)window.parent.resetImageOptions()" /> <?php echo $language ? 'Auto preview':'Aper&ccedil;u automatique'; ?></label><br />
 <input type="hidden" name="id" value="<?php echo $id ?>" />
@@ -378,7 +386,7 @@ if (isset($_GET['arenes'])) echo '<input type="hidden" name="arenes" value="1" /
 if (isset($_GET['collab'])) echo '<input type="hidden" name="collab" value="'. htmlspecialchars($_GET['collab']) .'" />';
 if ($lap) echo '<input type="hidden" name="lap" value="'.$lap.'" />';
 ?>
-<input type="submit" value="<?php echo $language ? 'Validate' : 'Valider'; ?>" id="redimensionner" disabled="disabled" /></p>
+<input type="submit" value="<?php echo $language ? 'Confirm' : 'Valider'; ?>" id="redimensionner" disabled="disabled" /></p>
 </fieldset>
 </form>
 <form method="post" action="pivote.php">
@@ -397,7 +405,7 @@ if (isset($_GET['arenes'])) echo '<input type="hidden" name="arenes" value="1" /
 if (isset($_GET['collab'])) echo '<input type="hidden" name="collab" value="'. htmlspecialchars($_GET['collab']) .'" />';
 if ($lap) echo '<input type="hidden" name="lap" value="'.$lap.'" />';
 ?>
-<input type="submit" value="<?php echo $language ? 'Validate':'Valider'; ?>" id="pivoter" disabled="disabled" />
+<input type="submit" value="<?php echo $language ? 'Confirm':'Valider'; ?>" id="pivoter" disabled="disabled" />
 </fieldset>
 </form>
 	<?php

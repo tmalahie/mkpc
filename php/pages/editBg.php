@@ -19,6 +19,7 @@ if (isset($_GET['id'])) {
         if ($hasReadGrants) {
 			include('../includes/language.php');
 			require_once('../includes/utils-bgs.php');
+            require_once('../includes/session-config.php');
             session_start();
             include('../includes/tokens.php');
             assign_token();
@@ -34,7 +35,7 @@ if (isset($_GET['id'])) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-<link rel="stylesheet" href="styles/editor.css" />
+<link rel="stylesheet" href="styles/editor.css?reload=4" />
 <link rel="stylesheet" href="styles/bg-editor.css" />
 <script type="text/javascript" src="scripts/bg-editor.js"></script>
 <title><?php echo $language ? 'Background editor':'Éditeur d\'arrière-plans'; ?></title>
@@ -56,6 +57,7 @@ function toggleLayerAdd() {
         $form.classList.add("shown");
 }
 </script>
+<?php include('../includes/lounge/widget.php'); ?>
 </head>
 <body>
 	<?php
@@ -126,7 +128,7 @@ function toggleLayerAdd() {
                 ?>
                 <div class="bg-layer">
                     <div class="bg-layer-img">
-                        <img src="<?php echo $bgLayer['src']; ?>" alt="Layer <?php echo $i; ?>" />
+                        <img src="<?php echo htmlspecialchars($bgLayer['src']); ?>" alt="Layer <?php echo $i; ?>" />
                     </div>
                     <div class="bg-layer-actions">
                         <?php

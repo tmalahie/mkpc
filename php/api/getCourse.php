@@ -10,6 +10,26 @@ if ($id) {
 	$cas = 0;
 	$switchCourse = false;
 	$noJoin = isset($_POST['nojoin']);
+	// A ranked room is the lineup's: anyone else who has the link can watch, never race - not
+	// even from the spectators' queue, which seats its players at the next race.
+	if (!$noJoin && $nlink && !empty($linkOptions->rules->lounge)) {
+		require_once('../includes/lounge/common.php');
+		if (lounge_is_outsider($nlink, $id))
+			$noJoin = true;
+		else
+			lounge_mark_arrived($nlink, $id);
+	}
+	// A member whose mogi is running only ever takes a seat in its room, even from a tab that was
+	// already open: sitting anywhere else would move their kart out of the mogi.
+	if (!$noJoin) {
+		require_once('../includes/lounge/common.php');
+		$liveMatchKey = lounge_player_live_match_key($id);
+		if ($liveMatchKey && ($nlink != $liveMatchKey)) {
+			echo '{"found":false}';
+			mysql_close();
+			exit;
+		}
+	}
 	if ($noJoin) $linkOptions->rules->maxPlayers += 1000; // hack to remove max player restriction if spectator mode enabled
 
 	function addLog($msg) {
@@ -36,13 +56,22 @@ if ($id) {
 			addLog("switchCourse $switchCourse");
 		}
 	}
-	if (!$course && !$linkOptions->public) {
+	// A private link has exactly one room, so whoever opens it belongs in that one. A player
+	// still carrying the course of an earlier race used to skip this and keep the old room:
+	// they then waited there alone, counted themselves into a lineup they had never joined,
+	// and only got out when something else cleared them.
+	if (!$linkOptions->public && (!$course || !$spectatorId)) {
 		// private race, force race ID if already existing
-		$alreadyCreated = mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE 1'. $cupSQL));
-		if ($alreadyCreated) {
+		$alreadyCreated = mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE 1'. $cupSQL .' ORDER BY id LIMIT 1'));
+		if ($alreadyCreated && ($course != $alreadyCreated['id'])) {
 			$course = $alreadyCreated['id'];
 			$switchCourse = true;
 		}
+	}
+	$trackSearch = !$noJoin && !$spectatorId;
+	if ($trackSearch) {
+		require_once('../includes/onlineTracking.php');
+		track_online_search_poll($nid, $nmode, $nlink);
 	}
 	$newSpectatorId = 0; $newSpectatorState = null;
 	function switchCourseIfNeeded($newCourse = null) {
@@ -55,10 +84,12 @@ if ($id) {
 		}
 		else {
 			addLog("switch course $switchCourse");
-			if ($switchCourse) {
+			if ($switchCourse)
 				mysql_query('UPDATE `mkjoueurs` SET course='.$newCourse.',choice_map=0 WHERE id='.$id);
-				mysql_query('UPDATE `mkplayers` SET course='.$newCourse.' WHERE id='.$id);
-			}
+			// The room is still gathering, so a kart its player already has can only be one left
+			// over from an earlier game. Its last heartbeat is long stale, and the other players
+			// counted such a player as gone: the room never filled while they were in it.
+			mysql_query('UPDATE `mkplayers` SET course='.$newCourse.',connecte=0 WHERE id='.$id);
 			if ($spectatorId)
 				mysql_query('UPDATE `mkspectators` SET state="pending" WHERE id='. $spectatorId);
 			else
@@ -77,8 +108,40 @@ if ($id) {
 		mysql_query('UPDATE `mkplayers` SET team=-1 WHERE id='. $id);
 	}
 	function return_success($remainingTtime) {
-		global $newSpectatorId, $newSpectatorState;
+		global $newSpectatorId, $newSpectatorState, $nlink, $nid, $linkOptions, $trackSearch, $id;
+		if ($trackSearch) {
+			// a player queued for a race already running waits as a spectator, out of mkjoueurs.course
+			$room = mysql_fetch_array(mysql_query($newSpectatorId
+				? 'SELECT course FROM `mkspectators` WHERE id='. intval($newSpectatorId)
+				: 'SELECT course FROM `mkjoueurs` WHERE id="'. intval($id) .'"'));
+			track_online_search_found($room ? $room['course'] : 0, $newSpectatorId);
+		}
 		echo '{"found":true,"time":'.max($remainingTtime,12);
+		// The course history has to be here rather than only in setMap.php: the track
+		// selection screen comes first, so a player joining mid-game would otherwise pick
+		// before ever being told which courses are used up. The race count comes along for
+		// the same reason and one more: a client counts the races it has played itself, so
+		// one that arrives after the last one - a reload, a step back in the browser - would
+		// start again from zero and be offered a race the game is already over for.
+		if ($nlink && !empty($linkOptions->rules->localScore)) {
+			require_once('../includes/onlineStateUtils.php');
+			$courseState = getCourseState($nlink);
+			echo ',"tracks":'. json_encode(getCourseTracks($courseState));
+			echo ',"raceCount":'. intval($courseState['raceCount']);
+			if (!empty($linkOptions->rules->lounge)) {
+				require_once(__DIR__ .'/../includes/lounge/common.php');
+				$lockedTracks = lounge_locked_tracks($nid);
+				if ($lockedTracks)
+					echo ',"lockedTracks":'. json_encode($lockedTracks);
+				global $id;
+				$room = mysql_fetch_array(mysql_query('SELECT course FROM `mkjoueurs` WHERE id="'. intval($id) .'"'));
+				lounge_log('room_joined', array('player' => $id, 'key' => $nlink), array(
+					'course' => $room ? intval($room['course']) : 0,
+					'race_count' => intval($courseState['raceCount']),
+					'spectator' => $newSpectatorId ? intval($newSpectatorId) : null
+				));
+			}
+		}
 		if ($newSpectatorId) {
 			echo ',"spectator":'.$newSpectatorId;
 			if ($newSpectatorState)
@@ -87,8 +150,15 @@ if ($id) {
 		echo '}';
 	}
 	function return_failure() {
-		global $pendingPlayers, $pendingCourse, $linkOptions;
-		echo '{"found":false'.($pendingPlayers?(',"pending_players":'.$pendingPlayers.',"pending_course":'.$pendingCourse.',"min_players":'.$linkOptions->rules->minPlayers):'').'}';
+		global $pendingPlayers, $pendingCourse, $linkOptions, $nlink;
+		echo '{"found":false'.($pendingPlayers?(',"pending_players":'.$pendingPlayers.',"pending_course":'.$pendingCourse.',"min_players":'.$linkOptions->rules->minPlayers):'');
+		// a mogi voided before its first race leaves its lineup waiting for players who are not coming
+		if (!empty($linkOptions->rules->lounge)) {
+			require_once(__DIR__ .'/../includes/lounge/common.php');
+			if (lounge_match_voided($nlink))
+				echo ',"loungeVoided":1';
+		}
+		echo '}';
 	}
 	function get_highest_players() {
 		global $time, $nmode, $nid, $nlink, $linkOptions;
@@ -128,6 +198,18 @@ if ($id) {
 			$pendingCourse = $newCourse;
 		}
 	}
+	// A lounge room pins minPlayers to the exact lineup, so one member who never opens the link
+	// leaves the rest waiting for ever. The lounge has a join timeout for exactly that, but
+	// nothing ticks it before the first race, and by then everyone has left the lounge page - so
+	// it gets its chance here, where the waiting is. The caller has been marked as arrived by
+	// then, so they are not taken for a no-show even when no room would seat them.
+	function resolve_lounge_join_timeout() {
+		global $nlink, $linkOptions;
+		if (empty($linkOptions->rules->lounge))
+			return;
+		require_once(__DIR__ .'/../includes/lounge/common.php');
+		lounge_resolve_join_timeout($nlink);
+	}
 	function check_for_active_games($course=0) {
 		global $id, $spectatorId, $time, $cupSQL, $noJoin, $newSpectatorId, $newSpectatorState, $linkOptions;
 		if ($spectatorId) return false;
@@ -146,7 +228,7 @@ if ($id) {
 			. ($course ? " AND mariokart.id=$course" : '')
 			. $cupSQL .
 			' GROUP BY mariokart.id
-			HAVING(lastConnect>='. $limConnect .' AND nbAttendees<'. $linkOptions->rules->maxPlayers .')
+			HAVING(lastConnect>='. $limConnect .' AND nbAttendees<'. intval($linkOptions->rules->maxPlayers) .')
 			ORDER BY nbAttendees DESC, lastConnect DESC LIMIT 1'
 		);
 		if ($activeCourse = mysql_fetch_array($getActiveCourses)) {
@@ -158,13 +240,17 @@ if ($id) {
 		}
 		return false;
 	}
+	// A private link's room is its oldest one. Two requests can still each make a room for it in
+	// the same instant - one creating a room while the other converts the room it was sitting
+	// in - and refusing every room but the oldest is what lets everyone converge on that one,
+	// where refusing any room while another exists left each blocking the other for good.
 	function check_private_race_condition($course = null) {
 		global $linkOptions, $nlink, $cupSQL;
 		if (!$linkOptions->public) {
-			$alreadyCreated = mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE '. ($course ? "id!=$course" : '1') . $cupSQL));
+			$alreadyCreated = mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE '. ($course ? "id<$course" : '1') . $cupSQL));
 			if ($alreadyCreated)
 				return false;
-			if ($nlink && !$course) {
+			if ($nlink && (!$course || !mysql_fetch_array(mysql_query('SELECT id FROM `mariokart` WHERE id='. $course . $cupSQL)))) {
 				require_once('../includes/apc.php');
 				if (!apcu_add("course.insert.$nlink", 1, 1))
 					return false;
@@ -334,6 +420,7 @@ if ($id) {
 				addLog("course updated $course");
 				switchCourseIfNeeded();
 			}
+			resolve_lounge_join_timeout();
 			return_failure();
 		}
 	}

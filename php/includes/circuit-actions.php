@@ -19,6 +19,9 @@ function includeShareLib() {
         $canShare = true;
     }
     $ctActions = getCTActions();
+    ?>
+    var challengesCollabKey = <?php echo json_encode(isset($collab['rights']['manage_challenges']) ? $collab['key'] : null); ?>;
+    <?php
     if ($canChange) {
         if (!$isCup) {
             $shareParams = $CREATION_ENTITIES[$creationMode]['get_share_params']();
@@ -60,8 +63,7 @@ function includeShareLib() {
             <?php
             
             if ($isCup) {
-                if (!empty($cOptions))
-                    echo 'formData.append("opt", JSON.stringify(cupOpts));';
+                echo 'formData.append("opt", cupOpts && Object.keys(cupOpts).length ? JSON.stringify(cupOpts) : "");';
                 echo 'addCollabQuery(formData, "'. ($isMCup ? 'mkcups':$CREATION_ENTITIES[$creationMode]['table']) .'", ['. implode(',',$cupIDs) .']);';
             }
             ?>
@@ -207,6 +209,56 @@ function includeShareLib() {
         function showPrefixHelp() {
             alert(language ? "Will appear before the circuit name, this allows to disambiguate 2 circuits of the same name in a different series (Ex: SNES Rainbow Road / DS Rainbow Road)" : "Apparaitra avant le nom du circuit, permet de lever l'ambiguité entre 2 circuits du même nom mais d'une série différente (Ex : SNES Route Arc-en-Ciel / DS Route Arc-en-Ciel)");
         }
+        function toggleAccountRequiredForm(show) {
+            var $modal = document.getElementById("accountRequired");
+            if (show) {
+                $modal.style.display = "flex";
+                document.addEventListener("keydown", closeAccountRequiredFormOnEscape);
+                checkPublishRestriction();
+            }
+            else {
+                $modal.style.display = "none";
+                document.removeEventListener("keydown", closeAccountRequiredFormOnEscape);
+            }
+        }
+        function handleAccountRequiredBackdropClick(e) {
+            if (e.target.id === "accountRequired")
+                toggleAccountRequiredForm(false);
+        }
+        function closeAccountRequiredFormOnEscape(e) {
+            if (e.keyCode === 27) {
+                e.stopPropagation();
+                toggleAccountRequiredForm(false);
+            }
+        }
+        function openLoginTab() {
+            window.open("forum.php");
+            window.addEventListener("focus", checkPublishRestriction);
+        }
+        function checkPublishRestriction() {
+            fetch("api/getPublishRestriction.php", {credentials: "same-origin"}).then(function(res) {
+                return res.text();
+            }).then(function(restriction) {
+                if (restriction === "logged_out")
+                    return;
+                window.removeEventListener("focus", checkPublishRestriction);
+                var $pseudo = document.getElementById("cPseudo");
+                var authorCookie = document.cookie.match(/(?:^|; )mkauteur=([^;]*)/);
+                if ($pseudo && !$pseudo.value && authorCookie)
+                    $pseudo.value = decodeURIComponent(authorCookie[1]);
+                document.getElementById("accountRequiredLoggedOut").style.display = "none";
+                document.getElementById(restriction ? "accountRequiredBanned" : "accountRequiredLoggedIn").style.display = "";
+                document.getElementById("shareRace").onclick = restriction ? function() {
+                    toggleAccountRequiredForm(true);
+                } : function() {
+                    toggleShareForm(true);
+                };
+            });
+        }
+        function shareAfterLogin() {
+            toggleAccountRequiredForm(false);
+            toggleShareForm(true);
+        }
         function toggleShareForm(show) {
             var $form = document.getElementById("cSave");
             if (show) {
@@ -284,7 +336,7 @@ function includeShareLib() {
     if (isset($nid))
         echo 'var commentCircuit = '.$nid.', commentType = "'. $creationType.'", circuitPrefix = "'. ($cPrefix ? addSlashes(htmlspecialchars($cPrefix)) : '') .'";';
     ?>
-	circuitName = "<?php echo addSlashes(htmlEscapeCircuitNames($cName)) ?>", circuitAuthor = "<?php echo addSlashes(htmlEscapeCircuitNames($cAuteur)) ?>", circuitDesc = <?php echo json_encode($cDesc) ?>, commentsLocked = <?php echo $commentsLocked ? 'true':'false' ?>, circuitNote = <?php echo $pNote ?>, circuitNotes = <?php echo $pNotes ?>,
+	circuitName = "<?php echo addSlashes(htmlEscapeCircuitNames($cName)) ?>", circuitAuthor = "<?php echo addSlashes(htmlEscapeCircuitNames($cAuteur)) ?>", circuitDesc = <?php echo json_encode($cDesc) ?>, commentsLocked = <?php echo intval($commentsLocked) ?>, circuitNote = <?php echo $pNote ?>, circuitNotes = <?php echo $pNotes ?>,
 	circuitDate = "<?php echo formatDate($cDate); ?>";
 	var circuitUser = <?php echo findCircuitUser($cAuteur,$nid,$creationType); ?>;
     <?php
@@ -303,7 +355,7 @@ function getCTActions() {
 }
 
 function printCircuitActions() {
-    global $language, $cannotChange, $isCup, $isMCup, $isBattle, $canShare, $creator, $creationType, $creationMode, $trackEditPage, $nid, $sid, $cShared, $message, $infoMsg, $ctActions;
+    global $publishRestriction, $language, $cannotChange, $isCup, $isMCup, $isBattle, $canShare, $creator, $creationType, $creationMode, $trackEditPage, $nid, $sid, $cShared, $message, $infoMsg, $ctActions;
     $complete = ($creationMode%2);
     switch ($ctActions) {
     case 'edit':
@@ -323,9 +375,10 @@ function printCircuitActions() {
             <br />
             <?php
         }
-        if ($canShare && !isBanned()) {
+        $publishRestriction = getPublishRestriction(isset($_SESSION['mkid']) ? $_SESSION['mkid'] : null);
+        if ($canShare && ($publishRestriction !== 'banned')) {
             ?>
-        <input type="button" id="shareRace" onclick="toggleShareForm(true)" value="<?php
+        <input type="button" id="shareRace" onclick="<?php echo $publishRestriction ? 'toggleAccountRequiredForm(true)' : 'toggleShareForm(true)'; ?>" value="<?php
         if ($cShared)
             echo $language ? 'Edit sharing':'Modifier partage';
         else
@@ -346,7 +399,7 @@ function printCircuitActions() {
     }
 }
 function printCircuitShareUI() {
-    global $language, $isCup, $isMCup, $isBattle, $cName0, $cPseudo, $creationType, $nid;
+    global $publishRestriction, $language, $isCup, $isMCup, $isBattle, $cName0, $cPseudo, $creationType, $nid;
     $softDeleted = in_array($creationType, array('circuits', 'arenes'));
     ?>
     <div id="confirmSuppr" onclick="handleUnshareBackdropClick(event)">
@@ -363,6 +416,37 @@ function printCircuitShareUI() {
         </div>
     </div>
     <?php
+    if ('logged_out' === $publishRestriction) {
+        ?>
+    <div id="accountRequired" onclick="handleAccountRequiredBackdropClick(event)">
+        <div class="accountRequiredDialog">
+            <div id="accountRequiredLoggedOut">
+                <p><?php echo $language ?
+                    'You need to be logged in to share your creations.<br />' :
+                    'Vous devez être connecté pour partager vos créations.<br />';
+                ?></p>
+                <p class="accountRequiredButtons">
+                    <a href="javascript:toggleAccountRequiredForm(false)"><?php echo $language ? 'Cancel':'Annuler'; ?></a>
+                    <input type="button" value="<?php echo $language ? '&nbsp;Log in / Register&nbsp; &gt;':'&nbsp;Connexion / Inscription&nbsp; &gt;'; ?>" id="aLogin" onclick="openLoginTab()" />
+                </p>
+            </div>
+            <div id="accountRequiredLoggedIn" style="display:none">
+                <p style="color:#CF9">✅&nbsp; <?php echo $language ? 'You are now logged in, you can share your creation!' : 'Vous êtes maintenant connecté, vous pouvez partager votre création !'; ?></p>
+                <p class="accountRequiredButtons">
+                    <a href="javascript:toggleAccountRequiredForm(false)"><?php echo $language ? 'Cancel':'Annuler'; ?></a>
+                    <input type="button" value="<?php echo $language ? '&nbsp;Share now&nbsp; &gt;':'&nbsp;Partager maintenant&nbsp; &gt;'; ?>" id="aShare" onclick="shareAfterLogin()" />
+                </p>
+            </div>
+            <div id="accountRequiredBanned" style="display:none">
+                <p><?php echo $language ? 'You have been banned, you cannot share creations.' : 'Vous avez été banni, vous ne pouvez pas partager de créations.'; ?></p>
+                <p class="accountRequiredButtons">
+                    <a href="javascript:toggleAccountRequiredForm(false)"><?php echo $language ? 'Close':'Fermer'; ?></a>
+                </p>
+            </div>
+        </div>
+    </div>
+        <?php
+    }
     if (!isset($cannotChange)) {
         if (isset($nid))
             $getTrackSettings = mysql_fetch_array(mysql_query('SELECT * FROM mktracksettings WHERE type="'. $creationType .'" AND circuit="'. $nid .'"'));
@@ -388,7 +472,7 @@ function printCircuitShareUI() {
         <tr class="cAdvanced cTogglable-cNameTr"><td class="cLabel"><label for="<?php echo $language ? 'cNameFr' : 'cNameEn'; ?>"><?php echo $language ? "$ofTrack name [FR]:":"Nom $ofTrack [EN] :"; ?></label></td><td><input type="text" name="<?php echo $language ? 'name_fr' : 'name_en'; ?>" id="<?php echo $language ? 'cNameFr' : 'cNameEn'; ?>" value="<?php echo htmlspecialchars($language ? $cNameFr : $cNameEn); ?>" placeholder="<?php echo $language ? 'Circuit Mario' : 'Mario Circuit'; ?>" /></td></tr>
         <tr class="cAdvanced"><td colspan="2">
             <div class="cThumbnail">
-                <label for="cThumbnail"><?php echo $language ? 'Thumbnail:':'Miniature :'; ?></label>
+                <label for="cThumbnail"><?php echo $language ? 'Thumbnail<span class="cOptional"> (optional)</span>:':'Miniature<span class="cOptional"> (facultatif) </span>:'; ?></label>
                 <div class="cThumbnailValue">
                 <?php
                 if ($cThumbnail) {
@@ -408,7 +492,7 @@ function printCircuitShareUI() {
                     <input type="file" name="thumbnail" id="cThumbnail" accept="image/png,image/gif,image/jpeg" /></td></tr>
                 </div>
             </div>
-        <tr class="cAdvanced"><td class="cLabel"><label for="cPrefix"><?php echo $language ? 'Prefix':'Préfixe'; ?><a class="cHelp" href="javascript:showPrefixHelp()">[?]</a><?php echo $language ? ':' : ' :'; ?></label></td><td><input type="text" name="prefix" id="cPrefix" value="<?php echo htmlspecialchars($cPrefix); ?>" placeholder="DS" /></td></tr>
+        <tr class="cAdvanced"><td class="cLabel"><label for="cPrefix"><?php echo $language ? 'Prefix':'Préfixe'; ?><a class="cHelp" href="javascript:showPrefixHelp()">[?]</a><?php echo $language ? '<span class="cOptional"> (optional)</span>:' : '<span class="cOptional"> (facultatif) </span>:'; ?></label></td><td><input type="text" name="prefix" id="cPrefix" value="<?php echo htmlspecialchars($cPrefix); ?>" placeholder="DS" /></td></tr>
         <tr><td colspan="2" id="cSubmit">
             <div class="cSubmit">
                 <div class="cActions">

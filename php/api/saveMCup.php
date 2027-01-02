@@ -4,9 +4,10 @@ if (isset($_POST['nom']) && isset($_POST['auteur']) && isset($_POST['mode'])) {
 	include('../includes/getId.php');
 	include('../includes/initdb.php');
 	include('../includes/ip_banned.php');
+	include('../includes/session.php');
 	require_once('../includes/collabUtils.php');
 	$mode = $_POST['mode'];
-	if (isBanned()) {
+	if (!canPublishCreations($id)) {
 		mysql_close();
 		exit;
 	}
@@ -38,7 +39,8 @@ if (isset($_POST['nom']) && isset($_POST['auteur']) && isset($_POST['mode'])) {
 	}
 	if ($save) {
 		$nbCups = $i;
-		$optionsJson = isset($_POST['opt']) ? $_POST['opt']:'';
+		$options = isset($_POST['opt']) ? json_decode(stripslashes($_POST['opt'])) : null;
+		$optionsJson = ($options === null) ? '' : mysql_real_escape_string(json_encode($options));
 		setcookie('mkauteur', $_POST['auteur'], 4294967295,'/');
 		if (isset($_POST['id'])) {
 			if ($currentMCup) {
@@ -86,6 +88,8 @@ if (isset($_POST['nom']) && isset($_POST['auteur']) && isset($_POST['mode'])) {
 		}
 		require_once('../includes/cache_creations.php');
 		@unlink(cachePath("mcuppreview$cupId.png"));
+		require_once('../includes/utils-publishers.php');
+		recordPublisher('mkmcups', $cupId, $id);
 		include('../includes/postCircuitUpdate.php');
 		postCircuitUpdate('mkmcups', $cupId);
 		echo $cupId;

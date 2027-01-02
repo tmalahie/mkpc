@@ -1,0 +1,4 @@
+<?php
+define('COMMENTS_UNLOCKED', 0);
+define('COMMENTS_LOCKED_BY_AUTHOR', 1);
+define('COMMENTS_LOCKED_BY_MODERATOR', 2);

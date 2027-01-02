@@ -1,5 +1,6 @@
 <?php
 header('Content-Type: text/plain');
+require_once('../includes/session-config.php');
 session_start();
 if (isset($_POST['msg'])) {
 	include('../includes/session.php');
@@ -7,6 +8,7 @@ if (isset($_POST['msg'])) {
 		include('../includes/getId.php');
 		include('../includes/initdb.php');
 		include('../includes/onlineUtils.php');
+		require_once('../includes/utils-blacklist.php');
 		$course = getCourse(array('check_ban' => true));
 		if ($course) {
 			function log_blacklist_msg($resultCode, $msgId) {
@@ -35,43 +37,25 @@ if (isset($_POST['msg'])) {
 			if (!$courseOptions || $courseOptions['public']) {
 				if (strlen($msg) > 255)
 					return_failure(-3);
-				$getBlacklist = mysql_query('SELECT word,action FROM mkbadwords');
-				$blackListRegex = '';
-				$blackListRegexParts = array(
-					'mute' => array(),
-					'block' => array(),
-					'none' => array()
-				);
-				while ($blacklist = mysql_fetch_array($getBlacklist)) {
-					$word = $blacklist['word'];
-					$action = $blacklist['action'];
-					$blackListRegexParts[$action][] = preg_quote($word);
-				}
-				$resultCode = 1;
-				foreach ($blackListRegexParts as $action => $actionRegexPart) {
-					$actionRegexPartStr = implode('|', $actionRegexPart);
-					if ($actionRegexPartStr === '') continue;
-					$blackListRegex = '#\b('. $actionRegexPartStr .')\b#i';
-					if (preg_match($blackListRegex, $msg)) {
-						switch ($action) {
-						case 'mute':
-							mute_member();
-							return_failure(-1);
-							break;
-						case 'block':
-							return_failure(-1);
-							break;
-						case 'none':
-							$shouldLog = true;
-							break;
-						}
+				if ($badWord = matchChatBlacklist($msg)) {
+					switch ($badWord['action']) {
+					case 'mute':
+						mute_member();
+						return_failure(-1);
+						break;
+					case 'block':
+						return_failure(-1);
+						break;
+					case 'none':
+						$shouldLog = true;
+						break;
 					}
 				}
 				$getRecentMsgs = mysql_fetch_array(mysql_query('SELECT COUNT(*) AS nb FROM mkchat WHERE course="'. $course .'" AND auteur="'. $id .'" AND date>NOW() - INTERVAL 10 SECOND'));
 				if ($getRecentMsgs['nb'] >= 5)
 					return_failure(-2);
 			}
-			$msg = HTMLentities($msg);
+			$msg = htmlentities($msg, ENT_QUOTES|ENT_SUBSTITUTE|ENT_HTML401);
 			$msg = preg_replace('#((https?|ftp|gopher|telnet|ms-help)://[\w\d:\#@%/;$()~_?\+\-=\\\.&]*)#', '<a href="$0" class="chatLink" target="_blank" rel="noopener noreferrer">$0</a>', $msg);
 			mysql_query("INSERT INTO `mkchat` VALUES(null, $course, $id, '$msg',null)");
 			if ($shouldLog) {

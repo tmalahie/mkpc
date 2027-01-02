@@ -166,3 +166,6 @@ document.addEventListener("keydown", function(e) {
 });
 document.addEventListener("DOMContentLoaded", updateForumWidth);
 window.addEventListener("resize", postUpdateForumWidth);
+function openLoungePopup(link) {
+	return !window.open(link.href, "mkpc-lounge", "scrollbars=1, resizable=1, width=500, height=500");
+}

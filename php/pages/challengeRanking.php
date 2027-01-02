@@ -10,7 +10,7 @@ include('../includes/initdb.php');
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/classement.css" />
+<link rel="stylesheet" type="text/css" href="styles/classement.css?reload=2" />
 <link rel="stylesheet" type="text/css" href="styles/auto-complete.css" />
 <style type="text/css">
 #ranking_explain {
@@ -67,7 +67,7 @@ foreach ($get as $k => $getk)
 						$challengeDifficulties = getChallengeDifficulties();
 						$challengeRewards = getChallengeRewards();
 						foreach ($challengeDifficulties as $i=>$difficulty)
-							echo '<li>A challenge <strong>'. $difficulty .'</strong> gives you <strong>'. $challengeRewards[$i] .' pt'. ($challengeRewards[$i]>=2 ? 's':'') .'</strong>.</li>';
+							echo '<li>'. (preg_match('#^[AEIOU]#i', $difficulty) ? 'An':'A') .' <strong>'. $difficulty .'</strong> challenge gives you <strong>'. $challengeRewards[$i] .' pt'. ($challengeRewards[$i]>=2 ? 's':'') .'</strong>.</li>';
 						?>
 					</ul>
 				</div>
@@ -102,7 +102,7 @@ foreach ($get as $k => $getk)
 	showSmallAdSection();
 	?>
 	<form method="post" action="challengeRanking.php">
-	<p><label for="joueur"><strong><?php echo $language ? 'See player':'Voir joueur'; ?></strong></label><?php echo $language ? ':':' :'; ?> <input type="text" name="joueur" id="joueur" value="<?php echo ($joueur ? $joueur:$myPseudo); ?>" /> <input type="submit" value="<?php echo $language ? 'Search':'Rechercher'; ?>" class="action_button" /></p>
+	<p><label for="joueur"><strong><?php echo $language ? 'See player':'Voir joueur'; ?></strong></label><?php echo $language ? ':':' :'; ?> <input type="text" name="joueur" id="joueur" value="<?php echo htmlspecialchars($joueur ? stripslashes($joueur) : (string) $myPseudo); ?>" /> <input type="submit" value="<?php echo $language ? 'Search':'Rechercher'; ?>" class="action_button" /></p>
 	</form>
 	<?php
 	$records = mysql_query('SELECT j.id,j.nom,j.pts_challenge AS nb,c.code FROM `mkprofiles` p INNER JOIN `mkjoueurs` j ON p.id=j.id LEFT JOIN `mkcountries` c ON c.id=p.country WHERE '. ($joueur ? 'j.nom="'.$joueur.'"':'j.pts_challenge>0 AND j.deleted=0') .' ORDER BY j.pts_challenge DESC,j.id');
@@ -142,7 +142,7 @@ foreach ($get as $k => $getk)
 	<td><a href="profil.php?id=<?php echo $record['id']; ?>" class="recorder"><?php
 	if ($record['code'])
 		echo '<img src="images/flags/'.$record['code'].'.png" alt="'.$record['code'].'" /> ';
-		echo $joueur;
+		echo htmlspecialchars(stripslashes($joueur));
 	?></a></td>
 	<td><?php echo $record['nb'] ?></td>
 	</tr>

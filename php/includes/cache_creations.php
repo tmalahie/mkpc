@@ -1,7 +1,8 @@
 <?php
 require_once('touch.php');
-$MAX_FILES = 20000;
 define('CACHE_FOLDER', 'images/creation_icons/');
+define('CACHE_LOCK_FOLDER', '.locks/');
+define('CACHE_LOCK_COUNT', 256);
 function thumbnail($original_src,$cache_src, $maxw, $maxh) {
     list($width, $height) = getimagesize($original_src);
     $thumb = imagecreatetruecolor($maxw,$maxh);
@@ -52,34 +53,34 @@ function cacheExists($cache_src) {
     return file_exists(cachePath($cache_src));
 }
 function setCacheFile($original_src,$cache_src, $minW,$minH, $thumbnailize=true) {
-	global $MAX_FILES;
 	$absolutePath = cachePath($cache_src);
-	if (file_exists($absolutePath))
-        touch_async($absolutePath);
-    else {
-        if ($thumbnailize)
-    		thumbnail($original_src,$absolutePath, $minW,$minH);
-        else
-            copy($original_src,$absolutePath);
-        if (!rand(0,1000)) { // Clear cache once in a while
-            $files = array_diff(scandir(cachePath('')), array('.', '..', '.gitignore', 'uploads'));
-            $n = count($files);
-            if ($n > $MAX_FILES) {
-                $fileTimes = array_map(function($file) {
-                    return filectime(cachePath($file));
-                }, $files);
-                array_multisort(
-                    $fileTimes,
-                    SORT_NUMERIC,
-                    SORT_ASC,
-                    $files
-                );
-                $toRemove = $n-$MAX_FILES;
-                for ($i=0;$i<$toRemove;$i++)
-                    @unlink(cachePath($files[$i]));
-            }
-        }
+	if (file_exists($absolutePath)) {
+		touch_cache_file($absolutePath);
+		return $absolutePath;
 	}
+	$tmpPath = cachePath('.'.$cache_src.'.'.getmypid().'.tmp');
+	if ($thumbnailize)
+		$created = thumbnail($original_src,$tmpPath, $minW,$minH);
+	else
+		$created = copy($original_src,$tmpPath);
+	if (!$created || !rename($tmpPath,$absolutePath))
+		@unlink($tmpPath);
 	return $absolutePath;
+}
+function lockCacheFile($cache_src) {
+	$lockDir = cachePath(CACHE_LOCK_FOLDER);
+	if (!is_dir($lockDir))
+		@mkdir($lockDir);
+	$lockName = preg_replace('/\d*\.png$/', '', $cache_src) .'-'. (crc32($cache_src)%CACHE_LOCK_COUNT);
+	$lock = @fopen($lockDir.$lockName.'.lock', 'c');
+	if ($lock)
+		flock($lock, LOCK_EX);
+	return $lock;
+}
+function unlockCacheFile($lock) {
+	if ($lock) {
+		flock($lock, LOCK_UN);
+		fclose($lock);
+	}
 }
 ?>

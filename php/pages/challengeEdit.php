@@ -1,29 +1,39 @@
 <?php
+$rawChallengeInputs = array();
+foreach (array('goal', 'constraint', 'scope') as $challengeInput) {
+	if (isset($_POST[$challengeInput]))
+		$rawChallengeInputs[$challengeInput] = $_POST[$challengeInput];
+}
 include('../includes/getId.php');
 include('../includes/language.php');
 include('../includes/initdb.php');
+$_POST = array_merge($_POST, $rawChallengeInputs);
 include('../includes/ip_banned.php');
 if (isBanned()) {
 	mysql_close();
 	exit;
 }
 require_once('../includes/utils-challenges.php');
+require_once('../includes/utils-logs.php');
 if (isset($_GET['moderate'])) {
 	include('../includes/session.php');
 	require_once('../includes/getRights.php');
 	if (hasRight('clvalidator'))
 		$moderate = true;
 }
+$clCollabRight = 'manage_challenges';
 if (isset($_GET['ch'])) {
-	$challenge = getChallenge($_GET['ch'], !empty($moderate));
+	$challenge = getChallenge($_GET['ch'], !empty($moderate), $clCollabRight);
 	if ($challenge)
-		$clRace = getClRace($challenge['clist'], !empty($moderate));
+		$clRace = getClRace($challenge['clist'], !empty($moderate), $clCollabRight);
 }
 elseif (isset($_GET['cl']))
-	$clRace = getClRace($_GET['cl'], !empty($moderate));
+	$clRace = getClRace($_GET['cl'], !empty($moderate), $clCollabRight);
 include('../includes/challenge-cldata.php');
 if (isset($_POST['name'])) {
 	$clMsg = null;
+	$circuitOwned = isset($clCircuit) && ($clCircuit['identifiant'] == $identifiants[0]) && ($clCircuit['identifiant2'] == $identifiants[1]) && ($clCircuit['identifiant3'] == $identifiants[2]) && ($clCircuit['identifiant4'] == $identifiants[3]);
+	$circuitOwnedByCollab = isset($clCircuit) && !$circuitOwned && !isset($edittingCircuit) && hasCircuitChallengeCollabRight($clTable, $clCircuit['id'], $clCollabRight);
 	if (empty($challenge) || ('pending_completion' === $challenge['status']) || !empty($moderate)) {
 		if (isset($_POST['goal']) && isset($_POST['difficulty'])) {
 			require_once('../includes/challenge-consts.php');
@@ -51,14 +61,23 @@ if (isset($_POST['name'])) {
 					);
 					$validation = mysql_real_escape_string(json_encode($validationData));
 				}
+				$formerChallenge = empty($moderate) ? null : snapshotChallenge($challenge);
 				mysql_query('UPDATE `mkchallenges` SET name="'. $_POST['name'] .'",difficulty="'. $_POST['difficulty'] .'",data="'. mysql_real_escape_string($dataJson) .'",validation="'. $validation .'" WHERE id="'. $challenge['id'] .'"');
-				if (!empty($moderate))
-					mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. $id .', "EChallenge '. $challenge['id'] .'")');
+				if (!empty($moderate)) {
+					$editedChallenge = mysql_fetch_array(mysql_query('SELECT id,name,status,difficulty,clist,data,validation FROM `mkchallenges` WHERE id="'. $challenge['id'] .'"'));
+					insertLog($id, 'EChallenge '. $challenge['id'], array(
+						'type' => 'challenge',
+						'id' => intval($challenge['id']),
+						'before' => $formerChallenge,
+						'after' => snapshotChallenge($editedChallenge)
+					));
+				}
 				$clMsg = 'challenge_edited';
 			}
 			else {
 				if (empty($clRace)) {
-					mysql_query('INSERT INTO `mkclrace` SET identifiant='.$identifiants[0].',identifiant2='.$identifiants[1].',identifiant3='.$identifiants[2].',identifiant4='.$identifiants[3]);
+					$clOwnerIds = $circuitOwnedByCollab ? array($clCircuit['identifiant'],$clCircuit['identifiant2'],$clCircuit['identifiant3'],$clCircuit['identifiant4']) : $identifiants;
+					mysql_query('INSERT INTO `mkclrace` SET identifiant='.$clOwnerIds[0].',identifiant2='.$clOwnerIds[1].',identifiant3='.$clOwnerIds[2].',identifiant4='.$clOwnerIds[3]);
 					$clRace = array('id'=>mysql_insert_id(),'clid'=>null);
 					if (!isset($edittingCircuit))
 						$clRace['clid'] = $clRace['id'];
@@ -66,10 +85,10 @@ if (isset($_POST['name'])) {
 				mysql_query('INSERT INTO `mkchallenges` SET clist="'. $clRace['id'] .'",name="'. $_POST['name'] .'",difficulty="'. $_POST['difficulty'] .'",data="'. mysql_real_escape_string($dataJson) .'"');
 				$clMsg = 'challenge_created';
 			}
-			if (isset($clCircuit) && ($clCircuit['identifiant'] == $identifiants[0]) && ($clCircuit['identifiant2'] == $identifiants[1]) && ($clCircuit['identifiant3'] == $identifiants[2]) && ($clCircuit['identifiant4'] == $identifiants[3])) {
+			if ($circuitOwned || $circuitOwnedByCollab) {
 				mysql_query('UPDATE `mkclrace` SET type="'. $clTable .'",circuit='. $clCircuit['id'] .' WHERE id='.$clRace['id']);
 				if (!isset($edittingCircuit))
-					$_GET = array();
+					$_GET = isset($_GET['collab']) ? array('collab' => $_GET['collab']) : array();
 			}
 		}
 	}
@@ -97,20 +116,13 @@ elseif (empty($challenge) || ('pending_completion' === $challenge['status']) || 
 	if (isset($challenge))
 		$chRules = getChallengeRulesByType($challenge);
 	ob_start();
-	include('../includes/getPersos.php');
-	$listPersos = json_decode(ob_get_clean());
-	ob_start();
 	include('../includes/getLocks.php');
 	$unlocked = json_decode(ob_get_clean());
 	$persoOptions = array();
 	$i = 0;
-	foreach ($listPersos as $persoId => $value) {
-		if ($unlocked[$i]) {
-			$persoOptions[] = array(
-				'label' => getCharacterName($persoId),
-				'value' => $persoId
-			);
-		}
+	foreach (getCharacterNamesMap() as $persoId => $label) {
+		if ($unlocked[$i])
+			$persoOptions[] = array('label' => $label, 'value' => $persoId);
 		$i++;
 	}
 	$persoOptions[] = array(
@@ -118,6 +130,7 @@ elseif (empty($challenge) || ('pending_completion' === $challenge['status']) || 
 		'value' => ''
 	);
 	$decorOptions = array();
+	$offroadOptions = array();
 	if (!empty($clRace) && $clRace['type']) {
 		$decorTable = $clRace['type'];
 		$decorCircuit = $clRace['circuit'];
@@ -157,8 +170,11 @@ elseif (empty($challenge) || ('pending_completion' === $challenge['status']) || 
 				$circuitDecor = (array)$circuitData->decor;
 				$circuitAssets = isset($circuitData->assets) ? $circuitData->assets:new \stdClass();
 				$decorExtra = isset($circuitData->decorparams->extra) ? $circuitData->decorparams->extra:new \stdClass();
+				$circuitOffroads = isset($circuitData->horspistes) ? array_keys((array)$circuitData->horspistes):array();
 				if (isset($circuitData->lapOverrides)) {
 					foreach ($circuitData->lapOverrides as $lapOverride) {
+						if (isset($lapOverride->horspistes))
+							$circuitOffroads = array_merge($circuitOffroads, array_keys((array)$lapOverride->horspistes));
 						if (isset($lapOverride->decor))
 							$circuitDecor = array_merge($circuitDecor, (array)$lapOverride->decor);
 						if (isset($lapOverride->decorparams->extra))
@@ -207,6 +223,15 @@ elseif (empty($challenge) || ('pending_completion' === $challenge['status']) || 
 					}
 					$decorOptions[] = $decorOption;
 				}
+				$builtinOffroadNames = getChallengeOffroadNames();
+				foreach (array_unique($circuitOffroads) as $type) {
+					if (isset($builtinOffroadNames[$type]))
+						$offroadOptions[] = array('value' => $type, 'label' => $builtinOffroadNames[$type]);
+					elseif (preg_match('#^custom-(\d+)$#', $type, $matches)) {
+						$customOffroad = mysql_fetch_array(mysql_query('SELECT name FROM mkoffroads WHERE id='. $matches[1]));
+						$offroadOptions[] = array('value' => $type, 'label' => $customOffroad ? $customOffroad['name'] : getChallengeDeletedOffroadName());
+					}
+				}
 			}
 
 			break;
@@ -235,6 +260,7 @@ elseif (empty($challenge) || ('pending_completion' === $challenge['status']) || 
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <?php include('../includes/c_challenges.php'); ?>
 <script type="text/javascript" src="scripts/jquery.min.js"></script>
+<script type="text/javascript" src="scripts/searchable-select.js?reload=1"></script>
 <?php
 if (empty($moderate))
 	include('../includes/o_online.php');
@@ -258,13 +284,19 @@ if (isset($chRules))
 	echo 'var chRules = '. json_encode($chRules) .';';
 echo 'var clCourse = "'. $clCourse .'";';
 ?>
+var knockoutAvailable = <?php echo isKnockoutAvailable() ? 'true':'false'; ?>;
 var persoOptions = <?php echo isset($persoOptions) ? json_encode($persoOptions) : 'null'; ?>;
 var decorOptions = <?php echo isset($decorOptions) ? json_encode($decorOptions) : 'null'; ?>;
+var offroadOptions = <?php echo isset($offroadOptions) ? json_encode($offroadOptions) : 'null'; ?>;
 var selectedConstraints = {};
 function selectMainRule() {
 	var ruleValue = $("#challenge-main-rule").val();
 	var $extra = $("#challenge-main-extra");
 	$extra.empty();
+	if (!isKnockoutAllowed())
+		removeKnockoutGameMode();
+	refreshGameModeOptions();
+	updateConstraintSelectors();
 	if (!ruleValue) return;
 	switch (ruleValue) {
 	case 'finish_circuit_time':
@@ -366,15 +398,24 @@ function selectMainRule() {
 			'</label>'
 		);
 		break;
+	case 'hit_items':
+		$extra.html(
+			'<div>'+ (language ? 'Number of item boxes to hit:':'Nombre de boites à objet à toucher :') + '<br />'+
+			'<label><input type="radio" name="goal_all" onclick="toggleGoalAllOption(1)" checked="checked" value="1" />'+ (language ? "All":"Toutes") + '</label> &nbsp; '+
+			'<label><input type="radio" name="goal_all" onclick="toggleGoalAllOption(0)" value="0" /> '+
+			'<input type="number" style="width:40px" name="goal[nb]" onfocus="selectNbGoal()" placeholder="5" min="1" autocomplete="off" /></label>' +
+			'</div>'
+		);
+		break;
 	case 'collect_coins':
 		$extra.html(
 			'<div style="margin:10px 0"><label>'+ (language ? 'Coins location: ':'Position des pièces : ') +
 			'<input type="hidden" name="goal[value]" value="[]" />'+
 			'<button type="button" onclick="openZoneEditor(\'coins\')">'+ (language ? "Indicate...":"Indiquer...") +'</label></div>'+
 			'<div>'+ (language ? 'Number of coins to collect:':'Nombre de pièces à récupérer :') + '<br />'+
-			'<label><input type="radio" name="goal_coins_all" onclick="toggleGoalAllOption(1)" checked="checked" value="1" />'+ (language ? "All":"Toutes") + '</label> &nbsp; '+
-			'<label><input type="radio" name="goal_coins_all" onclick="toggleGoalAllOption(0)" value="0" /> '+
-			'<input type="number" style="width:40px" name="goal[nb]" onfocus="selectNbCoins()" placeholder="25" min="1" autocomplete="off" /></label>' +
+			'<label><input type="radio" name="goal_all" onclick="toggleGoalAllOption(1)" checked="checked" value="1" />'+ (language ? "All":"Toutes") + '</label> &nbsp; '+
+			'<label><input type="radio" name="goal_all" onclick="toggleGoalAllOption(0)" value="0" /> '+
+			'<input type="number" style="width:40px" name="goal[nb]" onfocus="selectNbGoal()" placeholder="25" min="1" autocomplete="off" /></label>' +
 			'</div>'
 		);
 		break;
@@ -398,7 +439,13 @@ function selectMainRule() {
 	}
 	$extra.find("input,select").first().focus();
 }
-function addConstraintRule(clClass) {
+function enableSearch(select) {
+	return searchableSelect(select, {
+		placeholder: language ? 'Search...':'Rechercher...',
+		noResults: language ? 'No results':'Aucun résultat'
+	});
+}
+function addConstraintRule(clClass, autoOpen) {
 	var $rule = $(
 		'<div class="challenge-contraint challenge-constraint-selecting">'+
 			'<div class="challenge-constraint-selector">'+
@@ -417,18 +464,19 @@ function addConstraintRule(clClass) {
 	var $form = $rule.find(".challenge-constraint-form");
 	var $rulesSelector = $rule.find(".challenge-constraint-select");
 	$rule.find(".challenge-action-edit").click(function() {
-		$form.empty();
 		var ruleId = $rulesSelector.val();
+		unselectConstraint(ruleId, $rule);
+		$form.empty();
 		$rulesSelector.prop("selectedIndex", 0);
 		$rule.addClass("challenge-constraint-selecting");
-		delete selectedConstraints[ruleId];
 		updateConstraintSelectors();
+		$rulesSelector[0].searchableSelect.open();
 		return false;
 	});
 	$rule.find(".challenge-action-undo, .challenge-action-del").click(function() {
 		var ruleId = $rulesSelector.val();
 		if (ruleId) {
-			delete selectedConstraints[ruleId];
+			unselectConstraint(ruleId, $rule);
 			updateConstraintSelectors();
 		}
 		$rule.remove();
@@ -443,6 +491,11 @@ function addConstraintRule(clClass) {
 		case 'game_mode':
 		case 'game_mode_cup':
 			addConstraintSelector($form,ruleId, language?'Game mode:':'Mode de jeu :', getConstraintOptions(clClass,ruleId));
+			var $knockoutForm = $('<div class="challenge-knockout-form"></div>');
+			$form.append($knockoutForm);
+			$form.find(".challenge-constraint-value").change(function() {
+				toggleKnockoutForm($knockoutForm, ruleId, this.value == knockoutGameMode);
+			});
 			break;
 		case 'without_turning':
 			addConstraintSelector($form,ruleId, language ? 'Select:' : 'Option :', [{
@@ -609,6 +662,30 @@ function addConstraintRule(clClass) {
 				$extraSelector.append('<button type="button" data-rule-type="constraint" data-rule-key="avoid_decors" data-value="'+ decorOption.value +'" style="background-image:url(\''+ decorIcon +'\')" onclick="toggleDecor(this)"></button>');
 			}
 			break;
+		case 'avoid_offroads':
+			$form.html(
+				'<div>'+ (language?'Avoid off-road:':'Hors-piste à éviter :') +' '+
+				'<input type="text" style="display:none" name="avoid_offroads_fake1" required="required" >'+
+				'<div class="challenge-rule-btn-options challenge-rule-text-options challenge-offroad-btn-options"></div>'+
+				'<div class="challenge-rule-decor-names challenge-offroad-names"></div>'+
+				'</div>'
+			);
+			var $offroadSelector = $form.find(".challenge-offroad-btn-options");
+			var $anyOffroadBtn = $('<button type="button" data-value=""></button>');
+			$anyOffroadBtn.text(language ? 'Any':'Tous');
+			$offroadSelector.append($anyOffroadBtn);
+			var allOffroadOptions = getAllOffroadOptions(getConstraint(clClass, ruleId));
+			for (var i=0;i<allOffroadOptions.length;i++) {
+				var $offroadBtn = $('<button type="button"></button>');
+				$offroadBtn.attr("data-value", allOffroadOptions[i].value);
+				$offroadBtn.text(ucfirst(allOffroadOptions[i].label));
+				$offroadSelector.append($offroadBtn);
+			}
+			$offroadSelector.find("button").click(function() {
+				toggleOffroad(this);
+			});
+			toggleOffroad($anyOffroadBtn[0]);
+			break;
 		case 'avoid_zones':
 			$form.html(
 				'<div style="margin:10px 0"><label>'+ (language ? 'Avoid Zone(s): ':'Zone(s) à éviter : ') +
@@ -750,7 +827,135 @@ function addConstraintRule(clClass) {
 	});
 	updateConstraintSelector(clClass,$rulesSelector);
 	$("#challenge-"+clClass+"-list").append($rule);
+	var searchableRulesSelector = enableSearch($rulesSelector[0]);
+	if (autoOpen)
+		searchableRulesSelector.open();
 	return $rule;
+}
+var knockoutGameMode = 2;
+var gpOnlyGoals = ["gold_cup", "gold_cups", "gold_cups_n"];
+function isGameModeRule(ruleId) {
+	return (ruleId === "game_mode") || (ruleId === "game_mode_cup");
+}
+function isKnockoutAllowed() {
+	return gpOnlyGoals.indexOf($("#challenge-main-rule").val()) === -1;
+}
+function isKnockoutOffered() {
+	return knockoutAvailable && isKnockoutAllowed();
+}
+function findConstraintRule(ruleId) {
+	return $(".challenge-constraint-select").filter(function() {
+		return this.value === ruleId;
+	}).closest(".challenge-contraint");
+}
+function findKnockoutRule() {
+	return $(".challenge-knockout-participants").closest(".challenge-contraint");
+}
+function removeKnockoutGameMode() {
+	var $knockoutRule = findKnockoutRule();
+	if (!$knockoutRule.length) return;
+	$knockoutRule.find(".challenge-knockout-form").each(function() {
+		releaseKnockoutParticipants($(this));
+	});
+	$knockoutRule.find(".challenge-action-del").click();
+}
+function refreshGameModeOptions() {
+	$(".challenge-constraint-select").each(function() {
+		if (!isGameModeRule(this.value)) return;
+		var ruleId = this.value;
+		var $valueSelect = $(this).closest(".challenge-contraint").find('select[name="scope['+ ruleId +'][value]"]');
+		var value = $valueSelect.val();
+		$valueSelect.empty();
+		var options = getConstraintOptions("basic", ruleId);
+		for (var i=0;i<options.length;i++)
+			$valueSelect.append('<option value="'+ options[i].value +'">'+ options[i].label +'</option>');
+		$valueSelect.val(value);
+	});
+}
+function unselectConstraint(ruleId, $rule) {
+	delete selectedConstraints[ruleId];
+	if ($rule.find(".challenge-knockout-participants").length)
+		delete selectedConstraints["participants"];
+}
+function extractKnockoutParticipants(constraintClasses) {
+	var hasKnockout = constraintClasses.some(function(constraintClass) {
+		return chRules[constraintClass].some(function(constraint) {
+			return isGameModeRule(constraint.type) && (constraint.value == knockoutGameMode);
+		});
+	});
+	if (!hasKnockout) return "";
+	var res = "";
+	constraintClasses.forEach(function(constraintClass) {
+		chRules[constraintClass] = chRules[constraintClass].filter(function(constraint) {
+			if (constraint.type !== "participants") return true;
+			res = constraint.value;
+			return false;
+		});
+	});
+	return res;
+}
+function toggleKnockoutForm($knockoutForm, ruleId, enabled) {
+	if (!enabled) {
+		releaseKnockoutParticipants($knockoutForm);
+		updateConstraintSelectors();
+		return;
+	}
+	if ($knockoutForm.children().length) return;
+	var elimOptions = [{ label: "Auto", value: 0 }];
+	for (var i=1;i<=6;i++)
+		elimOptions.push({ label: i, value: i });
+	var lapOptions = [{ label: language ? "Track default" : "Par défaut", value: 0 }];
+	for (var i=2;i<=9;i++)
+		lapOptions.push({ label: i, value: i });
+	var intervalOptions = [{ label: language ? "Every lap" : "À chaque tour", value: 1 }];
+	for (var i=2;i<=4;i++)
+		intervalOptions.push({ label: language ? "Every "+ i +" laps" : "Tous les "+ i +" tours", value: i });
+	var knockoutSelectors = [
+		["laps", language?'Number of laps:':'Nombre de tours :', lapOptions],
+		["interval", language?'Eliminations:':'Éliminations :', intervalOptions],
+		["elims", language?'Racers eliminated:':'Pilotes éliminés :', elimOptions]
+	];
+	for (var i=0;i<knockoutSelectors.length;i++) {
+		var $selectorDiv = $('<div></div>');
+		addCustomSelector($selectorDiv, "scope["+ ruleId +"]["+ knockoutSelectors[i][0] +"]", knockoutSelectors[i][1], knockoutSelectors[i][2]);
+		$knockoutForm.append($selectorDiv);
+	}
+	addKnockoutParticipants($knockoutForm);
+	updateConstraintSelectors();
+}
+function releaseKnockoutParticipants($knockoutForm) {
+	var $input = $knockoutForm.find(".challenge-knockout-participants");
+	if (!$input.length) return;
+	var nbParticipants = $input.val();
+	$knockoutForm.empty();
+	delete selectedConstraints["participants"];
+	if (nbParticipants && clRules.extra && clRules.extra.participants) {
+		var $participantsRule = addConstraintRule("extra");
+		$participantsRule.find(".challenge-constraint-select").val("participants").change();
+		$participantsRule.find('[name="scope[participants][value]"]').val(nbParticipants);
+	}
+}
+function addKnockoutParticipants($form) {
+	var $participantsRule = findConstraintRule("participants");
+	var nbParticipants = $participantsRule.find('[name="scope[participants][value]"]').val();
+	$participantsRule.remove();
+	selectedConstraints["participants"] = true;
+
+	var $participantsDiv = $(
+		'<div>'+
+			'<label>'+ (language ? 'Number of participants:':'Nombre de participants :') +' '+
+			'<input type="number" class="challenge-knockout-participants" min="3" max="999" placeholder="'+ (language ? 'Any':'Libre') +'" autocomplete="off" />'+
+			'</label>'+
+			'<input type="hidden" name="constraint[]" value="participants" />'+
+		'</div>'
+	);
+	var $input = $participantsDiv.find(".challenge-knockout-participants");
+	$input.on("input", function() {
+		$input.attr("name", this.value ? "scope[participants][value]" : null);
+		$participantsDiv.find('[name="constraint[]"]').prop("disabled", !this.value);
+	});
+	$input.val(nbParticipants).trigger("input");
+	$form.append($participantsDiv);
 }
 function updateConstraintSelectors() {
 	for (var clClass in clRules) {
@@ -799,12 +1004,17 @@ function updateConstraintSelector(clClass,$rulesSelector) {
 		if (constraintGroup.label)
 			$rulesSelector.append($optGroup);
 	}
+	if ($rulesSelector[0].searchableSelect)
+		$rulesSelector[0].searchableSelect.refresh();
 }
 function getConstraintOptions(clClass,ruleId) {
 	var ruleOptions = clRules[clClass][ruleId].scope.options;
 	var res = [];
-	for (var i=0;i<ruleOptions.length;i++)
-		res.push({label:ucfirst(ruleOptions[i]),value:i})
+	for (var i=0;i<ruleOptions.length;i++) {
+		if (isGameModeRule(ruleId) && (i === knockoutGameMode) && !isKnockoutOffered())
+			continue;
+		res.push({label:ucfirst(ruleOptions[i]),value:i});
+	}
 	return res;
 }
 function addConstraintSelector($form,ruleId,label,options) {
@@ -903,6 +1113,56 @@ function getAllDecorOptions(constraint) {
 		// No extra decor, ignore
 	}
 	return Object.values(res);
+}
+function getAllOffroadOptions(constraint) {
+	var res = (offroadOptions || []).slice();
+	if (constraint) {
+		for (var key in constraint.value) {
+			var exists = res.some(function(offroadOption) {
+				return offroadOption.value === key;
+			});
+			if (!exists)
+				res.push({ value: key, label: constraint.value[key].name || key });
+		}
+	}
+	return res;
+}
+function toggleOffroad(btn, name) {
+	var $selector = $(btn).parent();
+	var $names = $(".challenge-offroad-names");
+	var key = btn.dataset.value;
+	if (btn.dataset.selected) {
+		if (key === "") {
+			btn.blur();
+			return;
+		}
+		delete btn.dataset.selected;
+		$names.children().filter(function() {
+			return this.dataset.offroad === key;
+		}).remove();
+		if (!$selector.find("button[data-selected]").length)
+			$selector.find('button[data-value=""]').attr("data-selected", "1");
+	}
+	else if (key === "") {
+		$selector.find("button[data-selected]").removeAttr("data-selected");
+		$names.empty();
+		btn.dataset.selected = "1";
+	}
+	else {
+		$selector.find('button[data-value=""]').removeAttr("data-selected");
+		btn.dataset.selected = "1";
+		var $offroadName = $('<div><label class="challenge-rule-decor-name">'+ (language ? 'Off-road name:':'Nom du hors-piste :') +' <input type="text" /></label></div>');
+		$offroadName.attr("data-offroad", key);
+		var $nameInput = $offroadName.find("input");
+		$nameInput.attr("name", "scope[avoid_offroads][value]["+ key +"][name]");
+		$nameInput.attr("placeholder", btn.textContent);
+		var isCustom = key.indexOf("custom-") === 0;
+		$nameInput.val(name || (isCustom ? btn.textContent : ""));
+		$nameInput.prop("required", isCustom);
+		$names.append($offroadName);
+	}
+	$("input[name='avoid_offroads_fake1']").val($selector.find("button[data-selected]").length ? "1":"");
+	btn.blur();
 }
 function getConstraint(clClass, ruleId) {
 	if (typeof chRules === "undefined")
@@ -1104,7 +1364,7 @@ var validationUndone;
 function undoValidation() {
 	if (validationUndone) return;
 	validationUndone = true;
-	o_xhr("challengeUpdateStatus.php", "challenge="+challengeId+"&status=pending_completion", function(res) {
+	o_xhr("challengeUpdateStatus.php", "challenge="+challengeId+"&status=pending_completion<?php echo getChallengeCollabParam(); ?>", function(res) {
 		if (res) {
 			document.location.reload();
 			return true;
@@ -1181,8 +1441,8 @@ function toggleDecorAllOption(decorKey,value) {
 	else
 		document.forms[0].elements["goal[value]["+decorKey+"][nb]"].focus();
 }
-function selectNbCoins() {
-	document.forms[0].elements["goal_coins_all"].value = 0;
+function selectNbGoal() {
+	document.forms[0].elements["goal_all"].value = 0;
 }
 function selectNbDecors(decorKey) {
 	document.forms[0].elements["goal[value]["+decorKey+"][all]"].value = 0;
@@ -1335,6 +1595,9 @@ function toggleSetupOptions() {
 	$("#challenge-setup-options").slideToggle();
 }
 $(function() {
+	var mainRuleSelect = document.getElementById("challenge-main-rule");
+	if (mainRuleSelect)
+		enableSearch(mainRuleSelect);
 	if (typeof chRules != 'undefined') {
 		var mainForm = document.forms[0];
 		var mainRule = chRules.main;
@@ -1361,6 +1624,7 @@ $(function() {
 			break;
 		}
 		var constraintClasses = ["basic", "extra", "setup"];
+		var knockoutParticipants = extractKnockoutParticipants(constraintClasses);
 		for (var i=0;i<constraintClasses.length;i++) {
 			var constraintClass = constraintClasses[i];
 			var constraintRules = chRules[constraintClass];
@@ -1381,6 +1645,17 @@ $(function() {
 								toggleDecor(btn, decorData.name);
 						}
 						break;
+					case "avoid_offroads":
+						var $offroadSelector = $rule.find(".challenge-offroad-btn-options");
+						var offroadKeys = Object.keys(constraint.value);
+						for (var k=0;k<offroadKeys.length;k++) {
+							var offroadBtn = $offroadSelector.find("button").filter(function() {
+								return this.dataset.value === offroadKeys[k];
+							})[0];
+							if (offroadBtn)
+								toggleOffroad(offroadBtn, constraint.value[offroadKeys[k]].name);
+						}
+						break;
 					case "avoid_zones":
 						if (constraint.floor)
 							mainForm.elements["scope[avoid_zones][floor]"].value = "1";
@@ -1392,6 +1667,17 @@ $(function() {
 							mainForm.elements["scope[avoid_zones][description_fr]"].value = constraint.description.fr;
 							mainForm.elements["scope[avoid_zones][description_en]"].value = constraint.description.en;
 						}
+						break;
+					case "game_mode":
+					case "game_mode_cup":
+						if (constraint.value != knockoutGameMode) break;
+						$(formElt).change();
+						var knockoutKeys = ["laps", "interval", "elims"];
+						for (var k=0;k<knockoutKeys.length;k++) {
+							if (constraint[knockoutKeys[k]])
+								mainForm.elements["scope["+ constraint.type +"]["+ knockoutKeys[k] +"]"].value = constraint[knockoutKeys[k]];
+						}
+						$rule.find(".challenge-knockout-participants").val(knockoutParticipants).trigger("input");
 						break;
 					case "extra_walls":
 						if (constraint.height)
@@ -1500,9 +1786,10 @@ $(function() {
 			}
 		}
 		switch (mainRule.type) {
+		case "hit_items":
 		case "collect_coins":
 			if (mainRule.nb) {
-				selectNbCoins();
+				selectNbGoal();
 				mainForm.elements["goal[nb]"].value = mainRule.nb;
 			}
 			break;
@@ -1526,13 +1813,12 @@ $(function() {
 });
 function getItemOptions() {
 	if (clCourse === "battle")
-		return ["fauxobjet","banane","carapacerouge","carapace","bobomb","bananeX3","carapaceX3","carapacebleue","carapacerougeX3","megachampi","etoile","champi","champior","champiX3","bloops","pow"];
+		return ["fauxobjet","banane","carapacerouge","carapace","bobomb","bananeX3","carapaceX3","carapacebleue","carapacerougeX3","megachampi","etoile","champi","champior","champiX3","bloops","pow","boomerang"];
 	else
-		return ["fauxobjet","banane","carapace","bananeX3","carapacerouge","champi","carapaceX3","poison","bobomb","bloops","pow","champiX3","carapacerougeX3","megachampi","etoile","champior","carapacebleue","billball","eclair"];
+		return ["fauxobjet","banane","carapace","bananeX3","carapacerouge","champi","carapaceX3","poison","bobomb","bloops","pow","boomerang","champiX3","carapacerougeX3","megachampi","etoile","champior","carapacebleue","billball","eclair"];
 }
 function getItemHitOptions() {
-	/*           fakeItem,   banana,    shell ,     red-shell , bobomb , pow ,  blue shell   , megamushroom, star */
-	var res = ["fauxobjet","banane","carapace","carapacerouge","bobomb","pow","carapacebleue","megachampi","etoile"];
+	var res = ["fauxobjet","banane","carapace","carapacerouge","bobomb","boomerang","pow","carapacebleue","megachampi","etoile"];
 	if (clCourse === "battle")
 		res.push("champi"); // mushroom
 	else {
@@ -1580,10 +1866,10 @@ function getItemHitOptions() {
 				<legend><?php echo $language ? 'Constraints':'Contraintes'; ?></legend>
 				<h2><?php echo $language ? 'Basic constraints':'Contraintes de base'; ?></h2>
 				<div class="challenge-constraints-list" id="challenge-basic-list"></div>
-				<button type="button" onclick="addConstraintRule('basic')"><?php echo $language ? 'Add constraint':'Ajouter une contrainte'; ?></button>
+				<button type="button" onclick="addConstraintRule('basic', true)"><?php echo $language ? 'Add constraint':'Ajouter une contrainte'; ?></button>
 				<h2><?php echo $language ? 'Additional constraints':'Contraines additionnelles'; ?></h2>
 				<div class="challenge-constraints-list" id="challenge-extra-list"></div>
-				<button type="button" onclick="addConstraintRule('extra')"><?php echo $language ? 'Add constraint':'Ajouter une contrainte'; ?></button>
+				<button type="button" onclick="addConstraintRule('extra', true)"><?php echo $language ? 'Add constraint':'Ajouter une contrainte'; ?></button>
 			</fieldset>
 			<?php
 			if (!empty($clRulesPayload['setup'])) {
@@ -1594,7 +1880,7 @@ function getItemHitOptions() {
 						<legend><?php echo $language ? 'Setup options':'Setup'; ?></legend>
 						<div class="challenge-constraints-explain"><?php echo $language ? 'Change some game setup when the challenge is selected' : 'Modifiez des éléments de la partie lorsque le défi est sélectionné'; ?></div>
 						<div class="challenge-constraints-list" id="challenge-setup-list"></div>
-						<button type="button" onclick="addConstraintRule('setup')"><?php echo $language ? 'Add option':'Ajouter une option'; ?></button>
+						<button type="button" onclick="addConstraintRule('setup', true)"><?php echo $language ? 'Add option':'Ajouter une option'; ?></button>
 					</fieldset>
 				</div>
 				<?php
@@ -1693,7 +1979,7 @@ function getItemHitOptions() {
 			<?php
 		}
 		?>
-		<button type="submit" class="challenge-edit-submit"><?php echo $language ? 'Validate!':'Valider !'; ?></button>
+		<button type="submit" class="challenge-edit-submit"><?php echo $language ? 'Confirm!':'Valider !'; ?></button>
 	</form>
 	<div class="collab-popup" id="collab-popup-char" onclick="closeCollabImportPopup()">
 		<div class="popup-content" onclick="event.stopPropagation()">

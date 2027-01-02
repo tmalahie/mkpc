@@ -3,8 +3,9 @@ include('../includes/getId.php');
 include('../includes/language.php');
 include('../includes/initdb.php');
 require_once('../includes/utils-challenges.php');
+$clCollabRight = 'manage_challenges';
 if (isset($_GET['cl']))
-    $clRace = getClRace($_GET['cl']);
+    $clRace = getClRace($_GET['cl'], false, $clCollabRight);
 include('../includes/challenge-cldata.php');
 $clOptions = array('alltracks' => true, 'status' => array('pending_completion','pending_publication','pending_moderation','active'), 'circuit' => true);
 $clMsg = null;
@@ -134,7 +135,7 @@ if ($clMsg)
         ?>
     </div>
     <input type="hidden" name="order" value="<?php echo implode(',', $challengeIds); ?>" />
-    <button type="submit" class="challenge-edit-submit"><?php echo $language ? 'Validate order':'Valider l\'ordre'; ?></button>
+    <button type="submit" class="challenge-edit-submit"><?php echo $language ? 'Confirm order':'Valider l\'ordre'; ?></button>
     <div class="challenge-order-reset">
         <a href="javascript:resetOrder()"><?php echo $language ? "Reset order" : "Réintialiser l'ordre"; ?></a>
     </div>

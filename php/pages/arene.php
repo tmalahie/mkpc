@@ -187,7 +187,7 @@ for ($i=0;$i<8;$i++) {
 <p><?php
 $PJ = $language ? 'P':'J';
 for ($i=0;$i<8;$i++)
-	echo '<span class="startposition" style="left: '.((${"s$i"}[0]%6)*100+25).'px; top: '.(floor(${"s$i"}[0]/6)*100+25).'px" title="'. ($language ? 'Double-click to rotate':'Double-clic pour pivoter') .'" onclick="inClick(this, '.$i.')" ondblclick="var kart=this.getElementsByTagName(\'img\')[0];var newR=(kart.src.replace(/000/g,\'\').match(/[0-9]/)[0]*1+1)%4;document.forms[0].r'.$i.'.value=newR;kart.src=\'images/pieces/piececircuit_s\'+newR+\'.png\';return false" oncontextmenu="event.preventDefault();this.ondblclick()" onmousedown="return false"><img src="images/pieces/piececircuit_s'.${"s$i"}[1].'.png" alt="kart" />&nbsp;<br />&nbsp;'.$PJ.($i+1).'</span>';
+	echo '<span class="startposition" style="left: '.((${"s$i"}[0]%6)*100+25).'px; top: '.(floor(${"s$i"}[0]/6)*100+25).'px" title="'. ($language ? 'Double-click to rotate':'Double-clic pour pivoter') .'" onclick="inClick(this, '.$i.')" ondblclick="var kart=this.getElementsByTagName(\'img\')[0];var newR=(kart.src.replace(/:[0-9]+/g,\'\').match(/[0-9]/)[0]*1+1)%4;document.forms[0].r'.$i.'.value=newR;kart.src=\'images/pieces/piececircuit_s\'+newR+\'.png\';return false" oncontextmenu="event.preventDefault();this.ondblclick()" onmousedown="return false"><img src="images/pieces/piececircuit_s'.${"s$i"}[1].'.png" alt="kart" />&nbsp;<br />&nbsp;'.$PJ.($i+1).'</span>';
 ?></p>
 <?php
 if ($language) {
@@ -206,7 +206,7 @@ else {
 <p><?php
 if ($language) {
 	?>
-Characters on the map <img src="images/pieces/piececircuit_s2.png" alt="perso" style="width: 14px; cursor: default" /> are used to define start positions of players and their direction (double-clic on the image to change direction).<br />
+Characters on the map <img src="images/pieces/piececircuit_s2.png" alt="perso" style="width: 14px; cursor: default" /> are used to define start positions of players and their direction (double-click on the image to change direction).<br />
 The P1, P2, P3, P4, P5, P6, P7 and P8 define the position used for when you play with less than 8 players.<br />
 For instance, if you play with only 4 participants, players start at position P1, P2, P3 and P4.
 Note that you control the P1 player.

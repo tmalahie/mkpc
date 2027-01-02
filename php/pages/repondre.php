@@ -7,12 +7,12 @@ if (isset($_GET['topic'])) {
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">
 <head>
-<title><?= _('Mario Kart PC Forum') ?></title>
+<title><?= t('common.mario_kart_pc_forum') ?></title>
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=2" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 
 <?php
 include('../includes/o_online.php');
@@ -88,18 +88,19 @@ showRegularAdSection();
 							mysql_query('UPDATE `mktopics` SET dernier="'.$getLastMessage['date'].'",nbmsgs=nbmsgs+1 WHERE id="'. $_GET['topic'] .'"');
 							$getFollowers = mysql_query('SELECT * FROM `mkfollowers` WHERE topic="'. $_GET['topic'] .'" AND user!="'. $id .'"');
 							while ($follower = mysql_fetch_array($getFollowers))
-								mysql_query('INSERT INTO `mknotifs` SET type="answer_forum", user="'. $follower['user'] .'", link="'.$_GET['topic'].','. ($msgId) .'"');
-							preg_match_all('#\B@([a-zA-Z0-9\-_]+?)#isU', stripcslashes($_POST['message']), $mentions);
-							foreach ($mentions[1] as $pseudo) {
+								mysql_query('INSERT INTO `mknotifs` SET type="answer_forum", user="'. $follower['user'] .'", link="'.intval($_GET['topic']).','. ($msgId) .'"');
+							include('../includes/utils-mentions.php');
+							$mentions = getMentionedNicks(stripcslashes($_POST['message']));
+							foreach ($mentions as $pseudo) {
 								$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. $pseudo .'"');
 								if ($getMid=mysql_fetch_array($getMids))
-									mysql_query('INSERT INTO `mknotifs`  SET type="forum_mention", user="'. $getMid['id'] .'", link="'.$_GET['topic'].','. ($msgId) .'"');
+									mysql_query('INSERT INTO `mknotifs`  SET type="forum_mention", user="'. $getMid['id'] .'", link="'.intval($_GET['topic']).','. ($msgId) .'"');
 							}
 							preg_match_all('#\[quote=(.+)\].*\[\/quote\]#isU', stripcslashes($_POST['message']), $quotes);
 							foreach ($quotes[1] as $pseudo) {
-								$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. $pseudo .'"');
+								$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. mysql_real_escape_string($pseudo) .'"');
 								if ($getMid=mysql_fetch_array($getMids))
-									mysql_query('INSERT INTO `mknotifs`  SET type="forum_quote", user="'. $getMid['id'] .'", link="'.$_GET['topic'].','. ($msgId) .'"');
+									mysql_query('INSERT INTO `mknotifs`  SET type="forum_quote", user="'. $getMid['id'] .'", link="'.intval($_GET['topic']).','. ($msgId) .'"');
 							}
 							return $msgId;
 						}
@@ -172,8 +173,8 @@ showRegularAdSection();
 				?>
 <form method="post" action="repondre.php?topic=<?php echo urlencode($_GET['topic']); ?>" onsubmit="this.querySelector('[type=submit]').disabled=true">
 <table id="nMessage">
-<tr><td class="mLabel"><?= _('BBcode:'); ?><br /><a href="javascript:helpBbCode()"><?php echo $language ? 'Help':'Aide'; ?></a></td><td><?php include('../includes/bbButtons.php'); ?></td></tr>
-<tr><td class="mLabel"><p><label for="message"><?= _('Message:'); ?></label></p>
+<tr><td class="mLabel"><?= t('common.bbcode'); ?><br /><a href="javascript:helpBbCode()"><?php echo $language ? 'Help':'Aide'; ?></a></td><td><?php include('../includes/bbButtons.php'); ?></td></tr>
+<tr><td class="mLabel"><p><label for="message"><?= t('common.message'); ?></label></p>
 <p><?php
 for ($i=0;$i<$nbSmileys;$i++)
 	echo ' <a href="javascript:ajouter(\''. $smileys[$i] .'\')"><img src="images/smileys/smiley'. $i .'.png" alt="'. $smileys[$i] .'" /></a> ';

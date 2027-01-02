@@ -11,11 +11,11 @@ if (isset($_GET['category'])) {
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">
 <head>
-<title><?php echo $category['nom']; ?> - <?= _('Mario Kart PC Forum') ?></title>
+<title><?php echo $category['nom']; ?> - <?= t('common.mario_kart_pc_forum') ?></title>
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
 <?php
 include('../includes/o_online.php');
 ?>

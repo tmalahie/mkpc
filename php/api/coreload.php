@@ -1,6 +1,7 @@
 <?php
 header('Content-Type: text/plain');
 include('../includes/session.php');
+session_write_close();
 include('../includes/initdb.php');
 if (!$id) {
 	echo '[]';

@@ -19,6 +19,7 @@ if (isset($_GET['id'])) {
         if ($hasReadGrants) {
             include('../includes/language.php');
             include('../includes/utils-decors.php');
+            require_once('../includes/session-config.php');
             session_start();
             include('../includes/tokens.php');
             $decorSrcs = get_decor_srcs($decor);
@@ -43,10 +44,11 @@ if (isset($_GET['id'])) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-<link rel="stylesheet" href="styles/editor.css" />
+<link rel="stylesheet" href="styles/editor.css?reload=4" />
 <link rel="stylesheet" href="styles/decor-editor.css?reload=1" />
 <script type="text/javascript" src="scripts/decor-editor.js?reload=1"></script>
 <title><?php echo $language ? 'Decor editor':'Éditeur de décors'; ?></title>
+<?php include('../includes/lounge/widget.php'); ?>
 </head>
 <body>
     <?php

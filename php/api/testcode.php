@@ -13,11 +13,13 @@ if (isset($_POST['pseudo']) && isset($_POST['code'])) {
 		if (ip_banned())
 			$id = 0;
 		else {
+			require_once('../includes/session-config.php');
 			session_start();
 			$id = $getId['id'];
 			$_SESSION['mkid'] = $id;
+			session_regenerate_id(true);
 			require_once('../includes/credentials.php');
-			setcookie('mkp', credentials_encrypt($id,$_POST['code']), 4294967295,'/');
+			credentials_set_cookie($id,$_POST['code']);
 			include('../includes/setId.php');
 			if (ip_banned()) {
 				include('../includes/language.php');

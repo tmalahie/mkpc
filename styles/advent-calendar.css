@@ -1,9 +1,17 @@
-
 body {
-	background-color: #A52119;
-	background-image: url("../images/fond_winter.png");
-	background-repeat: repeat;
-	background-position: center;
+	background-color: #0B0B3A;
+	background-image: url("../images/pages/bg-mountains-winter.jpg"), linear-gradient(0deg, #61C5E5 0%, #61C5E5 40%, #0B0B3A 70%, #05051A 100%);
+}
+@media only screen and (max-width: 800px) {
+	body {
+		background-color: #0B0B3A;
+		background-image: url("../images/pages/bg-mountains-winter-640w.jpg"), linear-gradient(0deg, #61C5E5 0%, #61C5E5 60%, #0B0B3A 70%, #05051A 100%);
+	}
+}
+@media only screen and (max-width: 400px) {
+	body {
+		background-image: url("../images/pages/bg-mountains-winter-320w.jpg"), linear-gradient(0deg, #61C5E5 0%, #61C5E5 60%, #0B0B3A 70%, #05051A 100%);
+	}
 }
 #header_center img {
 	border-top-left-radius: 20px;

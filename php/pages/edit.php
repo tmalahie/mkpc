@@ -6,12 +6,12 @@ include('../includes/initdb.php');
 <!DOCTYPE html>
 <html lang="<?php echo $language ? 'en':'fr'; ?>">
 <head>
-<title><?= _('Mario Kart PC Forum') ?></title>
+<title><?= t('common.mario_kart_pc_forum') ?></title>
 <?php
 include('../includes/heads.php');
 ?>
-<link rel="stylesheet" type="text/css" href="styles/forum.css" />
-<link rel="stylesheet" type="text/css" href="styles/profil.css" />
+<link rel="stylesheet" type="text/css" href="styles/forum.css?reload=1" />
+<link rel="stylesheet" type="text/css" href="styles/profil.css?reload=2" />
 
 <?php
 include('../includes/o_online.php');
@@ -45,35 +45,42 @@ showRegularAdSection();
 		elseif (isset($_POST['message']) && (trim($_POST['message'])!=='')) {
 			require_once('../includes/getRights.php');
 			require_once('../includes/forum-checks.php');
+			require_once('../includes/utils-logs.php');
 			$lastMessage = mysql_fetch_array(mysql_query('SELECT auteur,message FROM `mkmessages` WHERE id="'. $_GET['id'] .'" AND topic="'. $_GET['topic'] .'"'));
 			if (($checks=checkMessageContent($_POST['message'])) && !$checks['success'])
 				printCheckFailDetails($checks);
 			elseif (($lastMessage['auteur'] == $id) || hasRight('moderator')) {
 				$showForm = false;
 				mysql_query('UPDATE `mkmessages` SET message="'. $_POST['message'] .'" WHERE id="'. $_GET['id'] .'" AND topic="'. $_GET['topic'].'"');
-				if ($lastMessage['auteur'] != $id)
-					mysql_query('INSERT INTO `mklogs` VALUES(NULL,NULL, '. $id .', "Edit '. $_GET['topic'] .' '. $_GET['id'] .'")');
-				preg_match_all('#\B@([a-zA-Z0-9\-_]+?)#isU', stripcslashes($_POST['message']), $mentions);
-				preg_match_all('#\B@([a-zA-Z0-9\-_]+?)#isU', $lastMessage['message'], $mentions0);
+				if ($lastMessage['auteur'] != $id) {
+					$msgSnapshot = snapshotForumMessage($_GET['topic'], $_GET['id']);
+					$msgSnapshot['before'] = $lastMessage['message'];
+					$msgSnapshot['after'] = $msgSnapshot['content'];
+					unset($msgSnapshot['content']);
+					insertLog($id, 'Edit '. $_GET['topic'] .' '. $_GET['id'], $msgSnapshot);
+				}
+				include('../includes/utils-mentions.php');
+				$mentions = getMentionedNicks(stripcslashes($_POST['message']));
+				$mentions0 = getMentionedNicks($lastMessage['message']);
 				function array_rmvalue(&$arr,&$val) {
 					if (($key = array_search($val, $arr)) !== false)
 					    unset($arr[$key]);
 				}
-				$oldMentions = array_unique($mentions0[1]);
-				foreach ($mentions[1] as $pseudo)
+				$oldMentions = array_unique($mentions0);
+				foreach ($mentions as $pseudo)
 					array_rmvalue($oldMentions,$pseudo);
-				$newMentions = array_unique($mentions[1]);
-				foreach ($mentions0[1] as $pseudo)
+				$newMentions = array_unique($mentions);
+				foreach ($mentions0 as $pseudo)
 					array_rmvalue($newMentions,$pseudo);
 				foreach ($oldMentions as $pseudo) {
-					$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. $pseudo .'"');
+					$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. mysql_real_escape_string($pseudo) .'"');
 					if ($getMid=mysql_fetch_array($getMids))
-						mysql_query('DELETE FROM `mknotifs`  WHERE type="forum_mention" AND user="'. $getMid['id'] .'" AND link="'.$_GET['topic'].','. ($_GET['id']) .'"');
+						mysql_query('DELETE FROM `mknotifs`  WHERE type="forum_mention" AND user="'. $getMid['id'] .'" AND link="'.intval($_GET['topic']).','. intval($_GET['id']) .'"');
 				}
 				foreach ($newMentions as $pseudo) {
-					$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. $pseudo .'"');
+					$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. mysql_real_escape_string($pseudo) .'"');
 					if ($getMid=mysql_fetch_array($getMids))
-						mysql_query('INSERT INTO `mknotifs`  SET type="forum_mention", user="'. $getMid['id'] .'", link="'.$_GET['topic'].','. ($_GET['id']) .'"');
+						mysql_query('INSERT INTO `mknotifs`  SET type="forum_mention", user="'. $getMid['id'] .'", link="'.intval($_GET['topic']).','. intval($_GET['id']) .'"');
 				}
 				preg_match_all('#\[quote=(.+)\].*\[\/quote\]#isU', stripcslashes($_POST['message']), $quotes);
 				preg_match_all('#\[quote=(.+)\].*\[\/quote\]#isU', $lastMessage['message'], $quotes0);
@@ -84,14 +91,14 @@ showRegularAdSection();
 				foreach ($quotes0[1] as $pseudo)
 					array_rmvalue($newQuotes,$pseudo);
 				foreach ($oldQuotes as $pseudo) {
-					$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. $pseudo .'"');
+					$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. mysql_real_escape_string($pseudo) .'"');
 					if ($getMid=mysql_fetch_array($getMids))
-						mysql_query('DELETE FROM `mknotifs`  WHERE type="forum_quote" AND user="'. $getMid['id'] .'" AND link="'.$_GET['topic'].','. ($_GET['id']) .'"');
+						mysql_query('DELETE FROM `mknotifs`  WHERE type="forum_quote" AND user="'. $getMid['id'] .'" AND link="'.intval($_GET['topic']).','. intval($_GET['id']) .'"');
 				}
 				foreach ($newQuotes as $pseudo) {
-					$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. $pseudo .'"');
+					$getMids = mysql_query('SELECT id FROM `mkjoueurs` WHERE id!='. $id .' AND nom="'. mysql_real_escape_string($pseudo) .'"');
 					if ($getMid=mysql_fetch_array($getMids))
-						mysql_query('INSERT INTO `mknotifs`  SET type="forum_quote", user="'. $getMid['id'] .'", link="'.$_GET['topic'].','. ($_GET['id']) .'"');
+						mysql_query('INSERT INTO `mknotifs`  SET type="forum_quote", user="'. $getMid['id'] .'", link="'.intval($_GET['topic']).','. intval($_GET['id']) .'"');
 				}
 				echo $language ? '<p id="successSent">Message edited successfully<br />
 				<a href="topic.php?topic='. urlencode($_GET['topic']).'&amp;page='. ceil(mysql_numrows(mysql_query('SELECT * FROM `mkmessages` WHERE topic="'. $_GET['topic'] .'" AND id<="'. $_GET['id'] .'"'))/20) .'">Click here</a> to go to the topic.<br />
@@ -110,8 +117,8 @@ showRegularAdSection();
 		?>
 <form method="post" action="edit.php?id=<?php echo urlencode($_GET['id']); ?>&amp;topic=<?php echo urlencode($_GET['topic']); ?>" onsubmit="this.querySelector('[type=submit]').disabled=true">
 <table id="nMessage">
-<tr><td class="mLabel"><?= _('BBcode:') ?><br /><a href="javascript:helpBbCode()"><?php echo $language ? 'Help':'Aide'; ?></a></td><td><?php include('../includes/bbButtons.php'); ?></td></tr>
-<tr><td class="mLabel"><p><label for="message"><?= _('Message:'); ?></label></p>
+<tr><td class="mLabel"><?= t('common.bbcode') ?><br /><a href="javascript:helpBbCode()"><?php echo $language ? 'Help':'Aide'; ?></a></td><td><?php include('../includes/bbButtons.php'); ?></td></tr>
+<tr><td class="mLabel"><p><label for="message"><?= t('common.message'); ?></label></p>
 <p><?php
 for ($i=0;$i<$nbSmileys;$i++)
 	echo ' <a href="javascript:ajouter(\''. $smileys[$i] .'\')"><img src="images/smileys/smiley'. $i .'.png" alt="'. $smileys[$i] .'" /></a> ';
