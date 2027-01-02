@@ -344,7 +344,7 @@ function updateItemLap(lMap, fSprite, callback) {
 	}
 }
 
-<// A blue shell treats -1 as final homing. Rejoin the nearest eligible segment
+// A blue shell treats -1 as final homing. Rejoin the nearest eligible segment
 // on a conditional route change, keeping -1 only if there is no usable path.
 function rejoinBlueShellRoute(fSprite, lMap) {
 	var minDist = Infinity;
