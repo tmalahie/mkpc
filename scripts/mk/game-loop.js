@@ -121,9 +121,9 @@ function runOneFrame() {
 		if (!oPlayers[0].cpu && !oPlayers[0].loose)
 			handleChallengeEvents();
 		if (refreshDatas)
-			resetDatas();
+			syncOnline();
 		handleAudio();
-		showTimer(timer*SPF*((aKarts[0] && aKarts[0].autoplay) ? 67 : 1));
+		showRaceTimer(timer*SPF*((aKarts[0] && aKarts[0].autoplay) ? 67 : 1));
 
 		updateState();
 	}

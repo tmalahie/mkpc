@@ -22,7 +22,7 @@ function showLoungeQueuedChip(state, reopen) {
 		document.body.appendChild(loungeQueuedChip);
 	}
 	loungeQueuedChip.onclick = reopen;
-	var label = toLanguage("Ranked lineup", "Effectif classé");
+	var label = toLanguage("Ranked lineup", "Lobby classé");
 	if (state.threshold && (state.players < state.threshold))
 		label += " " + state.players + "/" + state.threshold;
 	else
@@ -32,7 +32,7 @@ function showLoungeQueuedChip(state, reopen) {
 	loungeQueuedChip.textContent = label;
 	loungeQueuedChip.title = toLanguage(
 		"You are still in a ranked lineup. Click to go back to it.",
-		"Vous êtes toujours dans un effectif classé. Cliquez pour y retourner."
+		"Vous êtes toujours dans un lobby classé. Cliquez pour y retourner."
 	);
 }
 function hideLoungeQueuedChip() {
@@ -72,6 +72,8 @@ function openLoungeOverlay(opts) {
 		aFrameParams.push("perso=" + encodeURIComponent(opts.perso));
 	if (opts.tab)
 		aFrameParams.push("tab=" + encodeURIComponent(opts.tab));
+	if (opts.joinTier)
+		aFrameParams.push("jointier=" + encodeURIComponent(opts.joinTier));
 	oFrame.src = "lounge.php" + (aFrameParams.length ? ("?" + aFrameParams.join("&")) : "");
 	oFrame.style.width = "min(960px, 95vw)";
 	oFrame.style.height = "min(720px, 92vh)";
@@ -109,7 +111,7 @@ function openLoungeOverlay(opts) {
 		oClose.style.opacity = refuses ? "0.45":"";
 		oClose.style.cursor = refuses ? "default":"pointer";
 		oClose.title = refuses
-			? toLanguage("You are in a ranked lineup", "Vous êtes dans un effectif classé")
+			? toLanguage("You are in a ranked lineup", "Vous êtes dans un lobby classé")
 			: toLanguage("Close", "Fermer");
 	}
 	var oNotice = null, noticeTimer = null;
@@ -178,7 +180,7 @@ function openLoungeOverlay(opts) {
 			if (!canCloseWhileQueued()) {
 				showLoungeNotice(toLanguage(
 					"You are in a ranked lineup - leave it below before closing the lounge.",
-					"Vous êtes dans un effectif classé : quittez-le ci-dessous avant de fermer le lounge."
+					"Vous êtes dans un lobby classé : quittez-le ci-dessous avant de fermer le lounge."
 				));
 				return;
 			}

@@ -121,7 +121,7 @@ var editorTools = {
 	},
 	"aipoints": {
 		"init" : function(self) {
-			self.data = [{points:[],shortcuts:[],closed:false}];
+			self.data = [{points:[],shortcuts:[],closed:false,bill:false,redShell:false,blueShell:false}];
 		},
 		"resume" : function(self) {
 			var traject = +document.getElementById("traject").value;
@@ -320,11 +320,19 @@ var editorTools = {
 			payload.main.aiclosed = [];
 			payload.aipoints = [];
 			var cpuCount = 0, bbCount = 0;
+			var shellTypes = [];
 			for (var i=0;i<self.data.length;i++) {
 				var iData = self.data[i];
+				// Only the saved format combines the two shell flags.
+				if (iData.redShell && iData.blueShell)
+					shellTypes.push("both");
+				else if (iData.redShell)
+					shellTypes.push("red");
+				else if (iData.blueShell)
+					shellTypes.push("blue");
 				if (iData.bill)
 					bbCount++;
-				else
+				else if (!iData.redShell && !iData.blueShell)
 					cpuCount++;
 				payload.main.aiclosed.push(iData.closed ? 1:0);
 				payload.aipoints.push(polyToData(iData.points));
@@ -353,18 +361,30 @@ var editorTools = {
 					payload.aishortcuts[i] = nShortcuts;
 				}
 			}
-			if (bbCount) {
+			if (bbCount || shellTypes.length) {
 				payload.airoutesmeta = {
 					cpu: cpuCount,
 					bill: bbCount
 				};
+				if (shellTypes.length) {
+					payload.airoutesmeta.shell = shellTypes.length;
+					if (shellTypes.some(function(type) { return type !== "both"; }))
+						payload.airoutesmeta.shellTypes = shellTypes;
+				}
 			}
 		},
 		"restore" : function(self,payload) {
 			var meta = payload.airoutesmeta || {};
-			for (var i=0;i<payload.aipoints.length;i++) {
+			var routes = payload.aipoints;
+			var closed = payload.main.aiclosed || [];
+			if (routes[0] && routes[0].length && !Array.isArray(routes[0][0]))
+				routes = [routes];
+			var shellStart = routes.length - (meta.shell || 0);
+			var billEnd = meta.bill == null ? shellStart : meta.cpu + meta.bill;
+			self.data.length = routes.length;
+			for (var i=0;i<routes.length;i++) {
 				var shortcuts = [];
-				var points = dataToPoly(payload.aipoints[i]);
+				var points = dataToPoly(routes[i]);
 				if (payload.aishortcuts && payload.aishortcuts[i]) {
 					var aishortcuts = payload.aishortcuts[i];
 					var autoInc = 0;
@@ -387,28 +407,25 @@ var editorTools = {
 						}
 					}
 				}
-				self.data[i] = {closed:payload.main.aiclosed[i]==1,shortcuts:shortcuts,points:points};
-				if (i >= meta.cpu)
-					self.data[i].bill = true;
+				var shellType = i >= shellStart ? meta.shellTypes?.[i - shellStart] || "both" : null;
+				self.data[i] = {
+					closed: closed[i] == 1, shortcuts: shortcuts, points: points,
+					bill: i >= meta.cpu && i < billEnd,
+					redShell: shellType === "red" || shellType === "both",
+					blueShell: shellType === "blue" || shellType === "both"
+				};
 			}
 		},
 		"prerestore": function() {
 			initRouteSelector(document.getElementById("traject"),1);
 		},
 		"postrestore": function(self) {
-			var selfData = self.data;
-			var routeId = 0, wasBb = false;
+			var labels = getRouteLabels(self.data);
 			var $trajectSelector = document.getElementById("traject");
-			for (var i=1;i<selfData.length;i++) {
+			for (var i=1;i<labels.length;i++) {
 				var $trajectOption = document.createElement("option");
 				$trajectOption.value = i;
-				var isBb = selfData[i].bill;
-				routeId++;
-				if (isBb && !wasBb) {
-					routeId = 0;
-					wasBb = true;
-				}
-				$trajectOption.innerHTML = getRouteLabel(routeId, { isBb });
+				$trajectOption.textContent = labels[i];
 				$trajectSelector.insertBefore($trajectOption, $trajectSelector.lastChild);
 			}
 		},

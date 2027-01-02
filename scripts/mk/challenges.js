@@ -179,6 +179,7 @@ function challengeSucceeded(challenge) {
 	if (clSelected == challenge) {
 		clSelected = undefined;
 		clHud = {};
+		holdChallengeCountdown(challenge);
 	}
 	if ("pending_completion" === challenge.status)
 		challenge.status = "pending_publication";
@@ -503,6 +504,7 @@ function focusOnChallengeClose() {
 window.closeChallengePopup = function(id) {
 	var challengePopup = document.getElementById("challenge-popup-"+id);
 	if (challengePopup) {
+		releaseChallengeCountdown(id);
 		if (clHud && (Object.keys(clHud).length === 0) && oChallengeCpts.firstChild)
 			oChallengeCpts.innerHTML = "";
 		var opacity = 1;
@@ -703,6 +705,41 @@ function handleChallengeEvents() {
 			challengeHandleFail();
 	}
 	challengeCheck("each_frame");
+}
+function setChallengeCountdown(seconds, reachedIsSuccess) {
+	var countdown = clLocalVars.countdown;
+	if (countdown && (countdown.seconds <= seconds))
+		return;
+	clLocalVars.countdown = {seconds: seconds, reachedIsSuccess: reachedIsSuccess};
+}
+function holdChallengeCountdown(challenge) {
+	if (clLocalVars.countdown)
+		clLocalVars.countdown.held = {timeMS: getActualGameTimeMS(), challengeId: challenge.id};
+}
+function releaseChallengeCountdown(challengeId) {
+	var countdown = clLocalVars.countdown;
+	if (countdown && countdown.held && (countdown.held.challengeId == challengeId)) {
+		delete countdown.held;
+		showRaceTimer(getActualGameTimeMS());
+	}
+}
+function getChallengeCountdown(timeMS) {
+	var countdown = clLocalVars.countdown;
+	if (!countdown || (course == "CM") || (strPlayer.length > 1))
+		return null;
+	if (countdown.held)
+		timeMS = Math.min(timeMS, countdown.held.timeMS);
+	var limitMS = Math.round(countdown.seconds*1000);
+	var res = {timeLeftMS: Math.max(limitMS-timeMS, 0)};
+	if (countdown.reachedIsSuccess) {
+		if ((timeMS >= limitMS) && !clSelectionFail)
+			res.state = "reached";
+	}
+	else if (timeMS > limitMS)
+		res.state = "expired";
+	if (!clSelected && !countdown.held && (res.state !== "reached"))
+		return null;
+	return res;
 }
 function hasChallenges() {
 	for (var type in challenges) {

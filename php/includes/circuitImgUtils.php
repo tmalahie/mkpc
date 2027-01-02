@@ -17,9 +17,30 @@ function getRefCircuitImg($circuitImg,$baseCircuitImg) {
     }
     return $circuitImg;
 }
+function getLargestCircuitImgSize($circuitImg) {
+    $w = $circuitImg->w;
+    $h = $circuitImg->h;
+    if (isset($circuitImg->lapOverrides)) {
+        foreach ($circuitImg->lapOverrides as $lapImg) {
+            // An override that reuses the image of another one has no size
+            if (isset($lapImg->w)) {
+                $w = max($w, $lapImg->w);
+                $h = max($h, $lapImg->h);
+            }
+        }
+    }
+    return array('w' => $w, 'h' => $h);
+}
 function deleteCircuitFile($circuitImg) {
     if ($circuitImg->local)
         @unlink(CIRCUIT_BASE_PATH.$circuitImg->url);
+}
+function deleteCircuitFiles($circuitImg) {
+    deleteCircuitFile($circuitImg);
+    if (isset($circuitImg->lapOverrides)) {
+        foreach ($circuitImg->lapOverrides as $lapOverride)
+            deleteCircuitFile($lapOverride);
+    }
 }
 function getCircuitExt(&$path, $default='png') {
     $fileType = @mime_content_type($path);

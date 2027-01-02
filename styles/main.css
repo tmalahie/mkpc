@@ -980,9 +980,13 @@ a img {
 	background-color: #FDC;
 }
 
-/* The ranked ladder paints each row in the player's rank colour instead of the striping. */
+/* The ranked ladder paints each row in the player's rank colour, striped with a second shade of it. */
 #top10 tr.top10_rank:nth-child(n) {
 	background-color: var(--rank-bg);
+}
+
+#top10 tr.top10_rank:nth-child(2n+3) {
+	background-color: var(--rank-bg-stripe);
 }
 
 #top10 tr.top10_rank:nth-child(n) * {
@@ -1377,8 +1381,10 @@ footer a {
 }
 
 .ranking_current .ranking_list_game {
+	display: table;
+	margin: 0 auto 1em;
+	padding-left: 1em;
 	text-align: left;
-	margin-top: 0;
 	font-size: 0.9em;
 }
 
@@ -1387,10 +1393,6 @@ footer a {
 	top: -1px;
 	padding: 2px 8px;
 	font-size: 0.75em;
-}
-
-.ranking_list_lounge {
-	margin-left: 35px;
 }
 
 .ranking_activeplayernb {
@@ -1554,6 +1556,15 @@ footer a {
 
 #vs_sub .ranking_badge span {
 	color: white;
+}
+
+#vs_sub .ranking_badge_live {
+	background-color: #06F;
+}
+
+#vs_sub .ranking_badge + .ranking_badge_live {
+	margin-left: -3px;
+	z-index: 0;
 }
 
 #final_call_to_action {

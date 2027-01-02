@@ -412,6 +412,40 @@ test('an absence is charged on top of the rating the bot earned', async ({ page 
 		 WHERE mp.\`match\` = ? ORDER BY mp.final_position`, [match.id]);
 	expect(struck.map(r => r.strike_reason)).toEqual([null, null, null, 'disconnect']);
 	expect(struck.map(r => r.strikes)).toEqual([0, 0, 0, 1]);
+
+	// the profile's match list tells the result apart from the penalty, as Lorenzi does
+	const mine = async (player: number) => {
+		await page.goto('/lounge.php?tab=leaderboard&player=' + player);
+		const cell = page.locator('.lounge-match-mine').first();
+		await expect(cell).toBeVisible();
+		return cell;
+	};
+	const absent = await mine(players[3]);
+	await expect(absent.locator('.lounge-delta')).toHaveText('-41');
+	await expect(absent.locator('.lounge-results-penalty')).toHaveText('(-25)');
+	const present = await mine(players[0]);
+	await expect(present.locator('.lounge-delta')).toHaveText('+41');
+	await expect(present.locator('.lounge-results-penalty')).toHaveCount(0);
+
+	// and so do the profile's stats, as Lorenzi counts them: what was charged on top of a
+	// mogi neither makes it a loss nor is part of its biggest gain or loss
+	const stats = async (player: number) =>
+		(await (await page.request.post('/api/lounge/player.php', { form: { player: String(player) } })).json()).player.stats;
+	expect(await stats(players[3])).toMatchObject({ max_loss: -41 });
+	const editor = (form: Record<string, string>) =>
+		page.request.post('/api/lounge/edit-match.php', { form: { match: String(match.id), ...form } }).then(r => r.json());
+	const { text } = await editor({ action: 'load' });
+	expect((await editor({ action: 'save', text, ['adjust_' + players[0]]: '-60' })).saved).toBe(true);
+	const [charged]: any = await sql(
+		`SELECT p.wins, mp.mmr_after - mp.mmr_before AS moved FROM mklounge_players p
+		 JOIN mklounge_match_players mp ON mp.player = p.player AND mp.\`match\` = ?
+		 WHERE p.player = ? AND p.season = 1`, [match.id, players[0]]);
+	expect(Number(charged.moved)).toBeLessThan(0);
+	expect(charged.wins).toBe(1);
+	expect(await stats(players[0])).toMatchObject({ max_gain: 41, max_loss: 0 });
+	const adjusted = await mine(players[0]);
+	await expect(adjusted.locator('.lounge-delta')).toHaveText('+41');
+	await expect(adjusted.locator('.lounge-results-adjust.is-down')).toHaveText('(-60)');
 });
 
 // The rule is a flat count - "plus de 4 courses ratees" - not a share of the mogi. Staff
@@ -696,8 +730,6 @@ test('editing a table recalculates every mogi played since', async ({ page }) =>
 		'LoungeMatchDelete ' + first, 'LoungeMatchDelete ' + second]) {
 		const [logged]: any = await sql(`SELECT id FROM mklogs WHERE log = ?`, [log]);
 		expect(logged).toBeTruthy();
-		await sql(`DELETE FROM mklogsnapshots WHERE log = ?`, [logged.id]);
-		await sql(`DELETE FROM mklogs WHERE id = ?`, [logged.id]);
 	}
 
 	// and it is only theirs to do
@@ -1253,7 +1285,8 @@ test('ratings are shown with their fraction dropped, as Lorenzi shows them', asy
 		expect(entry(winner)).toMatchObject({ mmr: 820, peak_mmr: 820 });
 		expect(entry(winner).stats).toMatchObject({ max_mmr: 820, max_gain: 8 });
 		expect(entry(loser)).toMatchObject({ mmr: 651 });
-		expect(entry(loser).stats).toMatchObject({ min_mmr: 651, max_loss: -49 });
+		// the biggest loss is the mogi's own result, without the penalty charged on top
+		expect(entry(loser).stats).toMatchObject({ min_mmr: 651, max_loss: -24 });
 
 		const profile = await (await page.request.post('/api/lounge/player.php', { form: { player: String(winner) } })).json();
 		expect(profile.player).toMatchObject({ mmr: 820, history: [812, 820] });
@@ -1551,7 +1584,7 @@ test('a strike expires after a month and no longer counts towards a ban', async 
 
 	// a fourth strike would ban at three if the expired ones still counted
 	await login(page);
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '2' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'add_strikes', count: '1' } });
 	const [notBanned]: any = await sql(`SELECT banned_until, strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
 	expect(notBanned.banned_until).toBeNull();
 	expect(notBanned.strikes).toBe(2);
@@ -1563,7 +1596,7 @@ test('a strike expires after a month and no longer counts towards a ban', async 
 	await expect(page.locator('.lounge-strikes-table tr[data-strike]')).toHaveCount(2);
 
 	// the third one that counts bans, and clears only the ones that counted
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '3' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'add_strikes', count: '1' } });
 	const [banned]: any = await sql(`SELECT banned_until, strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
 	expect(banned.banned_until).not.toBeNull();
 	expect(banned.strikes).toBe(0);
@@ -1593,7 +1626,7 @@ test('staff add and lift strikes by hand', async ({ page }) => {
 	const strikes = () => sql(
 		`SELECT id, reason, added_by, cleared_reason FROM mklounge_strikes WHERE player = ? ORDER BY id`, [player]);
 
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '2' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'add_strikes', count: '2' } });
 	const added: any[] = await strikes();
 	expect(added.map(r => [r.reason, r.added_by, r.cleared_reason])).toEqual([['staff', me.id, null], ['staff', me.id, null]]);
 
@@ -1602,18 +1635,17 @@ test('staff add and lift strikes by hand', async ({ page }) => {
 	await page.locator('form:has(#player) input[type="submit"]').click();
 	const listed = page.locator('.lounge-strikes-table tr[data-strike]');
 	await expect(listed).toHaveCount(2);
-	await expect(listed.first()).toContainText(/added by a moderator|ajouté par un modérateur/);
+	await expect(listed.first()).toContainText(/not specified|non précisée/);
 	await page.locator(`.lounge-strikes-table tr[data-strike="${added[0].id}"] input[type="submit"]`).click();
 	await expect(listed).toHaveCount(1);
 	expect((await strikes()).map((r: any) => r.cleared_reason)).toEqual(['staff', null]);
 	const [state]: any = await sql(`SELECT strikes FROM mklounge_players WHERE player = ? AND season = 1`, [player]);
 	expect(state.strikes).toBe(1);
 
-	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'strikes', strikes: '0' } });
+	await page.request.post('/admin-lounge.php', { form: { player: nom, action: 'lift_all_strikes' } });
 	expect((await strikes()).map((r: any) => r.cleared_reason)).toEqual(['staff', 'staff']);
 	const logs: any[] = await sql(`SELECT log FROM mklogs WHERE log LIKE ? ORDER BY id`, [`LoungeStrikes ${player} %`]);
 	expect(logs.map(r => r.log)).toEqual([`LoungeStrikes ${player} 2`, `LoungeStrikes ${player} 1`, `LoungeStrikes ${player} 0`]);
-	await sql(`DELETE FROM mklogs WHERE log LIKE ?`, [`LoungeStrikes ${player} %`]);
 });
 
 // A lineup left waiting in the room for players who never come used to stay on "waiting for
@@ -1637,6 +1669,6 @@ test('a mogi voided before its first race sends the players waiting in the room 
 
 	// and the page it is sent to says it was voided and that it cost this player nothing
 	await page.goto('/lounge.php?key=' + key);
-	await expect(page.locator('.lounge-voided-mine')).toHaveText(/nothing|rien/);
+	await expect(page.locator('.lounge-voided-mine')).toHaveText(/No impact on your MMR|Aucun impact sur votre MMR/);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id = ?`, [players[0]]);
 });

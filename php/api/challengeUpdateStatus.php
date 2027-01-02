@@ -49,7 +49,7 @@ if (isset($_POST['challenge']) && isset($_POST['status'])) {
 								$newStatus = 'confirmation_required';
 						}
 						if ('pending_moderation' === $newStatus) {
-							mysql_query('UPDATE `mkchallenges` SET status="pending_moderation",date=NULL WHERE id="'. $challengeId .'"');
+							mysql_query('UPDATE `mkchallenges` SET status="pending_moderation",date=NULL WHERE id="'. $challengeId .'" AND status="pending_publication"');
 							recordPublisher('mkchallenges', $challengeId, $id);
 						}
 					}

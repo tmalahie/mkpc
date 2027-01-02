@@ -3,9 +3,32 @@ var $speedometers = [], $speedometerVals = [];
 var oLapTimeDiv;
 
 function showTimer(timeMS) {
-	var tps = timeStr(timeMS);
-	for (var i=0;i<strPlayer.length;i++)
-		timerElements[i].textContent = tps;
+	setTimerDisplay(timeStr(timeMS));
+}
+function showRaceTimer(timeMS) {
+	var countdown = getChallengeCountdown(timeMS);
+	if (!countdown) {
+		showTimer(timeMS);
+		return;
+	}
+	setTimerDisplay(timeStr(countdown.timeLeftMS), countdown.state);
+}
+function showElapsedTimerAfterCountdown() {
+	var timeMS = getActualGameTimeMS();
+	if (getChallengeCountdown(timeMS))
+		showTimer(timeMS);
+}
+var timerStateClasses = {
+	"expired": "timer-expired",
+	"reached": "timer-reached"
+};
+function setTimerDisplay(tps, state) {
+	for (var i=0;i<strPlayer.length;i++) {
+		var oTemps = timerElements[i];
+		oTemps.textContent = tps;
+		for (var key in timerStateClasses)
+			oTemps.classList.toggle(timerStateClasses[key], key === state);
+	}
 }
 
 var tripleItemsBase = {

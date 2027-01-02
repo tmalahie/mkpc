@@ -13,6 +13,7 @@ if (!$id) {
 }
 require_once('../includes/getRights.php');
 require_once('../includes/utils-logs.php');
+require_once('../includes/utils-awards.php');
 if (!hasRight('organizer')) {
 	echo "Vous n'&ecirc;tes pas animateur";
 	mysql_close();
@@ -20,7 +21,7 @@ if (!hasRight('organizer')) {
 }
 $editting = isset($_GET['user']) && isset($_GET['award']);
 if ($editting) {
-	$awarded = mysql_fetch_array(mysql_query('SELECT j.nom,a.user,a.award,a.value FROM mkawarded a INNER JOIN mkjoueurs j ON a.user=j.id WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"'));
+	$awarded = mysql_fetch_array(mysql_query('SELECT j.nom,a.user,a.award,a.value_en,a.value_fr FROM mkawarded a INNER JOIN mkjoueurs j ON a.user=j.id WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"'));
 	if (!$awarded) {
 		echo 'Award not found';
 		exit;
@@ -28,32 +29,31 @@ if ($editting) {
 }
 else
 	$awarded = array();
-if (isset($_POST['nom']) && isset($_POST['award']) && isset($_POST['value'])) {
+if (isset($_POST['nom']) && isset($_POST['award']) && isset($_POST['value_en']) && isset($_POST['value_fr'])) {
 	$getMember = mysql_fetch_array(mysql_query('SELECT id FROM `mkjoueurs` WHERE nom="'. $_POST['nom'] .'"'));
 	$getAward = mysql_fetch_array(mysql_query('SELECT id FROM `mkawards` WHERE id="'. $_POST['award'] .'"'));
 	if ($getMember && $getAward) {
 		if ($editting) {
-			$formerAwarded = snapshotQuery('SELECT user,award,value FROM mkawarded WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"');
-			mysql_query('UPDATE mkawarded SET user="'. $getMember['id'] .'",award="'. $getAward['id'] .'",value="'. $_POST['value'] .'" WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"');
+			$formerAwarded = snapshotQuery('SELECT user,award,value_en,value_fr FROM mkawarded WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"');
+			mysql_query('UPDATE mkawarded SET user="'. $getMember['id'] .'",award="'. $getAward['id'] .'",value_en="'. $_POST['value_en'] .'",value_fr="'. $_POST['value_fr'] .'" WHERE user="'. $_GET['user'] .'" AND award="'. $_GET['award'] .'"');
 			insertLog($id, 'EAwarded '. $getMember['id'] .' '. $getAward['id'], array(
 				'type' => 'awarded',
 				'member' => snapshotMember($getMember['id']),
-				'award' => snapshotQuery('SELECT id,name FROM mkawards WHERE id="'. $getAward['id'] .'"'),
+				'award' => snapshotQuery('SELECT id,name_en,name_fr FROM mkawards WHERE id="'. $getAward['id'] .'"'),
 				'before' => $formerAwarded,
-				'after' => snapshotQuery('SELECT user,award,value FROM mkawarded WHERE user="'. $getMember['id'] .'" AND award="'. $getAward['id'] .'"')
+				'after' => snapshotQuery('SELECT user,award,value_en,value_fr FROM mkawarded WHERE user="'. $getMember['id'] .'" AND award="'. $getAward['id'] .'"')
 			));
 			header('location: awards.php?awarded-edited');
 		}
 		else {
-			mysql_query('INSERT INTO mkawarded VALUES('.$getMember['id'].',"'. $getAward['id'] .'","'. $_POST['value'] .'")');
+			mysql_query('INSERT INTO mkawarded SET user="'. $getMember['id'] .'",award="'. $getAward['id'] .'",value_en="'. $_POST['value_en'] .'",value_fr="'. $_POST['value_fr'] .'"');
 			mysql_query('INSERT INTO `mknotifs` SET type="award", user="'. $getMember['id'] .'", link="'. $getAward['id'] .'"');
-			$grantedAward = snapshotQuery('SELECT value FROM mkawarded WHERE user="'. $getMember['id'] .'" AND award="'. $getAward['id'] .'"');
-			insertLog($id, 'CAwarded '. $getMember['id'] .' '. $getAward['id'], array(
+			$grantedAward = snapshotQuery('SELECT value_en,value_fr FROM mkawarded WHERE user="'. $getMember['id'] .'" AND award="'. $getAward['id'] .'"');
+			insertLog($id, 'CAwarded '. $getMember['id'] .' '. $getAward['id'], array_merge(array(
 				'type' => 'awarded',
 				'member' => snapshotMember($getMember['id']),
-				'award' => snapshotQuery('SELECT id,name FROM mkawards WHERE id="'. $getAward['id'] .'"'),
-				'value' => $grantedAward ? $grantedAward['value'] : null
-			));
+				'award' => snapshotQuery('SELECT id,name_en,name_fr FROM mkawards WHERE id="'. $getAward['id'] .'"')
+			), $grantedAward ? $grantedAward : array()));
 			header('location: awards.php?awarded-created');
 		}
 	}
@@ -117,20 +117,28 @@ include('../includes/menu.php');
 				<td>
 					<select name="award">
 						<?php
-						$awards = mysql_query('SELECT id,name FROM `mkawards` ORDER BY ordering DESC');
+						$awards = mysql_query('SELECT id,'. awardTextSql('name') .' AS name FROM `mkawards` ORDER BY ordering DESC');
 						$selectedAward = isset($awarded['award']) ? $awarded['award']:null;
 						while ($award = mysql_fetch_array($awards))
-							echo '<option value="'.$award['id'].'"'. (($award['id']===$selectedAward)?' selected="selected"':'') .'>'.$award['name'].'</option>';
+							echo '<option value="'.$award['id'].'"'. (($award['id']===$selectedAward)?' selected="selected"':'') .'>'.htmlspecialchars($award['name']).'</option>';
 						?>
 					</select>
 				</td>
 			</tr>
 			<tr>
 				<td class="ligne">
-					<label for="value"><?php echo $language ? 'Award(s)':'Récompense(s)'; ?></label>
+					<label for="value_en"><?php echo $language ? 'Award(s) EN':'Récompense(s) EN'; ?></label>
 				</td>
 				<td>
-					<input type="text" name="value" id="value" value="<?php if (isset($awarded['value'])) echo htmlspecialchars($awarded['value']); ?>" placeholder="Meilleur coureur, Joueur de l'année" />
+					<input type="text" name="value_en" id="value_en" value="<?php if (isset($awarded['value_en'])) echo htmlspecialchars($awarded['value_en']); ?>" placeholder="Best racer, Player of the year" list="titles_en" autocomplete="off" />
+				</td>
+			</tr>
+			<tr>
+				<td class="ligne">
+					<label for="value_fr"><?php echo $language ? 'Award(s) FR':'Récompense(s) FR'; ?></label>
+				</td>
+				<td>
+					<input type="text" name="value_fr" id="value_fr" value="<?php if (isset($awarded['value_fr'])) echo htmlspecialchars($awarded['value_fr']); ?>" placeholder="Meilleur coureur, Joueur de l'année" list="titles_fr" autocomplete="off" />
 				</td>
 			</tr>
 			<tr>
@@ -139,6 +147,18 @@ include('../includes/menu.php');
 				</td>
 			</tr>
 		</table>
+		<?php
+		$titles = array();
+		$getTitles = mysql_query('SELECT value_en,value_fr FROM mkawarded WHERE value_en!="" AND value_fr!="" GROUP BY value_en,value_fr ORDER BY MAX(award) DESC,COUNT(*) DESC');
+		while ($title = mysql_fetch_array($getTitles))
+			$titles[] = array('en' => $title['value_en'], 'fr' => $title['value_fr']);
+		foreach (array('en', 'fr') as $titleLanguage) {
+			echo '<datalist id="titles_'. $titleLanguage .'">';
+			foreach (array_unique(array_column($titles, $titleLanguage)) as $title)
+				echo '<option value="'. htmlspecialchars($title) .'"></option>';
+			echo '</datalist>';
+		}
+		?>
 		<p class="forumButtons">
 			<a href="awards.php"><?php echo $language ? 'Back to awards list':'Retour à la liste des récompenses'; ?></a><br />
 			<a href="forum.php"><?php echo $language ? 'Back to the forum':'Retour au forum'; ?></a><br />
@@ -157,6 +177,21 @@ autocompletePlayer('#nom', {
 		preventSubmit(event);
 	}
 });
+var titles = <?php echo json_encode($titles, JSON_HEX_TAG); ?>;
+function autofillTranslation(from, to) {
+	var $from = document.getElementById("value_"+ from);
+	var $to = document.getElementById("value_"+ to);
+	$from.addEventListener("change", function() {
+		for (var i=0;i<titles.length;i++) {
+			if (titles[i][from] === $from.value) {
+				$to.value = titles[i][to];
+				return;
+			}
+		}
+	});
+}
+autofillTranslation("en", "fr");
+autofillTranslation("fr", "en");
 </script>
 <?php
 mysql_close();

@@ -202,28 +202,12 @@ function copyShape(data) {
 }
 function pasteShape(e,selfData,point) {
 	var clipboardContent = editorClipboard.content;
-	switch (clipboardContent.type) {
-	case "rectangle":
-		clipboardContent.x = Math.floor(point.x - clipboardContent.w/2);
-		clipboardContent.y = Math.floor(point.y - clipboardContent.h/2);
-		break;
-	case "polygon":
-		var polygonCenter = getPolygonCenter(clipboardContent.points);
-		for (var i=0;i<clipboardContent.points.length;i++) {
-			var iPoint = clipboardContent.points[i];
-			iPoint.x += point.x - polygonCenter.x;
-			iPoint.y += point.y - polygonCenter.y;
-		}
-		break;
-	case "circle":
+	if (clipboardContent.type === "box") {
 		clipboardContent.x = point.x;
 		clipboardContent.y = point.y;
-		break;
-	case "box":
-		clipboardContent.x = point.x;
-		clipboardContent.y = point.y;
-		break;
 	}
+	else
+		shapeTypes[clipboardContent.type].centerOn(clipboardContent,point);
 	clipboardContent.pastedFrom = e;
 	storeHistoryData(editorTools[currentMode].data);
 	selfData.push(clipboardContent);
@@ -236,20 +220,10 @@ function handlePaste(shape,data,extra,options) {
 		var newOptions = Object.assign({ autoMoveFrom: extra.pastedFrom }, options);
 		clearTimeout(editorPasteHandler);
 		editorPasteHandler = setTimeout(function() {
-			switch (data.type) {
-			case "rectangle":
-				moveRectangle(shape,data, newOptions);
-				break;
-			case "polygon":
-				movePolygon(shape,data, newOptions);
-				break;
-			case "circle":
-				moveCircle(shape,data, newOptions);
-				break;
-			case "box":
+			if (data.type === "box")
 				moveBox(shape,data,data, newOptions);
-				break;
-			}
+			else
+				moveShape(data.type, shape,data, newOptions);
 		});
 	}
 }
@@ -345,7 +319,7 @@ function resizeRectangle(rectangle,data,options) {
 									nData.theta = data.theta;
 							}
 							absolutizeData(nData, options);
-							setRectangleBounds(rectangle,nData);
+							previewShape("rectangle", rectangle,nData, options);
 							if (options.cp)
 								rectangle.reposition(nData);
 						}
@@ -400,15 +374,34 @@ function createBubble(bubbleX,bubbleY, bubbleR) {
 	return bubble;
 }
 function moveRectangle(rectangle,data,options) {
+	moveShape("rectangle", rectangle,data,options);
+}
+function movePolygon(polygon,data,options) {
+	moveShape("polygon", polygon,data,options);
+}
+function moveCircle(circle,data,options) {
+	moveShape("circle", circle,data,options);
+}
+// Shows a shape as it would be if the current gesture ended now. By default its element is
+// updated. The tools that are drawn from their state define on_drag instead, and need no element.
+function previewShape(type, elt,nData, options) {
+	if (options.on_drag)
+		options.on_drag(nData);
+	else
+		drawShape(type, elt,nData);
+}
+function moveShape(type, elt,data,options) {
 	options = options||{};
+	var shapeType = shapeTypes[type];
 	var mask = createMask();
 	mask.classList.add("mask-dark");
-	var screenCoords = getScreenCoords(data);
+	var screenCoords = getScreenCoords(shapeType.boundingBox(data));
+	var border = (type === "rectangle") ? zoomLevel : 0;
 	var fakeRectangle = document.createElement("div");
 	fakeRectangle.style.left = screenCoords.x +"px";
 	fakeRectangle.style.top = screenCoords.y +"px";
-	fakeRectangle.style.width = (screenCoords.w+zoomLevel) +"px";
-	fakeRectangle.style.height = (screenCoords.h+zoomLevel) +"px";
+	fakeRectangle.style.width = (screenCoords.w+border) +"px";
+	fakeRectangle.style.height = (screenCoords.h+border) +"px";
 	if (options.cp && data.theta) {
 		fakeRectangle.style.transform = "rotate("+data.theta+"rad)";
 		fakeRectangle.style.transformOrigin = "center center";
@@ -417,24 +410,24 @@ function moveRectangle(rectangle,data,options) {
 	fakeRectangle.onclick = function(e) {
 		e.stopPropagation();
 		var aX = e.pageX, aY = e.pageY;
-		var nData = deepCopy(data);
+		var moved, nData;
 		mask.classList.remove("mask-dark");
-		function moveRect(e) {
-			var nX = e.pageX, nY = e.pageY;
-			var diffX = Math.round((nX-aX)/zoomLevel);
-			var diffY = Math.round((nY-aY)/zoomLevel);
-			nData.x = data.x + diffX;
-			nData.y = data.y + diffY;
-			capRectangle(nData, options);
-			setRectangleBounds(rectangle,nData);
+		// Until the shape is dropped data is left as it was
+		function drag(e) {
+			var diffX = Math.round((e.pageX-aX)/zoomLevel);
+			var diffY = Math.round((e.pageY-aY)/zoomLevel);
+			moved = shapeType.translate(data,diffX,diffY,imgSize,options);
+			nData = Object.assign({}, data, moved);
+			previewShape(type, elt,nData, options);
 			if (options.cp)
-				rectangle.reposition(nData);
+				elt.reposition(nData);
 		}
-		function stopMoveRect(e) {
+		function drop(e) {
 			e.stopPropagation();
 			$toolbox.classList.remove("hiddenbox");
-			moveRect(e);
-			if (!options.autoMoveFrom)
+			drag(e);
+			// The paste is already in the history. Circles add a step anyway, as they always did
+			if (!options.autoMoveFrom || type === "circle")
 				storeHistoryData(editorTools[currentMode].data);
 			if (options.on_end_move)
 				options.on_end_move();
@@ -442,64 +435,13 @@ function moveRectangle(rectangle,data,options) {
 			if (options.on_apply)
 				apply = options.on_apply(nData);
 			if (false !== apply)
-				applyObject(data,nData);
-			mask.removeEventListener("mousemove", moveRect);
-			mask.removeEventListener("mouseup", stopMoveRect);
+				Object.assign(data, moved);
+			mask.removeEventListener("mousemove", drag);
+			mask.removeEventListener("mouseup", drop);
 			mask.defaultClose();
 		}
-		mask.addEventListener("mousemove", moveRect);
-		mask.addEventListener("mouseup", stopMoveRect);
-		mask.close = function(){};
-		$toolbox.classList.add("hiddenbox");
-		if (options.on_start_move)
-			options.on_start_move();
-	};
-	mask.appendChild(fakeRectangle);
-	handleMoveOnPaste(fakeRectangle, options);
-}
-function moveCircle(circle,data,options) {
-	options = options||{};
-	var mask = createMask();
-	mask.classList.add("mask-dark");
-	var screenCoords = getScreenCoords({x:data.x-data.r,y:data.y-data.r,w:data.r*2,h:data.r*2});
-	var fakeRectangle = document.createElement("div");
-	fakeRectangle.style.left = screenCoords.x +"px";
-	fakeRectangle.style.top = screenCoords.y +"px";
-	fakeRectangle.style.width = screenCoords.w +"px";
-	fakeRectangle.style.height = screenCoords.h +"px";
-	fakeRectangle.style.cursor = "move";
-	fakeRectangle.onclick = function(e) {
-		e.stopPropagation();
-		var aX = e.pageX, aY = e.pageY;
-		var nData = deepCopy(data);
-		mask.classList.remove("mask-dark");
-		function moveCirc(e) {
-			var nX = e.pageX, nY = e.pageY;
-			var diffX = Math.round((nX-aX)/zoomLevel);
-			var diffY = Math.round((nY-aY)/zoomLevel);
-			nData.x = data.x + diffX;
-			nData.y = data.y + diffY;
-			capCircle(nData);
-			setCircleBounds(circle,nData);
-		}
-		function stopMoveCirc(e) {
-			e.stopPropagation();
-			$toolbox.classList.remove("hiddenbox");
-			moveCirc(e);
-			storeHistoryData(editorTools[currentMode].data);
-			if (options.on_end_move)
-				options.on_end_move();
-			var apply;
-			if (options.on_apply)
-				apply = options.on_apply(nData);
-			if (false !== apply)
-				applyObject(data,nData);
-			mask.removeEventListener("mousemove", moveCirc);
-			mask.removeEventListener("mouseup", stopMoveCirc);
-			mask.defaultClose();
-		}
-		mask.addEventListener("mousemove", moveCirc);
-		mask.addEventListener("mouseup", stopMoveCirc);
+		mask.addEventListener("mousemove", drag);
+		mask.addEventListener("mouseup", drop);
 		mask.close = function(){};
 		$toolbox.classList.add("hiddenbox");
 		if (options.on_start_move)
@@ -636,6 +578,9 @@ function moveNode(node,data,lines) {
 }
 function editPolygon(polygon,data,options) {
 	options = options||{};
+	function drawPoints(nPoints) {
+		previewShape("polygon", polygon,{type:"polygon",points:nPoints}, options);
+	}
 	var mask = createMask();
 	mask.classList.add("mask-dark");
 	var fakeSvg = document.createElementNS(SVG, "svg");
@@ -662,13 +607,13 @@ function editPolygon(polygon,data,options) {
 				var aPoint = getEditorCoordsRounded({x:aX,y:aY});
 				var nPoints = deepCopy(data.points);
 				nPoints.splice(i+1,0, aPoint);
-				setPolygonPoints(polygon,nPoints,true);
+				drawPoints(nPoints);
 				setNodePos(editorTool.state.point,aPoint);
 				function movePoint(e) {
 					var nX = e.pageX, nY = e.pageY;
 					var nPoint = getEditorCoordsRounded({x:nX,y:nY});
 					applyObject(aPoint,nPoint);
-					setPolygonPoints(polygon,nPoints,true);
+					drawPoints(nPoints);
 					setNodePos(editorTool.state.point,nPoint);
 				}
 				function stopMovePoint(e) {
@@ -709,13 +654,13 @@ function editPolygon(polygon,data,options) {
 				var aPoint = getEditorCoordsRounded({x:aX,y:aY});
 				var nPoints = deepCopy(data.points);
 				nPoints[i] = aPoint;
-				setPolygonPoints(polygon,nPoints,true);
+				drawPoints(nPoints);
 				setNodePos(editorTool.state.point,aPoint);
 				function movePoint(e) {
 					var nX = e.pageX, nY = e.pageY;
 					var nPoint = getEditorCoordsRounded({x:nX,y:nY});
 					applyObject(aPoint,nPoint);
-					setPolygonPoints(polygon,nPoints,true);
+					drawPoints(nPoints);
 					setNodePos(editorTool.state.point,nPoint);
 				}
 				function stopMovePoint(e) {
@@ -753,11 +698,11 @@ function editPolygon(polygon,data,options) {
 						var nPoints = deepCopy(data.points);
 						nPoints.splice(i,1);
 						var apply;
+						drawPoints(nPoints);
 						if (options.on_apply)
 							apply = options.on_apply(Object.assign({}, data, { points: nPoints }));
 						if (false !== apply)
 							data.points = nPoints;
-						setPolygonPoints(polygon,nPoints,true);
 						mask.defaultClose();
 					},
 					disabled: (data.points.length <= 3)
@@ -768,81 +713,6 @@ function editPolygon(polygon,data,options) {
 		})(i);
 	}
 	mask.appendChild(fakeSvg);
-}
-function movePolygon(polygon,data,options) {
-	options = options||{};
-	var mask = createMask();
-	mask.classList.add("mask-dark");
-	var screenCoords = getScreenCoordsExact(data);
-	var minX = data.points[0].x, maxX = minX, minY = data.points[0].y, maxY = minY;
-	for (var i=1;i<data.points.length;i++) {
-		var iData = data.points[i];
-		if (iData.x < minX)
-			minX = iData.x;
-		else if (iData.x > maxX)
-			maxX = iData.x;
-		if (iData.y < minY)
-			minY = iData.y;
-		else if (iData.y > maxY)
-			maxY = iData.y;
-	}
-	var rData = {x:minX,y:minY, w:(maxX-minX), h:(maxY-minY)};
-	var screenCoords = getScreenCoords(rData);
-	var fakeRectangle = document.createElement("div");
-	fakeRectangle.style.left = screenCoords.x +"px";
-	fakeRectangle.style.top = screenCoords.y +"px";
-	fakeRectangle.style.width = screenCoords.w +"px";
-	fakeRectangle.style.height = screenCoords.h +"px";
-	fakeRectangle.style.cursor = "move";
-	fakeRectangle.onclick = function(e) {
-		e.stopPropagation();
-		var aX = e.pageX, aY = e.pageY;
-		var nData = deepCopy(rData);
-		nData.w--;
-		nData.h--;
-		var nPoints = deepCopy(data.points);
-		mask.classList.remove("mask-dark");
-		function movePoly(e) {
-			var nX = e.pageX, nY = e.pageY;
-			var diffX = Math.round((nX-aX)/zoomLevel);
-			var diffY = Math.round((nY-aY)/zoomLevel);
-			nData.x = rData.x + diffX;
-			nData.y = rData.y + diffY;
-			capRectangle(nData);
-			diffX = nData.x-rData.x;
-			diffY = nData.y-rData.y;
-			for (var i=0;i<data.points.length;i++) {
-				nPoints[i].x = data.points[i].x + diffX;
-				nPoints[i].y = data.points[i].y + diffY;
-			}
-			setPolygonPoints(polygon,nPoints,true);
-		}
-		function stopMovePoly(e) {
-			e.stopPropagation();
-			$toolbox.classList.remove("hiddenbox");
-			movePoly(e);
-			if (!options.autoMoveFrom)
-				storeHistoryData(editorTools[currentMode].data);
-			if (options.on_end_move)
-				options.on_end_move();
-			var apply;
-			if (options.on_apply)
-				apply = options.on_apply(Object.assign({}, data, { points: nPoints }));
-			if (false !== apply)
-				data.points = nPoints;
-			mask.removeEventListener("mousemove", movePoly);
-			mask.removeEventListener("mouseup", stopMovePoly);
-			mask.defaultClose();
-		}
-		mask.addEventListener("mousemove", movePoly);
-		mask.addEventListener("mouseup", stopMovePoly);
-		mask.close = function(){};
-		$toolbox.classList.add("hiddenbox");
-		if (options.on_start_move)
-			options.on_start_move();
-	};
-	mask.appendChild(fakeRectangle);
-	handleMoveOnPaste(fakeRectangle, options);
 }
 function moveArrow(arrow,origin,dir,options) {
 	options = options||{};
@@ -1271,30 +1141,6 @@ function capPointExact(point) {
 	else if (point.y >= imgSize.h) point.y = imgSize.h-0.25;
 	return point;
 }
-function capRectangle(rectangle, options) {
-	options = options || {};
-	switch (options.cap) {
-	case "bounds":
-		if (rectangle.x <= -rectangle.w) rectangle.x = -rectangle.w;
-		else if (rectangle.x >= imgSize.w) rectangle.x = imgSize.w-1;
-		if (rectangle.y <= -rectangle.h) rectangle.y = -rectangle.h;
-		else if (rectangle.y >= imgSize.h) rectangle.y = imgSize.h-1;
-		break;
-	default:
-		if (rectangle.x < 0) rectangle.x = 0;
-		else if (rectangle.x > (imgSize.w-rectangle.w)) rectangle.x = imgSize.w-rectangle.w-1;
-		if (rectangle.y < 0) rectangle.y = 0;
-		else if (rectangle.y > (imgSize.h-rectangle.h)) rectangle.y = imgSize.h-rectangle.h-1;
-	}
-	return rectangle;
-}
-function capCircle(circle) {
-	if (circle.x < circle.r) circle.x = circle.r;
-	else if (circle.x >= (imgSize.w-circle.r)) circle.x = imgSize.w-circle.r-1;
-	if (circle.y < 0) circle.y = 0;
-	else if (circle.y > (imgSize.h-circle.r)) circle.y = imgSize.h-circle.r-1;
-	return circle;
-}
 function capBox(box) {
 	return capPoint(box);
 }
@@ -1365,8 +1211,7 @@ function createCircle(point,append) {
 	return res;
 }
 function setCircleBounds(circle,data) {
-	setCirclePos(circle,data);
-	circle.setAttribute("r", data.r);
+	drawShape("circle", circle,data);
 }
 function createRectangle(point,append) {
 	var res = document.createElementNS(SVG, "rect");
@@ -1723,15 +1568,19 @@ function addZoomListener(elt, callback) {
 	elt.onzoom = callback;
 	elt.onzoom();
 }
-function startPolygonBuilder(self,point, options) {
-	options = options || {};
-	options.min_points = options.min_points || 3;
+function createPolygonOutline() {
 	var polygon = document.createElementNS(SVG, "polyline");
-	polygon.setAttribute("class", "path");
 	addZoomListener(polygon, function() {
 		this.setAttribute("stroke-width", 4/zoomLevel);
 	});
 	$editor.appendChild(polygon);
+	return polygon;
+}
+function startPolygonBuilder(self,point, options) {
+	options = options || {};
+	options.min_points = options.min_points || 3;
+	var polygon = createPolygonOutline();
+	polygon.classList.add("path");
 	self.state.nodes = [];
 	if (options.closed !== false) {
 		self.state.nodes.push(createPolygonNode(point));
@@ -1873,7 +1722,7 @@ function initRouteSelector($traject,nbRoutes) {
 	for (var i=0;i<nbRoutes;i++) {
 		var $trajectOption = document.createElement("option");
 		$trajectOption.value = i;
-		$trajectOption.innerHTML = getRouteLabel(i);
+		$trajectOption.innerHTML = getRouteName() + " " + (i+1);
 		$traject.appendChild($trajectOption);
 	}
 	var $trajectOption = document.createElement("option");
@@ -1883,6 +1732,9 @@ function initRouteSelector($traject,nbRoutes) {
 	$traject.appendChild($trajectOption);
 	$traject.selectedIndex = 0;
 }
+function routeFlags(route) {
+	return {bill: !!route.bill, redShell: !!route.redShell, blueShell: !!route.blueShell};
+}
 function initRouteBuilder(self,data,traject) {
 	self.state.point = createCircle({x:-1,y:-1,r:0.5});
 	self.state.point.classList.add("noclick");
@@ -1891,8 +1743,8 @@ function initRouteBuilder(self,data,traject) {
 	data[traject] = {points:[],closed:false};
 	self.state.data = data[traject];
 	if (oldData) {
-		if (oldData.bill)
-			data[traject].bill = true;
+		if (self === editorTools.aipoints)
+			Object.assign(data[traject], routeFlags(oldData));
 		for (var i=0;i<oldData.points.length;i++)
 			self.click(self,oldData.points[i],{});
 		if (oldData.closed)
@@ -1999,13 +1851,199 @@ function appendCircleBuilder(self,point) {
 	delete self.state.options;
 	options.on_apply(circle,data,point);
 }
-function getRectData(origin,point) {
-	return {
-		x:Math.min(point.x,origin.x),
-		y:Math.min(point.y,origin.y),
-		w:Math.abs(point.x-origin.x),
-		h:Math.abs(point.y-origin.y)
+// Tools drawn from their state (walls, off-road). An action never touches the elements of the
+// shapes: it changes the state below, then calls renderShapes(), which updates what is on screen.
+// - get_shapes(self): the shapes on screen. It is the part of self.data that is being edited
+// - self.state.preview: {shape, geometry, dragged}, the shape being moved, resized or edited,
+//   and where it would be if it was dropped now
+// - self.state.views: what renderShapes() has drawn. Only used by renderShapes()
+// These tools can also define:
+// - get_label(shape): a text shown at the center of the shape when it is hovered
+// - get_menu(self,shape): items added to the menu of the shape
+function renderShapes(self) {
+	var shapes = self.get_shapes(self);
+	var preview = self.state.preview;
+	var lastViews = self.state.views || new Map();
+	var views = new Map();
+	for (var i=0;i<shapes.length;i++) {
+		var shape = shapes[i];
+		var view = lastViews.get(shape) || createShapeView(self,shape);
+		renderShapeView(self,view, (preview && preview.shape === shape) ? preview : null);
+		views.set(shape,view);
+	}
+	lastViews.forEach(function(view,shape) {
+		if (!views.has(shape))
+			removeShapeView(view);
+	});
+	self.state.views = views;
+}
+function createShapeView(self,shape) {
+	var view = {shape: shape, elt: createShape(shape)};
+	view.elt.oncontextmenu = function(e) {
+		return showContextOnElt(e,view.elt, getShapeMenu(self,shape));
 	};
+	if (self.get_label) {
+		view.label = createShapeLabel();
+		view.elt.onmouseover = function() {
+			view.label.style.display = "";
+		};
+		view.elt.onmouseout = function() {
+			view.label.style.display = "none";
+		};
+	}
+	return view;
+}
+function renderShapeView(self,view,preview) {
+	var shape = view.shape;
+	setAttributes(view.elt, shapeTypes[shape.type].attributes(preview ? preview.geometry : shape));
+	if (view.label) {
+		var center = shapeTypes[shape.type].center(shape);
+		setAttributes(view.label, {x:center.x,y:center.y+2});
+		var text = String(self.get_label(shape));
+		if (view.label.textContent !== text)
+			view.label.textContent = text;
+		view.label.style.visibility = (preview && preview.dragged) ? "hidden" : "";
+	}
+}
+function removeShapeView(view) {
+	$editor.removeChild(view.elt);
+	if (view.label)
+		$editor.removeChild(view.label);
+}
+function createShapeLabel() {
+	var label = document.createElementNS(SVG, "text");
+	label.setAttribute("class", "dark noclick");
+	label.setAttribute("font-size", 15);
+	label.setAttribute("text-anchor", "middle");
+	label.setAttribute("dominant-baseline", "middle");
+	label.style.display = "none";
+	$editor.appendChild(label);
+	return label;
+}
+function getShapeMenu(self,shape) {
+	var isPolygon = (shape.type === "polygon");
+	var gestureOptions = getShapeGestureOptions(self,shape);
+	return [{
+		text: isPolygon ? (language ? "Edit":"Modifier") : (language ? "Resize":"Redimensionner"),
+		click: function() {
+			if (isPolygon)
+				editPolygon(null,shape, gestureOptions);
+			else
+				resizeRectangle(null,shape, gestureOptions);
+		}
+	}, {
+		text: (language ? "Move":"Déplacer"),
+		click: function() {
+			moveShape(shape.type, null,shape, gestureOptions);
+		}
+	}, {
+		text: (language ? "Copy":"Copier"),
+		click: function() {
+			copyShape(shape);
+		}
+	}].concat(self.get_menu ? self.get_menu(self,shape) : [], {
+		text: (language ? "Delete":"Supprimer"),
+		click: function() {
+			storeHistoryData(self.data);
+			removeFromArray(self.get_shapes(self),shape);
+			renderShapes(self);
+		}
+	});
+}
+// Makes moveShape(), resizeRectangle() and editPolygon() work on the state
+function getShapeGestureOptions(self,shape) {
+	return {
+		on_start_move: function() {
+			self.state.preview = {shape:shape,geometry:shape,dragged:true};
+			renderShapes(self);
+		},
+		on_drag: function(nData) {
+			var dragged = !!self.state.preview && self.state.preview.dragged;
+			self.state.preview = {shape:shape,geometry:nData,dragged:dragged};
+			renderShapes(self);
+		},
+		on_apply: function(nData) {
+			Object.assign(shape, shapeTypes[shape.type].geometry(nData));
+			delete self.state.preview;
+			renderShapes(self);
+			return false;
+		}
+	};
+}
+function clickShapeBuilder(self,point,extra) {
+	// The outline that was being drawn makes way for the shape
+	function addShape(outline,data) {
+		$editor.removeChild(outline);
+		self.get_shapes(self).push(data);
+		renderShapes(self);
+	}
+	switch (self.state.shape) {
+	case "rectangle":
+		if (self.state.rectangle)
+			appendRectangleBuilder(self,point);
+		else if (!extra.oob)
+			startRectangleBuilder(self,point, {on_apply:addShape});
+		break;
+	case "polygon":
+		if (self.state.polygon)
+			appendPolygonBuilder(self,point);
+		else if (!extra.oob) {
+			startPolygonBuilder(self,point, {
+				on_apply: function(outline,points) {
+					addShape(outline,{type:"polygon",points:points});
+				}
+			});
+		}
+		break;
+	}
+}
+function moveShapeBuilder(self,point) {
+	switch (self.state.shape) {
+	case "rectangle":
+		moveRectangleBuilder(self,point);
+		break;
+	case "polygon":
+		movePolygonBuilder(self,point);
+		break;
+	}
+}
+// Adds existing shapes to get_shapes() and draws them. Each one is a step in the history, as if
+// it had just been drawn: undoing right after opening a tool removes its last shape.
+// on_resume(shape,iData) restores the fields that are not part of the geometry
+function resumeShapes(self,shapes,on_resume) {
+	var pasted;
+	for (var i=0;i<shapes.length;i++) {
+		var iData = shapes[i];
+		self.state.shape = iData.type;
+		var extra = getExtraForResume(iData);
+		if (!canDrawShape(iData)) continue;
+		storeHistoryData(self.data);
+		var shape = shapeTypes[iData.type].geometry(iData);
+		self.get_shapes(self).push(shape);
+		if (on_resume)
+			on_resume(shape,iData);
+		if (extra.pastedFrom)
+			pasted = {shape:shape,extra:extra};
+		// Hidden if another shape was being drawn
+		$toolbox.classList.remove("hiddenbox");
+	}
+	renderShapes(self);
+	if (pasted)
+		handlePaste(null,pasted.shape,pasted.extra, getShapeGestureOptions(self,pasted.shape));
+}
+function canDrawShape(data) {
+	return (data.type === "rectangle") || (data.type === "polygon" && data.points.length >= 3);
+}
+function createShape(data) {
+	var elt;
+	if (data.type === "polygon") {
+		elt = createPolygonOutline();
+		elt.setAttribute("stroke-width", 1);
+	}
+	else
+		elt = createRectangle(data);
+	drawShape(data.type, elt,data);
+	return elt;
 }
 function getRectDataCp(origin,point) {
 	var point2 = deepCopy(point);
@@ -2035,7 +2073,7 @@ function absolutizeData(data, options) {
 	switch (options.cap) {
 	case "bounds":
 		nData = getRectData(origin,point);
-		capRectangle(nData,options);
+		capRectangle(nData,imgSize,options);
 		break;
 	default:
 		origin = capPoint(origin);
@@ -2061,35 +2099,14 @@ function setRectanglePos(rectangle,data) {
 	rectangle.setAttribute("x", data.x);
 	rectangle.setAttribute("y", data.y);
 }
-function setRectangleSize(rectangle,data) {
-	rectangle.setAttribute("width", 1+data.w);
-	rectangle.setAttribute("height", 1+data.h);
-}
 function setRectangleBounds(rectangle,data) {
-	setRectanglePos(rectangle,data);
-	setRectangleSize(rectangle,data);
+	drawShape("rectangle", rectangle,data);
 }
 function createPolygon(data,append) {
 	var res = document.createElementNS(SVG, "polyline");
 	setPolygonPoints(res,data,true);
 	if (append !== false)
 		$editor.appendChild(res);
-	return res;
-}
-function getPolygonCenter(points) {
-	var res = {x:0,y:0};
-	for (var i=0;i<points.length;i++) {
-		res.x += points[i].x;
-		res.y += points[i].y;
-	}
-	res.x = Math.round(res.x/points.length);
-	res.y = Math.round(res.y/points.length);
-	return res;
-}
-function getPolygonRelativeCenter(points) {
-	var res = getPolygonCenter(points);
-	res.x -= points[0].x;
-	res.y -= points[0].y;
 	return res;
 }
 function movePolygonRelativeCenter(polygon,points,point,center) {
@@ -2100,12 +2117,17 @@ function movePolygonRelativeCenter(polygon,points,point,center) {
 	setPolygonPoints(polygon,points,true);
 }
 function setPolygonPoints(polygon,data,closed) {
-	var res = "";
-	for (var i=0;i<data.length;i++)
-		res += (i?",":"") + data[i].x+","+data[i].y;
-	if (closed)
-		res += ","+data[0].x+","+data[0].y;
-	polygon.setAttribute("points", res);
+	polygon.setAttribute("points", getPolylinePoints(data,closed));
+}
+function drawShape(type, elt,data) {
+	setAttributes(elt, shapeTypes[type].attributes(data));
+}
+function setAttributes(elt,attributes) {
+	for (var name in attributes) {
+		var value = String(attributes[name]);
+		if (elt.getAttribute(name) !== value)
+			elt.setAttribute(name, value);
+	}
 }
 function createPolyline(self,points, options) {
 	options = options || {};
@@ -2435,253 +2457,6 @@ function removeFromArray(arr,elt) {
 	}
 	return false;
 }
-function rotateDir(data,orientation) {
-	for (var i=0;i<orientation;i+=90) {
-		var nX = -data.y, nY = data.x;
-		data.x = nX;
-		data.y = nY;
-	}
-}
-function rotateNullableDir(data,orientation) {
-	if (data)
-		return rotateDir(data,orientation);
-}
-function rotatePoint(data,screenData,orientation) {
-	var sW = screenData.w, sH = screenData.h;
-	for (var i=0;i<orientation;i+=90) {
-		var nX = sH-data.y, nY = data.x;
-		data.x = nX;
-		data.y = nY;
-		var aW = sW;
-		sW = sH;
-		sH = aW;
-	}
-	return data;
-}
-function rotatePointCustom(data,orientation) {
-	var theta = orientation*Math.PI/2;
-	var cosTheta = Math.cos(theta), sinTheta = Math.sin(theta);
-	var dX = data.x, dY = data.y;
-	data.x = dX*cosTheta + dY*sinTheta;
-	data.y = dY*cosTheta - dX*sinTheta;
-	return data;
-}
-function rotateNullablePoint(data,screenData,orientation) {
-	if (data)
-		return rotatePoint(data,screenData,orientation);
-}
-function rotateRectangle(data,screenData,orientation) {
-	var sW = screenData.w, sH = screenData.h;
-	for (var i=0;i<orientation;i+=90) {
-		var nX = sH-data.h-data.y, nY = data.x, nW = data.h, nH = data.w;
-		data.x = nX;
-		data.y = nY;
-		data.w = nW;
-		data.h = nH;
-		var aW = sW;
-		sW = sH;
-		sH = aW;
-	}
-	return data;
-}
-function rotateRect(data,screenData,orientation) {
-	return rotateRectangle(data,{w:screenData.w-1,h:screenData.h-1},orientation);
-}
-function rotatePoly(data,screenData,orientation) {
-	for (var i=0;i<data.length;i++)
-		rotatePoint(data[i],screenData,orientation);
-	return data;
-}
-function rotateCircle(data,screenData,orientation) {
-	return rotatePoint(data,screenData,orientation);
-}
-function rotateShape(data,screenData,orientation) {
-	switch (data.type) {
-	case "rectangle":
-		return rotateRect(data, screenData,orientation);
-	case "polygon":
-		return rotatePoly(data.points, screenData,orientation);
-	case "circle":
-		return rotateCircle(data, screenData,orientation);
-	}
-}
-function rotateBox(data,screenData,orientation) {
-	rotatePoint(data,screenData,orientation);
-	if (data.w && data.h && (orientation%90)) {
-		var w = data.w;
-		data.w = data.h;
-		data.h = w;
-	}
-	return data;
-}
-function flipDir(data,axis) {
-	data[axis.coord] = -data[axis.coord];
-	return data;
-}
-function flipNullableDir(data,axis) {
-	if (data)
-		return flipDir(data,axis);
-}
-function flipPoint(data,screenData,axis) {
-	data[axis.coord] = screenData[axis.size]-data[axis.coord];
-	return data;
-}
-function flipNullablePoint(data,screenData,axis) {
-	if (data)
-		return flipPoint(data,screenData,axis);
-}
-function flipRectangle(data,screenData,axis) {
-	data[axis.coord] = screenData[axis.size]-data[axis.size]-data[axis.coord];
-	return data;
-}
-function flipRect(data,screenData,axis) {
-	return flipRectangle(data,{w:screenData.w-1,h:screenData.h-1},axis);
-}
-function flipPoly(data,screenData,axis) {
-	for (var i=0;i<data.length;i++)
-		flipPoint(data[i],screenData,axis);
-	return data;
-}
-function flipCircle(data,screenData,axis) {
-	return flipPoint(data,screenData,axis);
-}
-function flipShape(data,screenData,axis) {
-	switch (data.type) {
-	case "rectangle":
-		return flipRect(data, screenData,axis);
-	case "polygon":
-		return flipPoly(data.points, screenData,axis);
-	case "circle":
-		return flipCircle(data, screenData,axis);
-	}
-}
-function flipBox(data,screenData,axis) {
-	return flipPoint(data,screenData,axis);
-}
-function pointToData(point) {
-	return [point.x,point.y];
-}
-function dataToPoint(data) {
-	return {x:data[0],y:data[1]};
-}
-function nullablePointToData(point) {
-	if (point)
-		return pointToData(point);
-	return [-1,-1];
-}
-function dataToNullablePoint(data) {
-	if (data[0] == -1 && data[1] == -1)
-		return undefined;
-	return dataToPoint(data);
-}
-function rectToData(rect) {
-	return [rect.x,rect.y,rect.w,rect.h];
-}
-function dataToRect(data) {
-	return {x:data[0],y:data[1],w:data[2],h:data[3]};
-}
-function polyToData(poly) {
-	var res = [];
-	for (var i=0;i<poly.length;i++)
-		res.push(pointToData(poly[i]));
-	return res;
-}
-function dataToPoly(data) {
-	var res = [];
-	for (var i=0;i<data.length;i++)
-		res.push(dataToPoint(data[i]));
-	return res;
-}
-function circleToData(circle) {
-	return [circle.x,circle.y,circle.r];
-}
-function dataToCirc(data) {
-	return {x:data[0],y:data[1],r:data[2]};
-}
-function shapeToData(data) {
-	switch (data.type) {
-	case "rectangle":
-		return rectToData(data);
-	case "polygon":
-		return polyToData(data.points);
-	case "circle":
-		return circleToData(data);
-	}
-}
-function dataToShape(data) {
-	var res;
-	if ("number" === typeof(data[0])) {
-		if (data.length < 4) {
-			res = dataToCirc(data);
-			res.type = "circle";
-		}
-		else {
-			res = dataToRect(data);
-			res.type = "rectangle";
-		}
-	}
-	else {
-		res = {
-			type: "polygon",
-			points: dataToPoly(data)
-		};
-	}
-	return res;
-}
-function rescaleDir(data, scale) {
-	rescalePoint(data, scale);
-}
-function rescaleNullableDir(data, scale) {
-	if (data)
-		rescaleDir(data, scale);
-}
-function rescalePoint(data, scale) {
-	data.x = Math.round(data.x*scale.x);
-	data.y = Math.round(data.y*scale.y);
-}
-function rescaleNullablePoint(data, scale) {
-	if (data)
-		rescalePoint(data, scale);
-}
-function rescaleRect(data, scale) {
-	data.w = Math.round((data.x+data.w+1)*scale.x);
-	data.h = Math.round((data.y+data.h+1)*scale.y);
-	data.x = Math.round(data.x*scale.x);
-	data.y = Math.round(data.y*scale.y);
-	data.w -= data.x+1;
-	data.h -= data.y+1;
-}
-function rescalePoly(data, scale) {
-	for (var i=0;i<data.length;i++) {
-		var iData = data[i];
-		iData.x = Math.round(iData.x*scale.x);
-		iData.y = Math.round(iData.y*scale.y);
-	}
-}
-function rescaleCircle(data, scale) {
-	data.x = Math.round(data.x*scale.x);
-	data.y = Math.round(data.y*scale.y);
-	data.r = Math.round(data.r*Math.sqrt(scale.x*scale.y));
-}
-function rescaleShape(data, scale) {
-	switch (data.type) {
-	case "rectangle":
-		rescaleRect(data, scale);
-		break;
-	case "polygon":
-		rescalePoly(data.points, scale);
-		break;
-	case "circle":
-		rescaleCircle(data, scale);
-	}
-}
-function rescaleBox(data, scale) {
-	rescalePoint(data, scale);
-	if (data.w != null)
-		data.w = Math.round(data.w*scale.x);
-	if (data.h != null)
-		data.h = Math.round(data.h*scale.y);
-}
 var hpTypes = ["herbe","eau","glace","choco"];
 function boostSizeChanged() {
 	var editorTool = editorTools[currentMode];
@@ -2732,6 +2507,11 @@ function getTrajectSelector(key) {
 			return document.getElementById("items-traject");
 	}
 }
+function isLastCpuRoute(routes, index) {
+	return routeGroup(routes[index]) === 0 && !routes.some(function(route, i) {
+		return i !== index && routeGroup(route) === 0;
+	});
+}
 function showTrajectOptions(key) {
 	var $trajectOptions = document.getElementById("traject-options");
 	document.body.removeChild($trajectOptions);
@@ -2759,9 +2539,11 @@ function showTrajectOptions(key) {
 	initTrajectOptions();
 	var minTrajects = 1;
 	if (key === 'items') minTrajects = 0;
-	var $links = $trajectOptions.querySelectorAll("#traject-menu a");
-	$links[1].style.display = (maxCp>1) ? "block":"none";
-	$links[2].style.display = (maxCp>minTrajects) ? "block":"none";
+	document.getElementById("traject-btn-copy").style.display = (maxCp>1) ? "block":"none";
+	document.getElementById("traject-btn-remove").style.display = (maxCp>minTrajects) ? "block":"none";
+	var $editType = document.getElementById("traject-edit-type");
+	if ($editType)
+		$editType.style.display = key === "aipoints" && !isLastCpuRoute(trajectData, editorTool.state.traject) ? "block" : "none";
 	getTrajectSelector(key).selectedIndex = editorTool.state.traject;
 }
 function closeTrajectOptions() {
@@ -2771,7 +2553,7 @@ function closeTrajectOptions() {
 		$mask.close();
 }
 var pendingTrajectCallback = null;
-function showTrajectAdd() {
+function showTrajectAdd(editType) {
 	var key = document.getElementById("traject-options").dataset.key;
 	document.getElementById("traject-menu").style.display = "none";
 	document.getElementById("traject-more").style.display = "block";
@@ -2795,59 +2577,69 @@ function showTrajectAdd() {
 		return;
 	}
 	if (!isBattle) {
-		switch (key) {
-		case "aipoints":
+		var isAi = key === "aipoints";
+		var current = isAi && allCp[editorTool.state.traject] || {};
+		document.getElementById("traject-source").hidden = !!editType;
+		document.getElementById("traject-add-title").hidden = !!editType;
+		document.getElementById("traject-edit-title").hidden = !editType;
+		document.getElementById("traject-advanced-options").style.display = isAi ? "" : "none";
+		document.getElementById("traject-bill").checked = !!current.bill;
+		document.getElementById("traject-red-shell").checked = current.redShell;
+		document.getElementById("traject-blue-shell").checked = current.blueShell;
+		if (isAi)
 			$trajectList.selectedIndex = editorTool.state.traject+1;
-			document.getElementById("traject-advanced-options").style.display = "";
-			document.getElementById("traject-bill").checked = !!allCp[editorTool.state.traject].bill;
-			break;
-		default:
-			document.getElementById("traject-advanced-options").style.display = "none";
-			document.getElementById("traject-bill").checked = false;
-		}
 	}
+}
+// Keep the Bullet Bill and shell groups contiguous, with shared routes in their overlap.
+function routeGroup(route) {
+	var hasShell = route.redShell || route.blueShell;
+	if (route.bill) return hasShell ? 2 : 1;
+	return hasShell ? 3 : 0;
 }
 function addTraject() {
 	var key = document.getElementById("traject-options").dataset.key;
-	var $trajectList = document.getElementById("traject-more-list");
-	var trajectVal = +$trajectList.value;
 	var editorTool = editorTools[currentMode];
 	var trajectData = getTrajectData(editorTool,key);
-	var maxCp = trajectData.length;
-	var $trajectBill = document.getElementById("traject-bill");
-	var isBb = $trajectBill && $trajectBill.checked;
+	var isAi = key === "aipoints" && !isBattle;
+	var editType = isAi && document.getElementById("traject-source").hidden;
+	var source = +document.getElementById("traject-more-list").value;
+	var flags = isAi && {
+		bill: document.getElementById("traject-bill").checked,
+		redShell: document.getElementById("traject-red-shell").checked,
+		blueShell: document.getElementById("traject-blue-shell").checked
+	};
 	var newTraject;
-	if (trajectVal != -1)
-		newTraject = deepCopy(trajectData[trajectVal]);
+	if (editType) {
+		var current = trajectData[editorTool.state.traject];
+		if (current.bill === flags.bill && current.redShell === flags.redShell && current.blueShell === flags.blueShell) {
+			closeTrajectOptions();
+			return;
+		}
+		newTraject = trajectData.splice(editorTool.state.traject,1)[0];
+	}
+	else if (source !== -1)
+		newTraject = deepCopy(trajectData[source]);
 	else
 		newTraject = { points:[], closed:false };
-	var newTrajectIndex, routeId;
-	if (isBb) {
-		newTraject.bill = true;
-		newTrajectIndex = trajectData.length;
-		routeId = trajectData.filter(function(traject) {
-			return traject.bill;
-		}).length;
-	}
-	else {
-		delete newTraject.bill;
-		newTrajectIndex = trajectData.findLastIndex(function(traject) {
-			return !traject.bill;
+
+	var newTrajectIndex = trajectData.length;
+	if (isAi) {
+		Object.assign(newTraject, flags);
+		newTrajectIndex = trajectData.findIndex(function(route) {
+			return routeGroup(route) > routeGroup(newTraject);
 		});
 		if (newTrajectIndex === -1)
 			newTrajectIndex = trajectData.length;
-		else
-			newTrajectIndex++;
-		routeId = newTrajectIndex;
 	}
 	trajectData.splice(newTrajectIndex,0,newTraject);
 	var $trajectSelector = getTrajectSelector(key);
-	var $trajectOption = document.createElement("option");
-	$trajectOption.value = newTrajectIndex;
-	$trajectOption.innerHTML = getRouteLabel(routeId, { isBb });
-	for (var i=newTrajectIndex;i<maxCp;i++)
-		$trajectSelector.childNodes[i].value = i+1;
-	$trajectSelector.insertBefore($trajectOption, $trajectSelector.childNodes[newTrajectIndex]);
+	if (!editType)
+		$trajectSelector.insertBefore(document.createElement("option"), $trajectSelector.lastChild);
+	var routeLabels = getRouteLabels(trajectData);
+	for (var i=0;i<routeLabels.length;i++) {
+		$trajectSelector.options[i].value = i;
+		$trajectSelector.options[i].textContent = routeLabels[i];
+	}
 	$trajectSelector.selectedIndex = newTrajectIndex;
 	if (pendingTrajectCallback) {
 		var cb = pendingTrajectCallback;
@@ -2891,9 +2683,10 @@ function copyTraject() {
 		var key = document.getElementById("traject-options").dataset.key;
 		var editorTool = editorTools[currentMode];
 		var trajectData = getTrajectData(editorTool,key);
-		var isBb = trajectData[m2].bill;
+		var destination = trajectData[m2];
 		trajectData[m2] = deepCopy(trajectData[m1]);
-		trajectData[m2].bill = isBb;
+		if (key === "aipoints")
+			Object.assign(trajectData[m2], routeFlags(destination));
 		selectMode(currentMode);
 		changes = true;
 	}
@@ -2912,9 +2705,12 @@ function showTrajectRemove() {
 		var $iTraject = document.createElement("option");
 		$iTraject.value = i;
 		$iTraject.innerHTML = routeLabels[i];
+		$iTraject.disabled = key === "aipoints" && isLastCpuRoute(allCp, i);
 		$trajectList.appendChild($iTraject);
 	}
 	$trajectList.selectedIndex = editorTool.state.traject;
+	if ($trajectList.selectedIndex >= 0 && $trajectList.options[$trajectList.selectedIndex].disabled)
+		$trajectList.selectedIndex = 1;
 }
 function removeTraject() {
 	var key = document.getElementById("traject-options").dataset.key;
@@ -2923,6 +2719,7 @@ function removeTraject() {
 	var editorTool = editorTools[currentMode];
 	var trajectData = getTrajectData(editorTool,key);
 	var maxCp = trajectData.length;
+	if (key === "aipoints" && isLastCpuRoute(trajectData, trajectVal)) return;
 	trajectData.splice(trajectVal,1);
 	switch (key) {
 	case "bus":
@@ -2968,25 +2765,27 @@ function removeTraject() {
 	closeTrajectOptions();
 	changes = true;
 }
-function getRouteLabel(i, opts) {
-	opts = opts || {};
-	if (opts.isBb)
-		return (language ? 'Bill':'Bill') +' '+ (i+1);
+function getRouteName(route) {
+	if (!route || (!route.bill && !route.redShell && !route.blueShell))
+		return language ? 'Route' : 'Trajet';
+	if (!route.redShell && !route.blueShell) return 'Bill';
+
+	var shell;
+	if (route.redShell && route.blueShell)
+		shell = language ? 'Shell' : 'Carapace';
+	else if (route.redShell)
+		shell = language ? 'Red' : 'Rouge';
 	else
-		return (language ? 'Route':'Trajet') +' '+ (i+1);
+		shell = language ? 'Blue' : 'Bleue';
+	return route.bill ? 'Bill + ' + shell : shell;
 }
 function getRouteLabels(aTrajects) {
-	var isBb = false, routeId = 0;
-	var routeLabels = [];
-	for (var i=0;i<aTrajects.length;i++) {
-		if (!isBb && aTrajects[i].bill) {
-			isBb = true;
-			routeId = 0;
-		}
-		routeLabels.push(getRouteLabel(routeId, { isBb }));
-		routeId++;
-	}
-	return routeLabels;
+	var counts = {};
+	return aTrajects.map(function(route) {
+		var name = getRouteName(route);
+		counts[name] = (counts[name] || 0) + 1;
+		return name + ' ' + counts[name];
+	});
 }
 function getLapOverrideLabel(lapId) {
 	var lapOverride = lapOverrides[lapId];
@@ -3905,7 +3704,28 @@ function loadZoneData(editorType,editorSource) {
 	var zoneMetaRaw = getZoneMetadataInput(editorSource).value;
 	var data = zoneDataRaw ? JSON.parse(zoneDataRaw) : [];
 	var meta = zoneMetaRaw ? JSON.parse(zoneMetaRaw) : {};
-	return { data: data, meta: meta };
+	return { data: data, meta: meta, images: getZoneEditorImages(editorSource) };
+}
+// The images that can be shown behind the zones. The base one has no src: the zone editor already has it
+function getZoneEditorImages(editorSource) {
+	var images = [{ label: language ? "Base track" : "Circuit de base" }];
+	for (var lapKey=1;lapKey<lapOverrides.length;lapKey++) {
+		var src = getOwnOverrideImgSrc(lapOverrides[lapKey]);
+		if (!src) continue;
+		images.push({
+			label: getLapOverrideLabel(lapKey),
+			src: src,
+			// The player leaves the override from its own image, but can enter it from any other
+			selected: (editorSource === "override_end") && (lapOverrides[lapKey] === editingLapOverride)
+		});
+	}
+	return images;
+}
+function getOwnOverrideImgSrc(lapOverride) {
+	if (!lapOverride.imgData) return null;
+	var overrideRef = lapOverride.imgData.data.overrideRef;
+	if (!overrideRef) return lapOverride.imgData.src;
+	return overrideRef.imgData ? overrideRef.imgData.src : null;
 }
 function showInteractionsHelp() {
 	alert(language ? "If checked, other players can't collide with you or hit you with items unless they are in same override as you." : "Si coché, les autres joueurs ne peuvent pas entrer en collision avec vous ou vous toucher avec des objets lorsqu'ils ne sont pas dans le même modificateur.");
@@ -4167,21 +3987,22 @@ function editLapOverride() {
 		closeLapOverrideOptions();
 		return;
 	}
+	var selectedOverride = lapOverrides[selectedLapOverride];
 	lapOverrides.splice(oldLapOverride, 1);
-	var newLapOverride = initLapOverride(opts, oldLapOverride);
-	if (oldLapOverride === selectedLapOverride)
+	var newLapOverride = initLapOverride(opts, (opts.time === undefined) ? oldLapOverride : undefined);
+	if (selectedOverride === editingLapOverride)
 		selectedLapOverride = newLapOverride;
-	else if (newLapOverride > selectedLapOverride && oldLapOverride < selectedLapOverride)
-		selectedLapOverride--;
-	else if (newLapOverride <= selectedLapOverride && oldLapOverride > selectedLapOverride)
-		selectedLapOverride++;
+	else
+		selectedLapOverride = lapOverrides.indexOf(selectedOverride);
 	swapLapOverride(editingLapOverride, newLapOverride);
 	applyLapOverrideSelector();
 	assignLapOverrideSettings(newLapOverride, opts);
 	closeLapOverrideOptions();
 	changes = true;
 }
+// The checkboxes hold positions in lapOverrides: read them before the list changes
 function assignLapOverrideOpts(opts) {
+	opts.interactions = getCheckedLapInteractions();
 	var $select = document.getElementById("lapoverride-laps-list");
 	var $checkbox = document.getElementById("lapoverride-checkpoints-check");
 	var $select2 = document.getElementById("lapoverride-checkpoints-list");
@@ -4334,25 +4155,31 @@ function copyLapOverride() {
 function assignLapOverrideSettings(lapId, opts) {
 	var lapOverride = lapOverrides[lapId];
 	lapOverride.requiredOverrides = opts.requiredOverrides;
-	var $checkbox = document.getElementById("lapoverride-interactions-check");
-	if (!$checkbox.checked) {
+	if (opts.interactions)
+		lapOverride.interactions = opts.interactions;
+	else
 		delete lapOverride.interactions;
-		return;
-	}
-	lapOverride.interactions = [];
+}
+function getCheckedLapInteractions() {
+	if (!document.getElementById("lapoverride-interactions-check").checked) return;
+	var interactions = [];
 	var $checkboxes = document.querySelectorAll('#lapoverride-interactions-list input[type="checkbox"]');
 	for (var i=0;i<$checkboxes.length;i++) {
 		if ($checkboxes[i].checked)
-			lapOverride.interactions.push(lapOverrides[$checkboxes[i].value]);
+			interactions.push(lapOverrides[$checkboxes[i].value]);
 	}
+	return interactions;
 }
 function removeLapOverride() {
 	var $select = document.getElementById("lapoverride-less-list");
-	var lapKey = $select.value;
-	if ((selectedLapOverride == lapKey) || (selectedLapOverride >= lapOverrides.length-1))
+	var lapKey = +$select.value;
+	if (selectedLapOverride === lapKey)
 		selectLapOverride(0);
+	var selectedOverride = lapOverrides[selectedLapOverride];
 	lapOverrides.splice(lapKey,1);
+	selectedLapOverride = lapOverrides.indexOf(selectedOverride);
 	applyLapOverrideSelector();
+	updateEditorImg();
 	closeLapOverrideOptions();
 	changes = true;
 }
@@ -4489,7 +4316,9 @@ function restoreLapOverride(newLapOverride) {
 		editorTool.data = nextSelectedData[key].data;
 	}
 }
-function initLapOverride(meta, oldLapOverride) {
+// Lap overrides always come first, sorted by lap. `position` is where to put any other one in the
+// list: without it, a time override is sorted by time and the others go last.
+function initLapOverride(meta, position) {
 	var newLapOverride = 0;
 	if (meta.lap !== undefined) {
 		while (newLapOverride < lapOverrides.length) {
@@ -4501,6 +4330,10 @@ function initLapOverride(meta, oldLapOverride) {
 			newLapOverride++;
 		}
 	}
+	else if (position !== undefined) {
+		var nbLapOverrides = lapOverrides.filter(function(lapOverride) { return lapOverride.lap !== undefined; }).length;
+		newLapOverride = Math.max(position, nbLapOverrides);
+	}
 	else if (meta.time !== undefined) {
 		while (newLapOverride < lapOverrides.length) {
 			var lapOverride = lapOverrides[newLapOverride];
@@ -4509,10 +4342,8 @@ function initLapOverride(meta, oldLapOverride) {
 			newLapOverride++;
 		}
 	}
-	else if (meta.zone !== undefined)
-		newLapOverride = (oldLapOverride === undefined) ? lapOverrides.length : oldLapOverride;
-	else if (meta.challenge !== undefined)
-		newLapOverride = (oldLapOverride === undefined) ? lapOverrides.length : oldLapOverride;
+	else
+		newLapOverride = lapOverrides.length;
 	lapOverrides.splice(newLapOverride, 0, {
 		lap: meta.lap,
 		checkpoint: meta.cp,
@@ -5219,8 +5050,10 @@ function selectHelpTab(mode) {
 function closeHelp() {
 	document.getElementById("mask-help").close();
 }
-function showBillBallHelp() {
-	alert(language ? "If checked, this route is specific to bullet bills. When a player uses a bullet bill item, it will follow this routes instead of the default ones" : "Si coché, ce trajet s'applique uniquement aux Bill Balls : Lorsqu'un joueur utilise un Bill Ball, il suivra ce trajet au lieu des trajets par défaut");
+function showItemRouteHelp(item, itemFr) {
+	alert(language
+		? "By default, " + item + " follow CPU routes. If you check this box on one or more routes, " + item + " follow only those routes."
+		: "Par défaut, " + itemFr + " suivent les trajets des ordis. Si vous cochez cette case pour un ou plusieurs trajets, " + itemFr + " suivent uniquement ces trajets.");
 }
 function showOffroadBillBoostHelp() {
 	alert(language ? "If checked, a Bullet Bill about to expire over this off-road has its duration extended, preventing the player from being affected by the off-road when the transformation ends." : "Si activé, un Bill Ball sur le point de terminer sur l'hors-piste prolonge sa durée, évitant ainsi au joueur de subir l'effet du hors-piste à la fin de la transformation.");
@@ -5732,15 +5565,16 @@ function restoreData(payload) {
 	if (!payload) return;
 	if (payload.lapOverrides) {
 		storeCurrentLapOverride();
-		var lapKeys = [];
+		// Indexed like the saved references: 0 is the base track, the overrides start at 1
+		var savedOverrides = [lapOverrides[0]];
 		for (var i=0;i<payload.lapOverrides.length;i++) {
 			var lapOverride = payload.lapOverrides[i];
 			var lapModes = lapOverride.meta.modes;
 			var lapOpts = Object.assign({
 				imgData: imgData.lapOverrides && imgData.lapOverrides[i+1],
 			}, lapOverride.meta);
-			var lapKey = initLapOverride(lapOpts);
-			lapKeys[i] = lapKey;
+			var lapKey = initLapOverride(lapOpts, lapOverrides.length);
+			savedOverrides.push(lapOverrides[lapKey]);
 			var lapModesData = lapOverrides[lapKey].modesData;
 			for (var j=0;j<lapModes.length;j++) {
 				var key = lapModes[j];
@@ -5761,28 +5595,27 @@ function restoreData(payload) {
 				var lapInteractionsData = [];
 				for (var j=0;j<lapInteractions.length;j++) {
 					var interactionId = lapInteractions[j];
-					lapInteractionsData.push(lapOverrides[interactionId]);
+					lapInteractionsData.push(savedOverrides[interactionId]);
 				}
-				var lapKey = lapKeys[i];
-				lapOverrides[lapKey].interactions = lapInteractionsData;
+				savedOverrides[i+1].interactions = lapInteractionsData;
 			}
 			var lapRequiredOverrides = lapOverride.meta.requiredOverrides;
 			if (lapRequiredOverrides) {
 				var lapRequiredOverridesData = [];
 				for (var j=0;j<lapRequiredOverrides.length;j++) {
 					var requiredOverrideId = lapRequiredOverrides[j];
-					lapRequiredOverridesData.push(lapOverrides[requiredOverrideId]);
+					lapRequiredOverridesData.push(savedOverrides[requiredOverrideId]);
 				}
-				var lapKey = lapKeys[i];
-				lapOverrides[lapKey].requiredOverrides = lapRequiredOverridesData;
+				savedOverrides[i+1].requiredOverrides = lapRequiredOverridesData;
 			}
 		}
 		for (var i=0;i<lapOverrides.length;i++) {
 			var imgOverride = lapOverrides[i].imgData;
 			if (imgOverride && imgOverride.data && (imgOverride.data.override != null)) {
+				var overrideRef = savedOverrides[imgOverride.data.override];
 				imgOverride.data = {
-					overrideKey: imgOverride.data.override,
-					overrideRef: lapOverrides[imgOverride.data.override]
+					overrideKey: lapOverrides.indexOf(overrideRef),
+					overrideRef: overrideRef
 				}
 			}
 		}
@@ -5852,203 +5685,50 @@ var commonTools = {
 			self.state.shape = "rectangle";
 			var data = self.data;
 			self.data = [];
-			for (var i=0;i<data.length;i++) {
-				var iData = data[i];
-				self.state.shape = iData.type;
-				var extra = getExtraForResume(iData);
-				var createdShape;
-				switch (iData.type) {
-				case "rectangle":
-					self.click(self,iData,extra);
-					createdShape = self.state.rectangle;
-					self.click(self,{x:iData.x+iData.w,y:iData.y+iData.h},extra);
-					break;
-				case "polygon":
-					for (var j=0;j<iData.points.length;j++)
-						self.click(self,iData.points[j],extra);
-					createdShape = self.state.polygon;
-					self.state.nodes[0].circle.onclick();
-					break;
-				}
-				if (createdShape && iData.z !== undefined)
-					createdShape.reheight(iData.z);
-			}
+			resumeShapes(self,data, function(wall,iData) {
+				if (iData.z !== undefined)
+					self._set_height(self,wall,iData.z);
+			});
 			replaceNodeType(self);
 			document.getElementById("walls-shape").setValue(self.state.shape);
 		},
-		"click" : function(self,point,extra) {
-			var selectedShape = self.state.shape;
-			switch (selectedShape) {
-			case "rectangle":
-				if (self.state.rectangle)
-					appendRectangleBuilder(self,point);
-				else {
-					if (!extra.oob) {
-						startRectangleBuilder(self,point, {
-							on_apply: function(rectangle,data) {
-								self.data.push(data);
-								setupShapeHeight(rectangle, data);
-								var moveOptions = {on_apply:rectangle.reposition,on_start_move:rectangle.text.hide,on_end_move:rectangle.text.show};
-								handlePaste(rectangle,data,extra,moveOptions);
-								addContextMenuEvent(rectangle,[{
-									text: (language ? "Resize":"Redimensionner"),
-									click: function() {
-										resizeRectangle(rectangle,data, moveOptions);
-									}
-								}, {
-									text: (language ? "Move":"Déplacer"),
-									click: function() {
-										moveRectangle(rectangle,data, moveOptions);
-									}
-								}, {
-									text: (language ? "Copy":"Copier"),
-									click: function() {
-										copyShape(data);
-									}
-								}, {
-									text: (language ? "Wall height...":"Hauteur mur..."),
-									click: function() {
-										rectangle.promptHeight();
-									}
-								}, {
-									text:(language ? "Delete":"Supprimer"),
-									click:function() {
-										$editor.removeChild(rectangle);
-										rectangle.text.remove();
-										storeHistoryData(self.data);
-										removeFromArray(self.data,data);
-									}
-								}]);
-							}
-						});
-					}
+		"get_shapes" : function(self) {
+			return self.data;
+		},
+		"get_label" : function(wall) {
+			return wall.z == null ? "" : wall.z;
+		},
+		"get_menu" : function(self,wall) {
+			return [{
+				text: (language ? "Wall height...":"Hauteur mur..."),
+				click: function() {
+					self._prompt_height(self,wall);
 				}
-				break;
-			case "polygon":
-				if (self.state.polygon)
-					appendPolygonBuilder(self,point);
-				else {
-					if (!extra.oob) {
-						startPolygonBuilder(self,point, {
-							on_apply: function(polygon,points) {
-								var data = {type:"polygon",points:points};
-								self.data.push(data);
-								polygon.setAttribute("stroke-width", 1);
-								setupShapeHeight(polygon, data);
-								function repositionPoly(nData) {
-									polygon.reposition(Object.assign({}, data, nData));
-								}
-								var moveOptions = {on_apply:repositionPoly,on_start_move:polygon.text.hide,on_end_move:polygon.text.show};
-								handlePaste(polygon,data,extra,moveOptions);
-								addContextMenuEvent(polygon, [{
-									text: (language ? "Edit":"Modifier"),
-									click: function() {
-										editPolygon(polygon,data, moveOptions);
-									}
-								}, {
-									text: (language ? "Move":"Déplacer"),
-									click: function() {
-										movePolygon(polygon,data, moveOptions);
-									}
-								}, {
-									text: (language ? "Copy":"Copier"),
-									click: function() {
-										copyShape(data);
-									}
-								}, {
-									text: (language ? "Wall height...":"Hauteur mur..."),
-									click: function() {
-										polygon.promptHeight();
-									}
-								}, {
-									text:(language ? "Delete":"Supprimer"),
-									click:function() {
-										$editor.removeChild(polygon);
-										polygon.text.remove();
-										storeHistoryData(self.data);
-										removeFromArray(self.data,data);
-									}
-								}]);
-							}
-						});
-					}
-				}
-				break;
+			}];
+		},
+		"_set_height" : function(self,wall,z) {
+			storeHistoryData(self.data);
+			if (z === "")
+				delete wall.z;
+			else
+				wall.z = z;
+		},
+		"_prompt_height" : function(self,wall) {
+			var defaultVal = 1;
+			var enteredVal = prompt(language ? "Enter value...":"Entrer une valeur...", wall.z || defaultVal);
+			if (enteredVal == null) return;
+			if (enteredVal !== "") {
+				enteredVal = +enteredVal;
+				if (enteredVal === defaultVal)
+					enteredVal = "";
 			}
-			function setupShapeHeight(shape, data) {
-				var hText = document.createElementNS(SVG, "text");
-				hText.setAttribute("class", "dark noclick");
-				hText.setAttribute("font-size", 15);
-				hText.setAttribute("text-anchor", "middle");
-				hText.setAttribute("dominant-baseline", "middle");
-				hText.style.display = "none";
-				shape.onmouseover = function() {
-					hText.style.display = "";
-				};
-				shape.onmouseout = function() {
-					hText.style.display = "none";
-				};
-				$editor.appendChild(hText);
-				hText.remove = function() {
-					$editor.removeChild(hText);
-				};
-				hText.show = function() {
-					hText.style.visibility = "";
-				};
-				hText.hide = function() {
-					hText.style.visibility = "hidden";
-				};
-				shape.text = hText;
-				shape.reheight = function(z) {
-					storeHistoryData(self.data);
-					if (z === "") {
-						delete data.z;
-						shape.reposition(data);
-					}
-					else {
-						data.z = z;
-						shape.reposition(data);
-					}
-				};
-				shape.reposition = function(data) {
-					switch (data.type) {
-					case "rectangle":
-						hText.setAttribute("x", data.x+data.w/2);
-						hText.setAttribute("y", data.y+data.h/2+2);
-						break;
-					case "polygon":
-						var polygonCenter = getPolygonCenter(data.points);
-						hText.setAttribute("x", polygonCenter.x);
-						hText.setAttribute("y", polygonCenter.y+2);
-						break;
-					}
-					hText.innerHTML = data.z == null ? "" : data.z;
-				};
-				shape.promptHeight = function() {
-					var defaultVal = 1;
-					var enteredVal = prompt(language ? "Enter value...":"Entrer une valeur...", data.z || defaultVal);
-					if (enteredVal == null) return;
-					if (enteredVal !== "") {
-						enteredVal = +enteredVal;
-						if (enteredVal === defaultVal)
-							enteredVal = "";
-					}
-					if (enteredVal >= 0)
-						shape.reheight(enteredVal);
-				}
+			if (enteredVal >= 0) {
+				self._set_height(self,wall,enteredVal);
+				renderShapes(self);
 			}
 		},
-		"move" : function(self,point,extra) {
-			var selectedShape = self.state.shape;
-			switch (selectedShape) {
-			case "rectangle":
-				moveRectangleBuilder(self,point);
-				break;
-			case "polygon":
-				movePolygonBuilder(self,point);
-				break;
-			}
-		},
+		"click" : clickShapeBuilder,
+		"move" : moveShapeBuilder,
 		"ctxmenu" : showPasteCtxMenu(),
 		"round_on_pixel" : function(self) {
 			return self.state.shape == "polygon";
@@ -6103,117 +5783,15 @@ var commonTools = {
 			self.state.type = offroadType;
 			self.state.data = self.data[offroadType];
 			self.state.shape = "rectangle";
-			for (var i=0;i<oldData.length;i++) {
-				var iData = oldData[i];
-				self.state.shape = iData.type;
-				var extra = getExtraForResume(iData);
-				switch (iData.type) {
-				case "rectangle":
-					self.click(self,iData,extra);
-					self.click(self,{x:iData.x+iData.w,y:iData.y+iData.h},extra);
-					break;
-				case "polygon":
-					for (var j=0;j<iData.points.length;j++)
-						self.click(self,iData.points[j],extra);
-					self.state.nodes[0].circle.onclick();
-					break;
-				}
-			}
+			resumeShapes(self,oldData);
 			replaceNodeType(self);
 			document.getElementById("offroad-shape").setValue(self.state.shape);
 		},
-		"click" : function(self,point,extra) {
-			var selectedShape = self.state.shape;
-			switch (selectedShape) {
-			case "rectangle":
-				if (self.state.rectangle)
-					appendRectangleBuilder(self,point);
-				else {
-					if (!extra.oob) {
-						startRectangleBuilder(self,point, {
-							on_apply: function(rectangle,data) {
-								self.state.data.push(data);
-								handlePaste(rectangle,data,extra);
-								addContextMenuEvent(rectangle,[{
-									text: (language ? "Resize":"Redimensionner"),
-									click: function() {
-										resizeRectangle(rectangle,data);
-									}
-								}, {
-									text: (language ? "Move":"Déplacer"),
-									click: function() {
-										moveRectangle(rectangle,data);
-									}
-								}, {
-									text: (language ? "Copy":"Copier"),
-									click: function() {
-										copyShape(data);
-									}
-								}, {
-									text:(language ? "Delete":"Supprimer"),
-									click:function() {
-										$editor.removeChild(rectangle);
-										storeHistoryData(self.data);
-										removeFromArray(self.state.data,data);
-									}
-								}]);
-							}
-						});
-					}
-				}
-				break;
-			case "polygon":
-				if (self.state.polygon)
-					appendPolygonBuilder(self,point);
-				else {
-					if (!extra.oob) {
-						startPolygonBuilder(self,point, {
-							on_apply: function(polygon,points) {
-								var data = {type:"polygon",points:points};
-								self.state.data.push(data);
-								polygon.setAttribute("stroke-width", 1);
-								handlePaste(polygon,data,extra);
-								addContextMenuEvent(polygon, [{
-									text: (language ? "Edit":"Modifier"),
-									click: function() {
-										editPolygon(polygon,data);
-									}
-								}, {
-									text: (language ? "Move":"Déplacer"),
-									click: function() {
-										movePolygon(polygon,data);
-									}
-								}, {
-									text: (language ? "Copy":"Copier"),
-									click: function() {
-										copyShape(data);
-									}
-								}, {
-									text:(language ? "Delete":"Supprimer"),
-									click:function() {
-										$editor.removeChild(polygon);
-										storeHistoryData(self.data);
-										removeFromArray(self.state.data,data);
-									}
-								}]);
-							}
-						});
-					}
-				}
-				break;
-			}
+		"get_shapes" : function(self) {
+			return self.state.data;
 		},
-		"move" : function(self,point,extra) {
-			var selectedShape = self.state.shape;
-			switch (selectedShape) {
-			case "rectangle":
-				moveRectangleBuilder(self,point);
-				break;
-			case "polygon":
-				movePolygonBuilder(self,point);
-				break;
-			}
-		},
+		"click" : clickShapeBuilder,
+		"move" : moveShapeBuilder,
 		"ctxmenu" : showPasteCtxMenu({
 			selfData: function(self) { return self.state.data }
 		}),
@@ -7011,8 +6589,7 @@ var commonTools = {
 					var arrowCtxMenu = [{
 						text: (language ? "Move":"Déplacer"),
 						click: function() {
-							var center = {x:data.x+data.w/2,y:data.y+data.h/2};
-							moveArrow(arrow,center,data.dir);
+							moveArrow(arrow,shape.getCenter(data),data.dir);
 						}
 					}, {
 						text: (language ? "Delete":"Supprimer"),

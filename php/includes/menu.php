@@ -321,8 +321,9 @@
 							$toDelete = true;
 						break;
 					case 'award':
-						$nameCol = $language ? 'notif_msg_en' : 'notif_msg_fr';
-						if ($getAward = mysql_fetch_array(mysql_query('SELECT a.name,a.'.$nameCol.' AS notif_msg,u.value FROM mkawards a INNER JOIN mkawarded u ON a.id=u.award AND u.user="'. $id .'" WHERE a.id="'. $myNotif['link'] .'"'))) {
+						require_once('utils-awards.php');
+						$msgCol = $language ? 'notif_msg_en' : 'notif_msg_fr';
+						if ($getAward = mysql_fetch_array(mysql_query('SELECT '. awardTextSql('a.name') .' AS name,a.'. $msgCol .' AS notif_msg,'. awardTextSql('u.value') .' AS value FROM mkawards a INNER JOIN mkawarded u ON a.id=u.award AND u.user="'. $id .'" WHERE a.id="'. $myNotif['link'] .'"'))) {
 							$notifData['link'] = 'profil.php?id='.$id;
 							$notifData['award'] = $getAward;
 						}
@@ -427,6 +428,15 @@
 							$notifData['sender'] = $linkData[1];
 							$notifData['title'] = $loungeQueue['label'];
 							$notifData['link'] = 'lounge.php#tier-'. $loungeQueue['code'];
+						}
+						else
+							$toDelete = true;
+						break;
+					case 'lounge_strike' :
+						require_once('lounge/common.php');
+						if ($strikeNotice = lounge_strike_notice($id)) {
+							$notifData['link'] = 'lounge-strikes.php';
+							$notifData['strike_notice'] = $strikeNotice;
 						}
 						else
 							$toDelete = true;
@@ -707,6 +717,9 @@
 					? ((count($names)>1) ? 'are queueing for a ranked game in':'is queueing for a ranked game in')
 					: ((count($names)>1) ? 'ont rejoint une partie classée en':'a rejoint une partie classée en');
 				$notifsData[$i]['content'] = $namesJoined .' '. $verb .' <strong>'. htmlspecialchars($notifData['title']) .'</strong>';
+				break;
+			case 'lounge_strike':
+				$notifsData[$i]['content'] = '⚠️ '. t('notifs.lounge_strike', count: $notifData['strike_notice']['strikes']);
 				break;
 			case 'new_record':
 				include_once('circuitNames.php');

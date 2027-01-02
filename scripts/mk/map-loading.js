@@ -160,7 +160,7 @@ function loadMap() {
 		var infoPlace = document.createElement("div");
 		infoPlace.id = "infoPlace"+i;
 		infoPlace.style.right = Math.round(iScreenScale*0.7) +"px";
-		infoPlace.style.bottom = 0 +"px";
+		infoPlace.style.bottom = Math.round(iScreenScale*0.05) +"px";
 		infoPlace.style.fontSize = iScreenScale * 8 +"px";
 		hudScreen.appendChild(infoPlace);
 		var oInfos = document.getElementById("infos"+i);
@@ -375,7 +375,8 @@ function initMap() {
 			}
 			if (lapOverride.lap !== undefined) {
 				var prevId = lMaps.length-1;
-				lMaps.push(Object.assign({}, lMaps[prevId], lapOverride));
+				// `cp` is where this override starts, it isn't inherited like the content of the track
+				lMaps.push(Object.assign({}, lMaps[prevId], { cp: undefined }, lapOverride));
 				pMaps.push(Object.assign({}, lapOverride));
 				lapOverrides.push(lapOverride);
 			}
@@ -776,18 +777,12 @@ function initMap() {
 		}
 		if (lMap.accelerateurs) {
 			lMap.accelerateurs = classifyByShape(lMap.accelerateurs);
-			var oRectangles = lMap.accelerateurs.rectangle;
-			for (var i=0;i<oRectangles.length;i++) {
-				var oBox = oRectangles[i];
-				if (oBox[2]) {
-					oBox[2]++;
-					oBox[3]++;
-				}
-				else {
-					oBox[2] = 9;
-					oBox[3] = 9;
-				}
-			}
+			// New boxes, as the ones of the track are shared with the overrides that keep them
+			lMap.accelerateurs.rectangle = lMap.accelerateurs.rectangle.map(function(oBox) {
+				if (oBox[2])
+					return [oBox[0],oBox[1],oBox[2]+1,oBox[3]+1];
+				return [oBox[0],oBox[1],9,9];
+			});
 		}
 		if (lMap.sauts) {
 			var sauts = {rectangle:[],polygon:[]};

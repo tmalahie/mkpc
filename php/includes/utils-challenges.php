@@ -3,7 +3,6 @@ require_once('touch.php');
 require_once('challenge-consts.php');
 require_once('cache_creations.php');
 require_once('rosterNames.php');
-require_once('knockout.php');
 $clRulesByType = array(
 	'main' => array(
 		'finish_circuit_first' => array(
@@ -275,11 +274,7 @@ $clRulesByType = array(
 	'basic' => array(
 		'game_mode' => array(
 			'description' => $language ? 'in $options[$value] mode':'en mode $options[$value]',
-			'description_mockup' => function($language) {
-				if (isKnockoutAvailable())
-					return $language ? 'game mode (VS, TT, Knockout)...':'mode de jeu (VS, CLM, Survie)...';
-				return $language ? 'game mode (VS, TT)...':'mode de jeu (VS, CLM)...';
-			},
+			'description_mockup' => $language ? 'game mode (VS, TT, Knockout)...':'mode de jeu (VS, CLM, Survie)...',
 			'description_lambda' => 'getKnockoutModeDescription',
 			'scope' => array(
 				'options' => $language ? array('VS','Time Trial','Knockout Tour') : array('Course VS','Contre-la-montre','Survie')
@@ -293,11 +288,7 @@ $clRulesByType = array(
 		),
 		'game_mode_cup' => array(
 			'description' => $language ? 'in $options[$value] mode':'en mode $options[$value]',
-			'description_mockup' => function($language) {
-				if (isKnockoutAvailable())
-					return $language ? 'game mode (GP, VS, Knockout)...':'mode de jeu (GP, VS, Survie)...';
-				return $language ? 'game mode (GP, VS)...':'mode de jeu (GP, VS)...';
-			},
+			'description_mockup' => $language ? 'game mode (GP, VS, Knockout)...':'mode de jeu (GP, VS, Survie)...',
 			'description_lambda' => 'getKnockoutModeDescription',
 			'scope' => array(
 				'options' => $language ? array('Grand Prix','VS','Knockout Tour') : array('Grand Prix','Course VS','Survie')
@@ -1277,11 +1268,8 @@ function getRuleDescription($rule,$rulesClass=null) {
 	else
 		$data = $clRules[$rule->type];
 	if (!empty($rule->mockup)) {
-		if (isset($data['description_mockup'])) {
+		if (isset($data['description_mockup']))
 			$res = $data['description_mockup'];
-			if ($res instanceof Closure)
-				$res = $res($language);
-		}
 		elseif (!empty($rule->mockup) && isset($data['placeholder'])) {
 			foreach ($data['placeholder'] as $name => $value) {
 				if (!isset($rule->$name))
@@ -1380,21 +1368,25 @@ function resetChallengeCompletion($challenge) {
 function wasChallengeActive($challengeId) {
 	return (bool) mysql_fetch_array(mysql_query('SELECT id FROM `mklogs` WHERE log="UAChallenge '. $challengeId .'" LIMIT 1'));
 }
+// Returns false if the challenge isn't pending anymore, e.g. published by someone else in the meantime
 function activateChallenge($challenge) {
-	global $id;
+	global $id, $q;
 	$challengeId = $challenge['id'];
 	$challengeRewards = getChallengeRewards();
 	$difficulty = $challenge['difficulty'];
 	$challengeReward = $challengeRewards[$difficulty];
 	$getWins = mysql_query('SELECT player FROM `mkclwin` WHERE challenge="'. $challengeId .'"');
+	$q = mysql_query('UPDATE `mkchallenges` SET status="active",date=NULL WHERE id="'. $challengeId .'" AND status IN ("pending_publication","pending_moderation")');
+	if (!mysql_affected_rows())
+		return false;
 	while ($clWin = mysql_fetch_array($getWins))
 		mysql_query('UPDATE `mkjoueurs` SET pts_challenge=pts_challenge+'.$challengeReward.' WHERE id="'. $clWin['player'] .'"');
-	mysql_query('UPDATE `mkchallenges` SET status="active",date=NULL WHERE id="'. $challengeId .'"');
 	if ($id && !wasChallengeActive($challengeId)) {
 		$getFollowers = mysql_query('SELECT follower FROM `mkfollowusers` WHERE followed="'. $id .'"');
 		while ($follower = mysql_fetch_array($getFollowers))
 			mysql_query('INSERT INTO `mknotifs` SET type="follower_challenge", user="'. $follower['follower'] .'", link="'. $challengeId .'"');
 	}
+	return true;
 }
 function challengeAutoSet(&$res,$challenge) {
 	global $clRules;

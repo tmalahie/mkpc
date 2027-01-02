@@ -37,6 +37,7 @@ else
 	$circuitUrl = 'mapcreate.php?'.$_SERVER["QUERY_STRING"];
 $type = isset($_GET['type']) ? $_GET['type'] : null;
 $editorSource = isset($_GET['source']) ? $_GET['source'] : null;
+$isOverrideZone = in_array($editorSource, array('override_start', 'override_end'));
 $defaultTheme = isset($_GET['theme']) ? $_GET['theme'] : null;
 $editorContext = array();
 switch ($type) {
@@ -89,7 +90,7 @@ switch ($type) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <?php include('../includes/c_challenges.php'); ?>
-<link rel="stylesheet" href="styles/editor.css?reload=4" />
+<link rel="stylesheet" href="styles/editor.css" />
 <style type="text/css">
 body {
 	text-align: center;
@@ -101,6 +102,7 @@ body {
 #editor {
 	position: relative;
 	display: inline-block;
+	text-align: left;
 	image-rendering: optimizeSpeed;
 	image-rendering: -moz-crisp-edges;
 	image-rendering: -o-crisp-edges;
@@ -122,16 +124,36 @@ body {
 	position: relative;
 	top: 0.16em;
 }
-#zone-editor-options > div {
+#zone-editor-options {
+	display: flex;
+	flex-direction: column-reverse;
+}
+.zone-editor-group > div {
 	display: flex;
 	flex-wrap: wrap;
-	margin: 4px 0;
+	margin-bottom: 4px;
 	align-items: center;
 }
-#zone-editor-options > div > * {
+/* Tools on the left and display on the right, or display on top when the panel is too narrow */
+.challenge-explain {
+	container-type: inline-size;
+}
+@container (min-width: 460px) {
+	#zone-editor-options.zone-editor-columns {
+		flex-direction: row;
+		justify-content: space-between;
+	}
+	.zone-editor-columns #zone-editor-theme {
+		justify-content: flex-end;
+	}
+}
+.zone-editor-columns > .zone-editor-group > div {
+	min-height: 26px;
+}
+.zone-editor-group > div > * {
 	margin: 0 2px;
 }
-#zone-editor-options > div > span {
+.zone-editor-group > div > span, #zone-editor-image > label {
 	font-size: 1.2em;
 }
 #zone-editor-options input[type="button"].selected {
@@ -225,8 +247,11 @@ body {
 .ordered-shape #editor-svg .shape-order {
 	display: block;
 }
-#zone-editor-options > #zone-editor-height-options {
+.zone-editor-group > #zone-editor-height-options, .zone-editor-group > #zone-editor-image {
 	display: none;
+}
+#zone-editor-image-select {
+	max-width: 150px;
 }
 #apply {
 	margin-top: 8px;
@@ -1003,9 +1028,30 @@ document.addEventListener("DOMContentLoaded", function() {
 			delete oImg.dataset.data;
 		}
 	}
+	if (params.images && params.images.length > 1)
+		initImageSelector(params.images);
 	if (defaultTheme === 'dark')
 		selectTheme(document.getElementById("zone-editor-theme-dark"), true);
 });
+function initImageSelector(images) {
+	var $img = document.querySelector("#editor img");
+	var baseSrc = $img.src;
+	var $select = document.getElementById("zone-editor-image-select");
+	for (var i=0;i<images.length;i++) {
+		var $option = document.createElement("option");
+		$option.innerHTML = images[i].label;
+		$option.selected = images[i].selected;
+		$select.appendChild($option);
+	}
+	function showSelectedImage() {
+		var src = images[$select.selectedIndex].src || baseSrc;
+		if ($img.src !== src)
+			$img.src = src;
+	}
+	$select.onchange = showSelectedImage;
+	showSelectedImage();
+	document.getElementById("zone-editor-image").style.display = "flex";
+}
 function showCollabImportPopup(e) {
 	var $collabPopup = document.getElementById("collab-popup");
 	$collabPopup.dataset.state = "open";
@@ -1210,21 +1256,8 @@ window.onload = function() {
 		echo $language ? 'When you finished, click on &quot;'. $submitTitle .'&quot; below.':'Quand vous avez fini, cliquez sur &quot;'. $submitTitle .'&quot; en bas.';
 		?>
 		<hr />
-		<div id="zone-editor-options">
-			<?php
-			switch ($type) {
-			case 'decors':
-				break;
-			default:
-				?>
-			<div id="zone-editor-theme">
-				<span><?php echo $language ? 'Theme:':'Thème :'; ?></span>
-				<input type="button" id="zone-editor-theme-light" style="background-color:white" class="selected" onclick="selectTheme(this,false)" />
-				<input type="button" id="zone-editor-theme-dark" style="background-color:black" onclick="selectTheme(this,true)" />
-			</div>
-				<?php
-			}
-			?>
+		<div id="zone-editor-options"<?php if ($isOverrideZone) echo ' class="zone-editor-columns"'; ?>>
+			<div class="zone-editor-group">
 			<?php
 			switch ($type) {
 			case 'coins':
@@ -1332,10 +1365,43 @@ window.onload = function() {
 			break;
 			}
 			?>
+			</div>
+			<div class="zone-editor-group">
+			<?php
+			switch ($type) {
+			case 'decors':
+				break;
+			default:
+				?>
+			<div id="zone-editor-theme">
+				<span><?php echo $language ? 'Theme:':'Thème :'; ?></span>
+				<input type="button" id="zone-editor-theme-light" style="background-color:white" class="selected" onclick="selectTheme(this,false)" />
+				<input type="button" id="zone-editor-theme-dark" style="background-color:black" onclick="selectTheme(this,true)" />
+			</div>
+				<?php
+				if ($isOverrideZone) {
+					if (isset($clCircuit['img_data'])) {
+						// Zones can be anywhere on any image of the track, whichever one is shown
+						require_once('../includes/circuitImgUtils.php');
+						$editorMinSize = getLargestCircuitImgSize(json_decode($clCircuit['img_data']));
+					}
+					?>
+					<div id="zone-editor-image">
+						<label for="zone-editor-image-select"><?php echo $language ? 'Displayed image:':'Image affichée :'; ?></label>
+						<select id="zone-editor-image-select"></select>
+					</div>
+					<?php
+				}
+			}
+			?>
+			</div>
 		</div>
 		</div>
 		<br />
-		<div id="editor">
+		<div id="editor"<?php
+		if (isset($editorMinSize))
+			echo ' style="min-width:'.intval($editorMinSize['w']).'px;min-height:'.intval($editorMinSize['h']).'px"';
+		?>>
 			<img src="<?php echo $circuitUrl; ?>" alt="Circuit" />
 			<svg id="editor-svg"></svg>
 		</div>

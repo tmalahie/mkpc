@@ -187,7 +187,8 @@ include('../includes/menu.php');
 		if (isset($courseFilter))
 			$chatIds = array($courseFilter);
 		else {
-			$sql = 'SELECT c.course FROM `mkchat` c LEFT JOIN mkracehist r1 ON c.course=r1.id LEFT JOIN mariokart r2 ON c.course=r2.id WHERE '. ($memberId ? " c.auteur=$memberId AND" : "") .' IFNULL(r1.link,r2.link) IN ('.$publicLinksString.') AND IFNULL(r1.cup,r2.cup)=0' . ($memberId ? '' : ' ORDER BY c.course DESC LIMIT 2000');
+			// a negative course is a ranked lineup's chat (see lounge/chat.php)
+			$sql = 'SELECT c.course FROM `mkchat` c LEFT JOIN mkracehist r1 ON c.course=r1.id LEFT JOIN mariokart r2 ON c.course=r2.id WHERE '. ($memberId ? " c.auteur=$memberId AND" : "") .' (c.course<0 OR IFNULL(r1.link,r2.link) IN ('.$publicLinksString.') AND IFNULL(r1.cup,r2.cup)=0)' . ($memberId ? '' : ' ORDER BY c.id DESC LIMIT 2000');
 			$sql = "SELECT DISTINCT course FROM ($sql) t";
 			$getChats = mysql_query($sql);
 			$chatIds = array();
@@ -215,7 +216,7 @@ include('../includes/menu.php');
 				$currentPage = 1;
 			else
 				$currentPage = $logPage;
-			$getConvs = mysql_query('SELECT c.date,c.course,c.auteur,c.message,j.nom FROM `mkchat` c LEFT JOIN `mkjoueurs` j ON c.auteur=j.id WHERE c.course IN ('. $chatIdsString .')'.(empty($getLog['chat']) ? '' : ' AND c.id!='.$getLog['chat']).' ORDER BY c.course DESC,c.id ASC LIMIT '.(($currentPage-1)*$resPerPage).','. $resPerPage);
+			$getConvs = mysql_query('SELECT c.date,c.course,c.auteur,c.message,j.nom FROM `mkchat` c INNER JOIN (SELECT course,MIN(id) AS first_id FROM `mkchat` WHERE course IN ('. $chatIdsString .') GROUP BY course) f ON f.course=c.course LEFT JOIN `mkjoueurs` j ON c.auteur=j.id WHERE c.course IN ('. $chatIdsString .')'.(empty($getLog['chat']) ? '' : ' AND c.id!='.$getLog['chat']).' ORDER BY f.first_id DESC,c.id ASC LIMIT '.(($currentPage-1)*$resPerPage).','. $resPerPage);
 			$lastCourse = 0;
 			function show_censored_message() {
 				global $getLog;

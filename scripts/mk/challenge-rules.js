@@ -18,6 +18,9 @@ var challengeRules = {
 		"verify": "end_game",
 		"is_tt_compatible": true,
 		"reset_on_fail": true,
+		"initSelected": function(scope) {
+			setChallengeCountdown(scope.value, false);
+		},
 		"success": function(scope) {
 			return (getActualGameTime() <= scope.value);
 		}
@@ -74,6 +77,9 @@ var challengeRules = {
 	},
 	"survive": {
 		"verify": "each_frame",
+		"initSelected": function(scope) {
+			setChallengeCountdown(scope.value, true);
+		},
 		"success": function(scope) {
 			if (getActualGameTime() >= scope.value)
 				return true;
@@ -927,6 +933,9 @@ var challengeRules = {
 		}
 	},
 	"time": {
+		"initSelected": function(scope) {
+			setChallengeCountdown(scope.value, false);
+		},
 		"success": function(scope) {
 			return (getActualGameTime() <= scope.value);
 		}

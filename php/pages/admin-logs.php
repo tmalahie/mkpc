@@ -10,7 +10,8 @@ include('../includes/utils-date.php');
 require_once('../includes/utils-cups.php');
 $logTemplates = array(
     'award' => function($var) {
-        return '<strong>{{table.mkawards(id='.$var.').name|global.ifEmpty("</strong><em>'. t('admin_logs.deleted_award') .'</em><strong>")}}</strong>';
+        global $language;
+        return '<strong>{{table.mkawards(id='.$var.').'. ($language ? 'name_en':'name_fr') .'|global.ifEmpty("</strong><em>'. t('admin_logs.deleted_award') .'</em><strong>")}}</strong>';
     },
     'challenge' => function($var) {
         return '<a href="challengeTry.php?challenge='.$var.'">{{table.mkchallenges(id='.$var.').name|global.ifEmpty("'. t('common.untitled') .'")}}</a>';

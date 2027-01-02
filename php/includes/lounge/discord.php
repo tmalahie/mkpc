@@ -276,44 +276,85 @@ function lounge_discord_announce($queueId, $event, $forcePing = false) {
 	lounge_discord_sync_mllu();
 }
 
-// Once the sides are settled - drafted or drawn - the tier channel gets them, so anyone not
-// watching the site knows who they are with before the room opens. Same shape MogiBot posts,
-// down to the team average, because that is the one the players already read.
-function lounge_discord_announce_teams($queueId) {
+// When the room opens, the tier channel gets the mode the vote settled on, who is with whom
+// and a link to watch, so anyone not on the site can follow the mogi. It waits for the launch
+// because the room key, and so the link, only exists from then on - a few seconds after the
+// vote or the last draft pick. Strongest side first, then strongest player first, the way
+// staff read a lineup; each side keeps its own number so it still matches the results screen.
+// The per-team shape is MogiBot's, down to the team average, because that is the one the
+// players already read.
+function lounge_discord_announce_match($queueId) {
 	if (!lounge_setting('discord_enabled'))
 		return;
 	if (lounge_discord_defer(__FUNCTION__, func_get_args()))
 		return;
 	$queue = lounge_queue_state($queueId);
-	if (!$queue || !$queue['mode'])
+	if (!$queue || !$queue['mode'] || !$queue['privgame_key'])
 		return;
 	$channel = lounge_discord_tier_channel($queue['tier_code']);
 	if (!$channel)
 		return;
 
-	$teams = array();
-	foreach ($queue['members'] as $member) {
-		if (is_null($member['team']))
-			return;
-		$teams[intval($member['team'])][] = $member;
+	$members = $queue['members'];
+	usort($members, 'lounge_discord_compare_mmr');
+	if (lounge_mode_team_count($queue['mode'], count($members))) {
+		$title = 'Teams';
+		$rows = lounge_discord_team_rows($members);
 	}
-	if (count($teams) < 2)
-		return;
-	ksort($teams);
-
-	$lines = array('**Teams — '. $queue['mode'] .'**');
-	foreach ($teams as $side => $members) {
-		$names = array();
-		$mmr = 0;
-		foreach ($members as $member) {
-			$names[] = lounge_discord_player_link($member);
-			$mmr += $member['mmr'];
-		}
-		$lines[] = '`Team '. ($side + 1) .'`: '. implode(', ', $names)
-			.' (MMR: '. round($mmr/count($members)) .')';
+	else {
+		$title = 'Players';
+		$rows = lounge_discord_ffa_rows($members);
 	}
-	lounge_discord_post($channel, implode("\n", $lines));
+	$watchUrl = lounge_discord_watch_url($queue['multicup_id'], $queue['privgame_key']);
+	$header = '**'. $title .' — '. $queue['mode'] .'** ([Watch]('. $watchUrl .'))';
+	lounge_discord_post($channel, implode("\n", array_merge(array($header), $rows)));
 	lounge_discord_sync_mllu();
+}
+
+function lounge_discord_compare_mmr($a, $b) {
+	if ($a['mmr'] === $b['mmr'])
+		return $a['id'] - $b['id'];
+	return $b['mmr'] - $a['mmr'];
+}
+
+function lounge_discord_ffa_rows($members) {
+	$lines = array();
+	foreach ($members as $i => $member)
+		$lines[] = '`'. ($i + 1) .'.` '. lounge_discord_player_link($member) .' (MMR: '. $member['mmr'] .')';
+	return $lines;
+}
+
+function lounge_discord_team_rows($members) {
+	$teams = array();
+	foreach ($members as $member)
+		$teams[intval($member['team'])][] = $member;
+	$sides = array();
+	foreach ($teams as $side => $teamMembers) {
+		$sides[] = array(
+			'side' => $side,
+			'members' => $teamMembers,
+			'mmr' => array_sum(array_column($teamMembers, 'mmr')) / count($teamMembers)
+		);
+	}
+	usort($sides, function($a, $b) {
+		if ($a['mmr'] == $b['mmr'])
+			return $a['side'] - $b['side'];
+		return ($a['mmr'] < $b['mmr']) ? 1 : -1;
+	});
+
+	$lines = array();
+	foreach ($sides as $team) {
+		$names = array();
+		foreach ($team['members'] as $member)
+			$names[] = lounge_discord_player_link($member);
+		$lines[] = '`Team '. ($team['side'] + 1) .'`: '. implode(', ', $names)
+			.' (MMR: '. round($team['mmr']) .')';
+	}
+	return $lines;
+}
+
+function lounge_discord_watch_url($multicupId, $privgameKey) {
+	return 'https://mkpc.malahieude.net/online.php?mid='. $multicupId .'&ranked&key='. $privgameKey;
 }
 
 // #mllu carries one message for the whole channel, edited in place, so the channel stays a
@@ -370,7 +411,7 @@ function lounge_discord_live_lines() {
 	$multicup = lounge_get_season_multicup();
 	$lines = array();
 	foreach ($matches as $match) {
-		$url = 'https://mkpc.malahieude.net/online.php?mid='. $multicup .'&ranked&key='. $match['key'];
+		$url = lounge_discord_watch_url($multicup, $match['key']);
 		$lines[] = '⁠CT Lounge⁠'. $match['tier_code'] .' ('. $match['tier_code'] .') - '. $match['mode']
 			.' - race '. min($match['race'] + 1, $match['races']) .'/'. $match['races']
 			.' - [Watch]('. $url .')';

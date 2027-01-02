@@ -262,6 +262,7 @@ var isRanked = <?php echo $isRanked ? 'true':'false'; ?>;
 var loungeEligible = <?php echo $loungeEligible ? 'true':'false'; ?>;
 var loungeUnlockBanner = <?php echo $loungeUnlockBanner ? 'true':'false'; ?>;
 var rankedPerso = <?php echo isset($rankedPerso) ? json_encode($rankedPerso):'null'; ?>;
+var loungeJoinTier = <?php echo ($isRanked && isset($_GET['jointier'])) ? intval($_GET['jointier']) : 'null'; ?>;
 var shareLink = {
 	key: <?php echo isset($privateLink) ? "'$privateLink'":'null'; ?>,
 	player: <?php echo isset($privateLinkData) ? $privateLinkData['player']:'null'; ?>,

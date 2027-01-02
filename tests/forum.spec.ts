@@ -8,7 +8,6 @@ const ADMIN_USER = 'wargor';
 const ADMIN_PASSWORD = 'aaaa';
 const ADMIN_USERNAME_PRINTED = "Wargor";
 
-// Named so tests/global-cleanup.ts recognises and removes it afterwards.
 const TOPIC_NAME = newTopicName();
 const TOPIC_CONTENT = "New topic content " + randomBytes(10).toString('hex');
 

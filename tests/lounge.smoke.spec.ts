@@ -3,8 +3,7 @@ import { login as uiLogin, createCircuits, createCup, createMulticup } from './h
 import { sql, holdLock } from './helpers/db';
 import { draw, openGame } from './helpers/item-distribution';
 import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, acceptLoungeRules, serializeLoungeSpec, recordAlerts, LOUNGE_BOT_PASSWORD, LOUNGE_BOT_HASH, LOUNGE_KEY_MIN } from './helpers/lounge';
-
-const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
+import { BASE_URL } from './helpers/environment';
 
 // Serial because join.php puts a player into the tier's existing open queue, so every test
 // here shares that queue whichever account it uses. serializeLoungeSpec keeps the other
@@ -12,8 +11,6 @@ const BASE_URL = process.env.BASE_URL || 'http://127.0.0.1:8080';
 test.describe.configure({ mode: 'serial' });
 serializeLoungeSpec();
 
-// Owns the fixtures this file builds. The "e2e-" prefix is what cleanupCreations
-// sweeps by, so anything created without it would leak.
 const OWNER = 'e2e-lounge-bot';
 
 async function login(page, pseudo = 'wargor', code = 'aaaa') {
@@ -49,9 +46,6 @@ async function resetLoungeState(request) {
 	await dropOut(request);
 }
 
-// The dev container carries real bot credentials, so a suite that only flipped discord_enabled
-// would ping a staff channel on every run. Dry run still records every message - which is what
-// these cases assert on - it just never sends one.
 // Every settled lineup sits on the recap for a few seconds before the room opens. The cases
 // that care about the room rather than the wait step over it.
 async function passRecap(page, queueId: number) {
@@ -61,6 +55,18 @@ async function passRecap(page, queueId: number) {
 	await tick(page);
 }
 
+async function matchAnnouncement() {
+	const log: any = await sql(`SELECT content FROM mklounge_discord_log WHERE action = 'post' ORDER BY id`);
+	return log.map((r: any) => r.content).find((c: string) => /^\*\*(Teams|Players) — /.test(c));
+}
+
+async function expectWatchLink(announcement: string, queueId: number) {
+	const [queue]: any = await sql(`SELECT privgame_key FROM mklounge_queues WHERE id = ?`, [queueId]);
+	const [header] = announcement.split('\n');
+	expect(header).toMatch(new RegExp(`^\\*\\*(Teams|Players) — [^*]+\\*\\* \\(\\[Watch\\]\\(https://mkpc\\.malahieude\\.net/online\\.php\\?mid=\\d+&ranked&key=${queue.privgame_key}\\)\\)$`));
+}
+
+// Dry run records every message, which is what these cases assert on, and never sends one.
 async function enableDiscord() {
 	await sql(
 		`INSERT INTO mklounge_settings (name, value) VALUES ('discord_enabled', 1), ('discord_dry_run', 1)
@@ -68,8 +74,8 @@ async function enableDiscord() {
 	);
 }
 
-// cleanupLoungeQueues sweeps by account name; this closes every lineup whoever is standing
-// in it, for the cases that assert on what a single tick does.
+// Closes every lineup, even with nobody standing in it, for the cases that assert on what a
+// single tick does.
 async function quietLadder() {
 	await sql(
 		`UPDATE mklounge_queues SET status = 'cancelled'
@@ -1052,7 +1058,7 @@ test('a mogi being raced is listed on the home page Ranked view, with a link to 
 
 		await login(page, loungeBotName('livehome', 1), LOUNGE_BOT_PASSWORD);
 		await openHome();
-		await expect(online.locator('.action_button')).toHaveText('Back to it');
+		await expect(online.locator('.action_button')).toHaveText('Resume');
 		await expect(online.locator('.action_button')).toHaveAttribute('href', href);
 
 		await login(page);
@@ -1063,6 +1069,90 @@ test('a mogi being raced is listed on the home page Ranked view, with a link to 
 	}
 	finally {
 		await removeLiveRoom(key);
+	}
+});
+
+// Two numbers can sit on the Ranked link: players waiting in a queue, and mogis being raced.
+test('the home page Ranked link counts live mogis apart from queued players', async ({ page }) => {
+	await login(page);
+	await cleanupLoungeQueues();
+	await quietLadder();
+	const keys = [LOUNGE_KEY_MIN + 81, LOUNGE_KEY_MIN + 82];
+	const link = page.locator('.vs_sub_ranked');
+	const liveBadge = link.locator('.ranking_badge_live');
+	const queueBadge = link.locator('.ranking_badge:not(.ranking_badge_live)');
+	const liveRows = page.locator('#ranking_current_ranked .action_button[href*="&key="]');
+	const openHome = async (language = '1') => {
+		await page.context().addCookies([{ name: 'language', value: language, url: BASE_URL }]);
+		await page.goto(BASE_URL + '/index.php', { waitUntil: 'domcontentloaded' });
+	};
+	try {
+		await openHome();
+		await expect(link).toHaveAccessibleName('Ranked');
+		await expect(link.locator('.ranking_badge')).toHaveCount(0);
+
+		const mogis = [await stageLiveMogi('livebadge1', keys[0])];
+		await openHome();
+		await expect(liveBadge).toBeVisible();
+		await expect(liveBadge).toHaveText('1');
+		await expect(liveBadge).toHaveAttribute('title', '1 live mogi');
+		await expect(link).toHaveAccessibleName('Ranked 1 live mogi');
+		await expect(queueBadge).toHaveCount(0);
+		await expect(liveRows).toHaveCount(1);
+		await openHome('0');
+		await expect(link).toHaveAccessibleName('Ranked 1 mogi en cours');
+
+		mogis.push(await stageLiveMogi('livebadge2', keys[1]));
+		const [gatherer] = await createLoungeBots(1, 'badgequeue');
+		const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
+		const queue: any = await sql(`INSERT INTO mklounge_queues (season, tier, status) VALUES (1, ?, 'open')`, [tier.id]);
+		await sql(`INSERT INTO mklounge_queue_members (queue, player) VALUES (?, ?)`, [queue.insertId, gatherer]);
+		await openHome('0');
+		await expect(link).toHaveAccessibleName('Ranked 1 joueur en attente 2 mogis en cours');
+		await openHome();
+		await expect(liveBadge).toHaveText('2');
+		await expect(queueBadge).toHaveText('1');
+		await expect(link).toHaveAccessibleName('Ranked 1 player waiting 2 live mogis');
+		await expect(liveRows).toHaveCount(2);
+		const colors = await link.locator('.ranking_badge')
+			.evaluateAll(badges => badges.map(b => getComputedStyle(b).backgroundColor));
+		expect(new Set(colors).size).toBe(2);
+		// drawn as a pair, the queue number over the edge of the live one
+		const queueBox = await queueBadge.boundingBox();
+		expect((await liveBadge.boundingBox()).x).toBeLessThan(queueBox.x + queueBox.width);
+
+		// the list itself takes over in the Ranked view, and both numbers have then been seen
+		await link.click();
+		await expect(liveBadge).toBeHidden();
+		await expect(queueBadge).toBeHidden();
+		await page.locator('.vs_sub_worldwide').click();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(liveBadge).toBeHidden();
+		await expect(queueBadge).toBeHidden();
+
+		const short = 'e2e-lounge-badge-short';
+		await createEntryBot(short, 500);
+		await login(page, short, LOUNGE_BOT_PASSWORD);
+		await openHome();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(page.locator('.ranking_badge_live')).toHaveCount(0);
+		await sql(`DELETE FROM mkjoueurs WHERE nom = ?`, [short]);
+		await page.context().clearCookies();
+		await openHome();
+		await expect(page.locator('#top_vs')).toBeVisible();
+		await expect(page.locator('.ranking_badge_live')).toHaveCount(0);
+
+		await login(page);
+		await cleanupLoungeQueues(loungeBotPattern('badgequeue'));
+		for (const mogi of mogis)
+			await endLiveMogi(mogi);
+		await openHome();
+		await expect(link).toBeVisible();
+		await expect(link.locator('.ranking_badge')).toHaveCount(0);
+	}
+	finally {
+		for (const key of keys)
+			await removeLiveRoom(key);
 	}
 });
 
@@ -1079,15 +1169,12 @@ test('the full standings carry every column but the two the staff struck out', a
 	await page.locator('.lounge-lb-split .lounge-lb-card').first().locator('.lounge-lb-viewall').click();
 	await expect(page.locator('#lounge-lb-bar')).toHaveText('Season standings');
 
-	const headers = await page.locator('.lounge-lb-stats th').allTextContents();
-	expect(headers).toEqual([
+	const headers = page.locator('.lounge-lb-stats th');
+	await expect(headers).toHaveText([
 		'Ranking', 'Name', 'Rating', 'Tier', 'Matches Played', 'Wins', 'Losses', 'Win Ratio',
 		'Best Ranking', 'Worst Ranking', 'Max Rating', 'Min Rating', 'Max Rating Gain',
-		'Max Rating Loss', 'Max Points Gain', 'Avg Points Gain', 'Last Played', '‹›',
+		'Max Rating Loss', 'Top Score', 'Avg Score', 'Last Played', '‹›',
 	]);
-	// the two they asked us to drop
-	expect(headers).not.toContain('Avg Rating Gain');
-	expect(headers).not.toContain('Total Points');
 
 	// shown a page at a time beside the player's own columns, rather than one wide table with
 	// a scrollbar at its foot
@@ -1098,7 +1185,7 @@ test('the full standings carry every column but the two the staff struck out', a
 	await more.click();
 	expect(await shown()).toEqual([...fixed, 'Best Ranking', 'Worst Ranking', 'Max Rating', 'Min Rating']);
 	await more.click();
-	expect(await shown()).toEqual([...fixed, 'Max Rating Gain', 'Max Rating Loss', 'Max Points Gain', 'Avg Points Gain', 'Last Played']);
+	expect(await shown()).toEqual([...fixed, 'Max Rating Gain', 'Max Rating Loss', 'Top Score', 'Avg Score', 'Last Played']);
 	await expect(more).toBeDisabled();
 	await page.getByTitle('Previous stats').click();
 	expect(await shown()).toContain('Best Ranking');
@@ -1174,8 +1261,8 @@ test('a mogi has a page of its own, saying what each rating moved from and to', 
 	const title = 'Match #' + await matchNumber(staged.matchId);
 	await expect(page.locator('.lounge-profile-name')).toHaveText(title);
 	// nothing recorded per race for this one, so the table stays as it was
-	expect(await page.locator('.lounge-results-table th').allTextContents())
-		.toEqual(['Place', 'Player', 'Score', 'Races']);
+	await expect(page.locator('.lounge-results-table th'))
+		.toHaveText(['Place', 'Player', 'Score', 'Races']);
 	const standings = page.locator('.lounge-results-row');
 	await expect(standings).toHaveCount(4);
 	await expect(standings.first().locator('.lounge-results-place')).toHaveText('1');
@@ -1240,8 +1327,8 @@ test('a mogi with its races recorded shows what each run of four was worth', asy
 	await login(page);
 	await page.goto(BASE_URL + '/lounge.php?tab=leaderboard&match=' + staged.matchId);
 
-	expect(await page.locator('.lounge-results-table th').allTextContents())
-		.toEqual(['Place', 'Player', 'GP1', 'GP2', 'GP3', 'Score', 'Races']);
+	await expect(page.locator('.lounge-results-table th'))
+		.toHaveText(['Place', 'Player', 'GP1', 'GP2', 'GP3', 'Score', 'Races']);
 	const bands = page.locator('.lounge-results-row').first().locator('.lounge-results-band');
 	await expect(bands).toHaveCount(3);
 	// four races at two points each, three times over, and the score they add up to
@@ -1400,7 +1487,6 @@ test('a locked lineup keeps taking players up to the maximum', async ({ page }) 
 	expect(queues[lineup]).not.toBe(queues[0]);
 
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('lockjoin'));
 	expect(bots).toHaveLength(lineup + 1);
 });
 
@@ -2369,7 +2455,7 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 			ABS(TIMESTAMPDIFF(SECOND, banned_until, NOW() + INTERVAL ? MONTH + INTERVAL ? DAY)) AS drift
 		FROM mklounge_players WHERE player = ? AND season = 1`, [months, days, bot]) as any)[0];
 
-	await post({ player: nom, action: 'strikes', strikes: '1' });
+	await post({ player: nom, action: 'add_strikes', count: '1' });
 
 	expect(await ban({ ban_amount: '3', ban_unit: 'days', reason: '  ' })).toContain('Give a reason for the ban.');
 	expect(await ban({ ban_amount: '3', ban_unit: 'weeks', reason: 'griefing' })).toContain('whole number of days, months or years');
@@ -2408,7 +2494,7 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 	expect(seen.player.banned_permanently).toBe(true);
 
 	// reaching the strike threshold bans for an hour, which must not cut a permanent ban short
-	await post({ player: nom, action: 'strikes', strikes: '3' });
+	await post({ player: nom, action: 'add_strikes', count: '2' });
 	expect(Number((await banState()).permanent)).toBe(1);
 
 	// a manual ban replaces whatever ban is running, shorter included
@@ -2446,8 +2532,6 @@ test('a moderator bans a member from ranked for a chosen time or for good', asyn
 		.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 	expect(staffLog).toContain(`banned ${nom} from the CT Lounge permanently`);
 	expect(staffLog).toContain(`banned ${nom} from the CT Lounge for 2 months`);
-
-	await sql(`DELETE FROM mklogs WHERE ${mine}`, [bot]);
 });
 
 // Adjusting a rating, lifting a ban or freeing a wedged queue all needed direct SQL before
@@ -2478,19 +2562,19 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 		`SELECT banned_until FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(banned.banned_until).not.toBeNull();
 
-	await post({ player: nom, action: 'strikes', strikes: '2' });
+	await post({ player: nom, action: 'add_strikes', count: '2' });
 	await post({ player: nom, action: 'unban' });
 	const [lifted]: any = await sql(
 		`SELECT banned_until, strikes FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(lifted.banned_until).toBeNull();
 	// strikes have their own control: lifting a ban leaves them as they are
 	expect(lifted.strikes).toBe(2);
-	await post({ player: nom, action: 'strikes', strikes: '0' });
+	await post({ player: nom, action: 'lift_all_strikes' });
 
-	// a count set by hand means what an earned one means: at the threshold it closes ranked
-	// and clears itself, rather than leaving the member on 82 strikes and still queueing
+	// strikes given by hand mean what earned ones mean: at the threshold they close ranked
+	// and clear themselves, rather than leaving the member on 82 strikes and still queueing
 	const threshold = 3;
-	await post({ player: nom, action: 'strikes', strikes: String(threshold) });
+	await post({ player: nom, action: 'add_strikes', count: String(threshold) });
 	const [struck]: any = await sql(
 		`SELECT banned_until, strikes FROM mklounge_players WHERE player = ?`, [bot]);
 	expect(struck.banned_until).not.toBeNull();
@@ -2510,8 +2594,6 @@ test('the lounge moderation page acts on a member and logs it', async ({ page, b
 	const refused = await guestPage.request.get(BASE_URL + '/admin-lounge.php');
 	expect(await refused.text()).toContain("aren't a lounge moderator");
 	await guest.close();
-
-	await sql(`DELETE FROM mklogs WHERE ${mine}`, [bot]);
 });
 
 // A lounge link is owned by the lineup's oldest account, as staff asked, and a lounge
@@ -2624,7 +2706,6 @@ test('the settings page retunes the lounge and logs the change', async ({ page }
 	]);
 
 	await sql(`DELETE FROM mklounge_settings`);
-	await sql(`DELETE FROM mklogs WHERE auteur = ? AND log LIKE 'LoungeSetting %'`, [adminId]);
 });
 
 // The ladder's mode names are team sizes, not team counts: MogiBot offers "2v2" at every even
@@ -2692,16 +2773,13 @@ test('a 2v2 lineup of six launches as three teams', async ({ page }) => {
 	const secondLast = (await draw(page, distrib, 'VS', 6, 5, 2500)).lightning;
 	expect(Math.abs(secondLast - 0.08)).toBeLessThan(0.01);
 	expect((await draw(page, distrib, 'VS', 6, 4, 2500)).lightning).toBe(0);
-
-	await cleanupLoungeQueues();
-	await cleanupLoungeQueues(loungeBotPattern('teams'));
 });
 
 // Rule 3a, and MogiBot says it out loud: "You can /d in 15 seconds". Without it a player can
 // flicker in and out of a gathering list.
 test('a player cannot drop out of a list they just joined', async ({ page }) => {
 	await login(page);
-	await dropOut(page.request);
+	await cleanupLoungeQueues();
 	const joined = await (await page.request.post(BASE_URL + '/api/lounge/join.php', {
 		form: { tier: '1' },
 	})).json();
@@ -2740,7 +2818,6 @@ test('an error on the lounge page is reported with the game crashes', async ({ p
 	const [crash]: any = await sql(`SELECT stack, referrer FROM mkgamecrash WHERE id > ? AND stack LIKE '[lounge]%'`, [since]);
 	expect(crash.stack).toContain('lounge e2e probe');
 	expect(crash.referrer).toContain('lounge.php');
-	await sql(`DELETE FROM mkgamecrash WHERE id > ? AND stack LIKE '[lounge]%'`, [since]);
 });
 
 test('joining, a refused drop and leaving are all in the event log, in order', async ({ page }) => {
@@ -2895,9 +2972,6 @@ test('Random is on the ballot and never decides a mode on its own', async ({ pag
 	// the mode is settled when the vote closes, whether or not a captain draft follows it
 	const [queue]: any = await sql(`SELECT mode FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.mode).toBe('2v2');
-
-	await cleanupLoungeQueues();
-	await cleanupLoungeQueues(loungeBotPattern('random'));
 });
 
 // The ladder still lives on Discord, so a mogi gathering on the site has to show up there.
@@ -2949,7 +3023,6 @@ test('a gathering lineup is narrated to the tier channel', async ({ page }) => {
 	await login(page);
 	await dropOut(page.request);
 	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
-	await cleanupLoungeQueues(loungeBotPattern('discord'));
 });
 
 // A member the tick takes out has left the lineup as surely as one who dropped, and the tier
@@ -2984,7 +3057,6 @@ test('a member removed for silence is announced to the tier channel', async ({ p
 	expect(log[0].content).toContain(loungeBotName('silentdrop', 2) + ' has been removed from the mogi -- 0 players');
 
 	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
-	await cleanupLoungeQueues(loungeBotPattern('silentdrop'));
 });
 
 // @here goes out when the lineup becomes a real mogi and when it is one short of full, once
@@ -3025,27 +3097,21 @@ test('the tier channel is pinged at the minimum and one short of full, once each
 		return member.queue as number;
 	};
 
-	try {
-		for (let n = 1; n < minPlayers; n++)
-			expect(await join(n)).not.toContain('@here');
-		expect(await join(minPlayers)).toContain(`@here +${full - minPlayers}`);
-		await drop(minPlayers);
-		expect(await join(minPlayers)).not.toContain('@here');
+	for (let n = 1; n < minPlayers; n++)
+		expect(await join(n)).not.toContain('@here');
+	expect(await join(minPlayers)).toContain(`@here +${full - minPlayers}`);
+	await drop(minPlayers);
+	expect(await join(minPlayers)).not.toContain('@here');
 
-		for (let n = minPlayers + 1; n < full - 1; n++)
-			expect(await join(n)).not.toContain('@here');
-		expect(await join(full - 1)).toContain('@here +1');
-		const queueId = await drop(full - 1);
-		expect(await join(full - 1)).not.toContain('@here');
+	for (let n = minPlayers + 1; n < full - 1; n++)
+		expect(await join(n)).not.toContain('@here');
+	expect(await join(full - 1)).toContain('@here +1');
+	const queueId = await drop(full - 1);
+	expect(await join(full - 1)).not.toContain('@here');
 
-		// the half-hourly reminder still goes out on top of them
-		await sql(`UPDATE mklounge_queues SET discord_here_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, [queueId]);
-		expect(await announce(() => tick(page))).toContain('@here +1');
-	}
-	finally {
-		await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
-		await cleanupLoungeQueues(loungeBotPattern('pings'));
-	}
+	// the half-hourly reminder still goes out on top of them
+	await sql(`UPDATE mklounge_queues SET discord_here_at = NOW() - INTERVAL 1 HOUR WHERE id = ?`, [queueId]);
+	expect(await announce(() => tick(page))).toContain('@here +1');
 });
 
 // #mllu is a dashboard, not a feed: one message for the whole channel, edited in place.
@@ -3243,7 +3309,6 @@ test('a room nobody fully joined is relaxed rather than left hanging', async ({ 
 	await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('relax'));
 });
 
 // Rule 4da's five minutes decide when an absentee is penalised. They used to also decide how
@@ -3307,7 +3372,6 @@ test('a bot takes an empty seat long before the absentee is penalised', async ({
 	await sql(`DELETE FROM mariokart WHERE id = ?`, [room.insertId]);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('fill'));
 });
 
 // Two players reaching a fresh link in the same instant each made it a room: one converted the
@@ -3371,7 +3435,6 @@ test('a link that ended up with two rooms seats its whole lineup in the older on
 	await sql(`DELETE FROM mariokart WHERE link = ?`, [key]);
 	await sql(`UPDATE mkjoueurs SET course = 0 WHERE id IN (?)`, [bots]);
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('tworooms'));
 });
 
 // Mogi #27: a member came straight from an earlier game, whose kart row was still there with its
@@ -3464,7 +3527,6 @@ test('a lineup that turned up but was never seated is voided without penalty', a
 	expect(struck).toEqual({ [bots[0]]: null, [bots[1]]: null, [bots[2]]: 'no_show' });
 
 	await login(page);
-	await cleanupLoungeQueues(loungeBotPattern('unseated'));
 });
 
 // A gathering lineup has to be visible from outside the lounge, or nobody turns up: the home
@@ -3694,16 +3756,19 @@ test('the draft snakes 1-2-1 and launches with the teams already set', async ({ 
 	);
 	expect(teams.map((t: any) => Number(t.n))).toEqual([3, 3]);
 
-	// a settled draft is recapped to the tier channel the same way a drawn lineup is
-	const log: any = await sql(`SELECT content FROM mklounge_discord_log ORDER BY id`);
-	const recap = log.map((r: any) => r.content).find((c: string) => c.includes('**Teams'));
-	expect(recap).toContain('**Teams — 3v3**');
-	expect(recap).toContain('`Team 2`:');
-	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
+	// the tier channel hears of the teams with the room, once there is a room to watch
+	expect(await matchAnnouncement()).toBeUndefined();
 
 	await passRecap(page, queueId);
 	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.status).toBe('launched');
+
+	// a settled draft is announced the same way a drawn lineup is
+	const announcement = await matchAnnouncement();
+	expect(announcement).toContain('**Teams — 3v3**');
+	expect(announcement).toContain('`Team 2`:');
+	await expectWatchLink(announcement, queueId);
+	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
 
 	const rules = await rulesFor(queueId);
 	expect(rules.nbTeams).toBe(2);
@@ -3717,7 +3782,9 @@ test('the draft snakes 1-2-1 and launches with the teams already set', async ({ 
 // Every settled lineup gets the recap, not just the ones with sides to read: an FFA lineup is
 // told it is playing FFA. It is also where the "your mogi is starting" alert now lands.
 test('an FFA lineup gets a recap of its own before the room opens', async ({ page }) => {
-	const { queueId } = await stageDraftLineup(page, 'ffarecap', 5, 'FFA');
+	const { queueId, bots } = await stageDraftLineup(page, 'ffarecap', 5, 'FFA', true);
+	// the last to join is the strongest, so the announcement cannot just be the join order
+	await sql(`UPDATE mklounge_players SET mmr = 2500 WHERE player = ? AND season = 1`, [bots[4]]);
 
 	const [held]: any = await sql(`SELECT status, mode FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(held.status).toBe('drafting');
@@ -3732,6 +3799,16 @@ test('an FFA lineup gets a recap of its own before the room opens', async ({ pag
 	await passRecap(page, queueId);
 	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.status).toBe('launched');
+
+	// the tier channel gets the whole lineup in one list, strongest first, and a link to watch
+	const announcement = await matchAnnouncement();
+	expect(announcement).toContain('**Players — FFA**');
+	const rows = announcement.split('\n').filter((l: string) => /^`\d+\.` /.test(l));
+	expect(rows.map((l: string) => l.match(/^`\d+\.` \[([^\]]+)\]/)![1])).toEqual(
+		[5, 1, 2, 3, 4].map(i => loungeBotName('ffarecap', i)));
+	expect(rows[0]).toContain('(MMR: 2500)');
+	await expectWatchLink(announcement, queueId);
+	await sql(`DELETE FROM mklounge_settings WHERE name IN ('discord_enabled', 'discord_dry_run')`);
 
 	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [queueId]);
 });
@@ -3814,17 +3891,31 @@ test('a 2v2 of four is drawn at random rather than drafted', async ({ page }) =>
 	expect(teams.map((t: any) => Number(t.team))).toEqual([0, 1]);
 	expect(teams.map((t: any) => Number(t.n))).toEqual([2, 2]);
 
-	// and the tier channel is told who is with whom, for anyone not watching the site
-	const log: any = await sql(`SELECT content FROM mklounge_discord_log ORDER BY id`);
-	const recap = log.map((r: any) => r.content).find((c: string) => c.includes('**Teams'));
-	expect(recap).toContain('**Teams — 2v2**');
-	expect(recap).toMatch(/`Team 1`: \[.+\]\(.+\), \[.+\]\(.+\) \(MMR: \d+\)/);
-	expect(recap).toContain('`Team 2`:');
-
 	// the room opens once the lineup has had its look
 	await passRecap(page, queueId);
 	const [queue]: any = await sql(`SELECT status FROM mklounge_queues WHERE id = ?`, [queueId]);
 	expect(queue.status).toBe('launched');
+
+	// and the tier channel is told who is with whom, strongest side first and strongest
+	// player first within it, with a link to watch them
+	const announcement = await matchAnnouncement();
+	expect(announcement).toContain('**Teams — 2v2**');
+	const teamLines = announcement.split('\n').filter((l: string) => l.startsWith('`Team '));
+	expect(teamLines).toHaveLength(2);
+	for (const line of teamLines)
+		expect(line).toMatch(/^`Team [12]`: \[.+\]\(.+\), \[.+\]\(.+\) \(MMR: \d+\)$/);
+	const averages = teamLines.map((l: string) => Number(l.match(/\(MMR: (\d+)\)$/)![1]));
+	expect(averages[0]).toBeGreaterThanOrEqual(averages[1]);
+	const mmrs = new Map<string, number>((await sql(
+		`SELECT j.nom, p.mmr FROM mklounge_queue_members m
+		 INNER JOIN mkjoueurs j ON j.id = m.player
+		 INNER JOIN mklounge_players p ON p.player = m.player AND p.season = 1
+		 WHERE m.queue = ?`, [queueId]) as any[]).map((r: any) => [r.nom, Number(r.mmr)]));
+	for (const line of teamLines) {
+		const names = [...line.matchAll(/\[([^\]]+)\]/g)].map(m => m[1]);
+		expect(mmrs.get(names[0])!).toBeGreaterThan(mmrs.get(names[1])!);
+	}
+	await expectWatchLink(announcement, queueId);
 
 	// the sides were settled before it did, so nobody picks one in-game
 	const rules = await rulesFor(queueId);
@@ -3947,13 +4038,12 @@ test('one account joining a tier twice at once ends up in one queue', async ({ b
 
 	for (const session of sessions)
 		await session.context().close();
-	await cleanupLoungeQueues(loungeBotPattern('heldjoin'));
 });
 
 // The mode vote is where players went missing, so it plays music from start to end - which the
 // game's own music switch does not stop, but the lounge's "Match alerts" switch does.
 test('the mode vote plays music until it is over, whatever the game\'s music setting', async ({ page }) => {
-	await cleanupLoungeQueues(loungeBotPattern('votemusic'));
+	await cleanupLoungeQueues();
 	const [tier]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'all'`);
 	const players = await createLoungeBots(4, 'votemusic');
 	const q: any = await sql(
@@ -3982,5 +4072,4 @@ test('the mode vote plays music until it is over, whatever the game\'s music set
 	await sql(`UPDATE mklounge_queues SET status = 'cancelled' WHERE id = ?`, [q.insertId]);
 	await expect(page.locator('#lounge-tiers')).toBeVisible({ timeout: 15_000 });
 	await expect.poll(voteMusic).toEqual(['play', 'pause', 'play', 'pause']);
-	await cleanupLoungeQueues(loungeBotPattern('votemusic'));
 });

@@ -65,7 +65,7 @@ if (isset($_GET['i'])) {
 		<title><?php echo $language ? 'Create circuit':'Créer circuit'; ?> - Mario Kart PC</title> 
 		<meta charset="utf-8" />
 		<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
-		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=4" />
+		<link rel="stylesheet" type="text/css" href="styles/editor.css" />
 		<link rel="stylesheet" type="text/css" href="styles/draw.css" />
 		<script type="text/javascript">
 		var language = <?php echo $language ? 1:0; ?>;
@@ -91,8 +91,10 @@ if (isset($_GET['i'])) {
 		<?php
 		include('../includes/o_xhr.php');
 		?>
-		<script type="text/javascript" src="scripts/editor.js?reload=4"></script>
-		<script type="text/javascript" src="scripts/draw.js"></script>
+		<script type="text/javascript" src="scripts/editor-shapes.js?reload=1"></script>
+		<script type="text/javascript" src="scripts/editor.js?reload=3"></script>
+		<script type="text/javascript" src="scripts/draw.js?reload=2"></script>
+		<?php include('../includes/editorUndoStats.php'); ?>
 		<?php include('../includes/lounge/widget.php'); ?>
 	</head>
 	<body onkeydown="handleKeySortcuts(event)" onbeforeunload="return handlePageExit()" class="editor-body">
@@ -382,15 +384,8 @@ if (isset($_GET['i'])) {
 				<div id="traject-menu">
 					<div class="traject-specific traject-specific-aipoints">
 					<?php
-					echo $language ? 'This menu allows you to create several routes,
-									  thus adding diversity in CPUs behaviour.<br />
-									  For example, if you specify 2 routes,
-									  half of the CPUs will take the 1<sup>st</sup> one,
-									  and the other half will take the 2<sup>nd</sup> one.'
-								   : 'Ce menu vous permet de créer plusieurs trajets différents,
-								   	  et ainsi ajouter de la diversité dans le comportement des ordis.<br />
-									  Si vous avez spécifié 2 trajets par exemple,
-									  la moitié des ordis prendront le 1<sup>er</sup> trajet, et l\'autre motié le 2<sup>e</sup>.';
+					echo htmlspecialchars(t('draw.route_defaults')) .'<br />'
+						. htmlspecialchars(t('draw.route_item_example'));
 					?>
 					</div>
 					<div class="traject-specific traject-specific-bus">
@@ -417,19 +412,25 @@ if (isset($_GET['i'])) {
 					</div>
 					<?php
 					echo '<div class="traject-manage">';
-					echo '<a href="javascript:showTrajectAdd()">'. ($language ? 'Add a route':'Ajouter un trajet') .'</a>';
-					echo '<a href="javascript:showTrajectCopy()">'. ($language ? 'Copy a route':'Copier un trajet') .'</a>';
-					echo '<a href="javascript:showTrajectRemove()">'. ($language ? 'Delete a route':'Supprimer un trajet') .'</a>';
+					echo '<a id="traject-btn-add" href="javascript:showTrajectAdd()">'. htmlspecialchars(t('draw.route_add')) .'</a>';
+					echo '<a id="traject-edit-type" href="javascript:showTrajectAdd(true)">'. htmlspecialchars(t('draw.route_edit_type')) .'</a>';
+					echo '<a id="traject-btn-copy" href="javascript:showTrajectCopy()">'. htmlspecialchars(t('draw.route_copy')) .'</a>';
+					echo '<a id="traject-btn-remove" href="javascript:showTrajectRemove()">'. htmlspecialchars(t('draw.route_delete')) .'</a>';
 					echo '</div>';
 					?>
 				</div>
 				<div id="traject-more">
-					<h1><?php echo $language ? 'Add a route':'Ajouter un trajet'; ?></h1>
+					<h1 id="traject-add-title"><?php echo htmlspecialchars(t('draw.route_add')); ?></h1>
+					<h1 id="traject-edit-title" hidden><?php echo htmlspecialchars(t('draw.route_edit_type')); ?></h1>
 					<div>
-						<?php echo $language ? 'Create route from:':'Créer le trajet à partir de :'; ?>
-						<select id="traject-more-list"></select>
+						<div id="traject-source">
+							<?php echo htmlspecialchars(t('draw.route_source')); ?>
+							<select id="traject-more-list"></select>
+						</div>
 						<div id="traject-advanced-options">
-							<label><input type="checkbox" id="traject-bill" /> <?php echo $language ? 'Route for Bullet Bill only':'Trajet pour les Bill Ball'; ?> <a href="javascript:showBillBallHelp()">[?]</a></label>
+							<label><img src="images/items/billball.png" alt="Bullet Bill" /> <input type="checkbox" id="traject-bill" /> <?php echo htmlspecialchars(t('draw.route_bill')); ?> <a href="javascript:showItemRouteHelp('Bullet Bills', 'les Bill Ball')">[?]</a></label><br />
+							<label><img src="images/items/carapacerouge.png" alt="Red shell" /> <input type="checkbox" id="traject-red-shell" /> <?php echo htmlspecialchars(t('draw.route_red_shell')); ?> <a href="javascript:showItemRouteHelp('red shells', 'les carapaces rouges')">[?]</a></label><br />
+							<label><img src="images/items/carapacebleue.png" alt="Blue shell" /> <input type="checkbox" id="traject-blue-shell" /> <?php echo htmlspecialchars(t('draw.route_blue_shell')); ?> <a href="javascript:showItemRouteHelp('blue shells', 'les carapaces bleues')">[?]</a></label>
 						</div>
 						<div class="popup-buttons">
 							<button class="options" onclick="initTrajectOptions()"><?php echo $language ? 'Back':'Retour'; ?></button>
@@ -438,7 +439,7 @@ if (isset($_GET['i'])) {
 					</div>
 				</div>
 				<div id="traject-copy">
-					<h1><?php echo $language ? 'Copy a route':'Copier un trajet'; ?></h1>
+					<h1><?php echo htmlspecialchars(t('draw.route_copy')); ?></h1>
 					<div>
 						<?php
 						echo $language ? 'This option allows you to replace one of the routes you created by another one.
@@ -461,7 +462,7 @@ if (isset($_GET['i'])) {
 					</div>
 				</div>
 				<div id="traject-less">
-					<h1><?php echo $language ? 'Delete a route':'Supprimer un trajet'; ?></h1>
+					<h1><?php echo htmlspecialchars(t('draw.route_delete')); ?></h1>
 					<div>
 						<?php echo $language ? 'Delete given route:' : 'Supprimer le trajet suivant :'; ?>
 						<select id="traject-less-list"></select>
@@ -1008,7 +1009,7 @@ if (isset($_GET['i'])) {
 								<li>Add a point by clicking on a line linking 2 points</li>
 								<li>Define &quot;shortcut&quot; routes from a point, which will be taken by CPUs if they have a &quot;mushroom&quot; item</li>
 							</ul>
-							Finally, you can define other trajectories by clicking on the drop-down menu in the right menu."
+							"
 							:
 							"Définissez ici la trajectoire que vont suivre les karts ordis.
 							Placez d'abord le point que les ordis vont suivre en 1<sup>er</sup>, puis le point qu'ils vont suivre en 2<sup>e</sup>, et ainsi de suite.
@@ -1018,8 +1019,8 @@ if (isset($_GET['i'])) {
 								<li>Ajouter un point en cliquant sur une ligne reliant 2 points</li>
 								<li>Définir des trajets &quot;raccourci&quot; &agrave; partir d'un point, qui seront pris par les ordis s'ils ont un objet &quot;champi&quot;</li>
 							</ul>
-							Enfin, vous pouvez définir d'autres trajectoires en cliquant sur le menu déroulant dans le menu de droite."
-						)
+							"
+						) . htmlspecialchars(t('draw.route_help'))
 					),
 					'walls' => array(
 						'title' => $language ? 'Walls':'Murs',
@@ -1425,7 +1426,7 @@ else {
 		<?php
 		include('../includes/o_online.php');
 		?>
-		<link rel="stylesheet" type="text/css" href="styles/editor.css?reload=4" />
+		<link rel="stylesheet" type="text/css" href="styles/editor.css" />
 		<link rel="stylesheet" type="text/css" href="styles/draw.css" />
 		<script type="text/javascript">
 		var csrf = "<?php echo $_SESSION['csrf']; ?>";

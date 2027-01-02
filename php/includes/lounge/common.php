@@ -56,6 +56,8 @@ define('LOUNGE_CONFIRM_GRACE_SECONDS', 120);
 define('LOUNGE_MIN_ACCOUNT_AGE_DAYS', 14);
 define('LOUNGE_MIN_VS_POINTS', 10000);
 define('LOUNGE_DISCORD_INVITE', 'https://discord.gg/TNspje9Ykb');
+// The tier staff recommend when one player invites another from the online chat.
+define('LOUNGE_RECOMMENDED_INVITE_TIER', 'B');
 // A mogi is 12 races of ~3 minutes. Past this it is not being played any more, whatever
 // the race counter says.
 define('LOUNGE_MATCH_MAX_MINUTES', 120);
@@ -67,6 +69,7 @@ define('LOUNGE_MAX_BOTS', 2);
 // how the ladder groups a mogi's races in its tables
 define('LOUNGE_RACES_PER_GP', 4);
 define('LOUNGE_CANCEL_PENALTY', 50);
+define('LOUNGE_MAX_STAFF_STRIKES', 10);
 // "si tu as raté plus de 4 courses tu prends -25, si tu as joué au moins 8 courses mais raté
 // au moins une tu prends -10": the bot races in the member's place, so their result still
 // stands and the absence is charged as a flat adjustment on top of it.
@@ -150,7 +153,7 @@ function lounge_settings_schema() {
 			'label_en' => 'Lineup size that starts the vote at once',
 			'label_fr' => 'Effectif qui lance le vote immédiatement',
 			'help_en' => 'A full lineup does not wait out the timer below.',
-			'help_fr' => 'Un effectif complet n\'attend pas le chrono ci-dessous.'
+			'help_fr' => 'Un lobby complet n\'attend pas le chrono ci-dessous.'
 		),
 		'lock_wait_seconds' => array(
 			'default' => LOUNGE_LOCK_WAIT_SECONDS, 'min' => 0, 'max' => 3600,
@@ -158,7 +161,7 @@ function lounge_settings_schema() {
 			'label_en' => 'Wait after a queue locks, for latecomers',
 			'label_fr' => 'Attente après verrouillage, pour les retardataires',
 			'help_en' => 'A lineup that just reached the minimum can still grow to 8 before the vote starts.',
-			'help_fr' => 'Un effectif qui vient d\'atteindre le minimum peut encore monter à 8 avant le vote.'
+			'help_fr' => 'Un lobby qui vient d\'atteindre le minimum peut encore monter à 8 avant le vote.'
 		),
 		'vote_wait_seconds' => array(
 			'default' => LOUNGE_VOTE_WAIT_SECONDS, 'min' => 10, 'max' => 3600,
@@ -238,7 +241,7 @@ function lounge_settings_schema() {
 			'label_en' => 'Give up on a mogi after',
 			'label_fr' => 'Abandonner un mogi au bout de',
 			'help_en' => 'Past this it is voided and the lineup released.',
-			'help_fr' => 'Au-delà il est annulé et l\'effectif libéré.'
+			'help_fr' => 'Au-delà il est annulé et les joueurs sont libérés.'
 		),
 		'max_bots' => array(
 			'default' => LOUNGE_MAX_BOTS, 'min' => 0, 'max' => 7,
@@ -468,6 +471,14 @@ function lounge_rank_ink($color) {
 	return ($luma > 150) ? '#000' : '#fff';
 }
 
+// A ladder row is the rank colour laid translucent over the table's background. Every other
+// row takes a second shade of it, as the other leaderboards stripe theirs: more opaque under
+// white text, more see-through under black, so it moves away from the text either way.
+function lounge_rank_row_backgrounds($color) {
+	$stripeAlpha = (lounge_rank_ink($color) === '#fff') ? 'e6' : '88';
+	return array($color .'bb', $color . $stripeAlpha);
+}
+
 // Shown the way Lorenzi's ladder shows it: whole points dropped, never rounded up, and a
 // change as the difference of the two ratings shown, so before + change = after on screen.
 function lounge_display_mmr($mmr) {
@@ -664,10 +675,70 @@ function lounge_accept_rules($playerId) {
 	lounge_upsert_player($playerId, array('rules_accepted_at' => 'NOW()'), 'rules_accepted_at=IFNULL(rules_accepted_at, NOW())');
 }
 
+// Whether ranked can be offered to a player: the entry criteria, and no ban from it. The rules
+// tick is asked for in the lounge itself.
+function lounge_can_play($playerId) {
+	if (!lounge_is_eligible($playerId))
+		return false;
+	$ban = lounge_player_ban($playerId);
+	return !$ban['until'];
+}
+
+// The tiers of an invitation from the online chat: one is open when both players could queue in it.
+function lounge_invite_tiers($inviterId, $inviteeId) {
+	$open = lounge_can_play($inviterId) && lounge_can_play($inviteeId);
+	if ($open) {
+		$inviter = lounge_get_player_state($inviterId);
+		$invitee = lounge_get_player_state($inviteeId);
+	}
+	$tiers = array();
+	$res = mysql_query('SELECT id, code, label, min_mmr, max_mmr FROM `mklounge_tiers` ORDER BY ordering');
+	while ($tier = mysql_fetch_array($res)) {
+		$tierOpen = $open && lounge_tier_eligible($tier, $inviter['mmr']) && lounge_tier_eligible($tier, $invitee['mmr']);
+		$tiers[] = array(
+			'id' => intval($tier['id']),
+			'label' => $tier['label'],
+			'open' => $tierOpen,
+			'recommended' => $tierOpen && ($tier['code'] === LOUNGE_RECOMMENDED_INVITE_TIER)
+		);
+	}
+	return $tiers;
+}
+
+// An accepted invitation lets its two players into the tier's queue straight from the
+// character screen. Kept in the session, so a shared link joins nobody else.
+define('LOUNGE_INVITE_JOIN_SECONDS', 3600);
+function lounge_grant_invite_join($tierId) {
+	$_SESSION['lounge_invite_join'][intval($tierId)] = time();
+}
+function lounge_take_invite_join($tierId) {
+	$tierId = intval($tierId);
+	if (!isset($_SESSION['lounge_invite_join'][$tierId]))
+		return false;
+	$grantedAt = $_SESSION['lounge_invite_join'][$tierId];
+	unset($_SESSION['lounge_invite_join'][$tierId]);
+	return (time() - $grantedAt) <= LOUNGE_INVITE_JOIN_SECONDS;
+}
+
 function lounge_access_requirements() {
 	return array(
 		'min_vs_points' => lounge_setting('min_vs_points'),
 		'min_account_age_days' => lounge_setting('min_account_age_days')
+	);
+}
+
+// The entry criteria next to where the player stands on each, so a player who cannot queue
+// can be told what is missing.
+function lounge_access_progress($playerId) {
+	$row = mysql_fetch_array(mysql_query(
+		'SELECT j.pts_vs, DATEDIFF(NOW(), p.sub_date) AS account_age
+		FROM `mkjoueurs` j LEFT JOIN `mkprofiles` p ON p.id=j.id
+		WHERE j.id="'. intval($playerId) .'"'
+	));
+	return array(
+		'requirements' => lounge_access_requirements(),
+		'vs_points' => $row ? intval($row['pts_vs']) : 0,
+		'account_age_days' => ($row && !is_null($row['account_age'])) ? intval($row['account_age']) : null
 	);
 }
 
@@ -801,8 +872,10 @@ function lounge_write($sql) {
 // Every change to who stands in a gathering lineup, or to whether it has gathered, goes through
 // here: one lock for all the queues, because a lineup gathering takes players out of the others.
 // Taken before the transaction starts, it makes everything read inside current. No other lock is
-// taken under it and nothing in there talks to Discord. Without $wait, null when it is busy.
+// taken under it and nothing in there talks to Discord: the players a gathering lineup took out of
+// other queues are announced once it is committed. Without $wait, null when it is busy.
 function lounge_change_lineups($change, $wait = true) {
+	global $loungeReleased;
 	$lock = 'mkpc-lounge-lineups';
 	if ($wait)
 		lounge_get_lock($lock);
@@ -814,10 +887,11 @@ function lounge_change_lineups($change, $wait = true) {
 	try {
 		for ($attempt = 1; ; $attempt++) {
 			try {
+				$loungeReleased = array();
 				lounge_write('START TRANSACTION');
 				$result = $change();
 				lounge_write('COMMIT');
-				return $result;
+				break;
 			}
 			catch (RuntimeException $e) {
 				mysql_query('ROLLBACK');
@@ -829,6 +903,10 @@ function lounge_change_lineups($change, $wait = true) {
 	finally {
 		mysql_query('SELECT RELEASE_LOCK("'. $lock .'")');
 	}
+	$released = $loungeReleased;
+	$loungeReleased = array();
+	lounge_announce_released($released);
+	return $result;
 }
 
 // The open lineups a player was taken out of when the given one gathered around them. Nothing
@@ -1411,10 +1489,6 @@ function lounge_draft_assign($queueId, $playerId, $side) {
 	// A completed draft is left standing for a moment before the room opens, so everyone gets
 	// to see the teams they are about to play rather than being thrown straight into the game.
 	// lounge_tick() launches it once that has elapsed.
-	if (!count($state['available'])) {
-		require_once(__DIR__ .'/discord.php');
-		lounge_discord_announce_teams($queueId);
-	}
 	return true;
 }
 
@@ -1491,8 +1565,6 @@ function lounge_close_vote($queueId) {
 	// The recap screen: the lineup is told what it settled on, and the room opens from there.
 	// A draft reaches it by its last pick instead, having been on it all along.
 	lounge_assign_random_teams($queueId, $mode);
-	require_once(__DIR__ .'/discord.php');
-	lounge_discord_announce_teams($queueId);
 }
 
 function lounge_start_voting($queueId) {
@@ -1514,6 +1586,10 @@ function lounge_start_voting($queueId) {
 	// lineup is final by now: joins only reach an open or locked queue.
 	if (count(lounge_allowed_modes($lineup)) < 2)
 		lounge_close_vote($queueId);
+	// Every mogi leaves the lock this way and only once, whether it then votes, skips the vote or
+	// drafts. The match announcement waits for the room, so it always comes after this one.
+	require_once(__DIR__ .'/discord.php');
+	lounge_discord_announce($queueId, '**This mogi has started** -- '. $lineup .' player'. (($lineup === 1) ? '' : 's'));
 }
 
 function lounge_launch_match($queueId, $mode = null) {
@@ -1591,6 +1667,8 @@ function lounge_launch_match($queueId, $mode = null) {
 		'owner' => intval($owner), 'lineup' => array_map('intval', array_column($members, 'id')),
 		'teams' => $fixedTeams
 	));
+	require_once(__DIR__ .'/discord.php');
+	lounge_discord_announce_match($queueId);
 
 	return array('mode' => $mode, 'key' => $key, 'multicup_id' => lounge_get_season_multicup());
 }
@@ -2178,10 +2256,115 @@ function lounge_insert_strikes($playerId, $reason, $count, $matchId = null, $que
 				reason="'. mysql_real_escape_string($reason) .'",
 				`match`='. ($matchId ? '"'. intval($matchId) .'"' : 'NULL') .',
 				queue='. ($queueId ? '"'. intval($queueId) .'"' : 'NULL') .',
-				added_by='. ($addedBy ? '"'. intval($addedBy) .'"' : 'NULL')
+				added_by='. ($addedBy ? '"'. intval($addedBy) .'"' : 'NULL') .',
+				notice=1'
 		);
 	}
 	lounge_sync_strike_count($playerId);
+	lounge_notify_strike($playerId);
+}
+
+// Players kept getting strikes without noticing, so each one is announced: a short site
+// notification as it is given and a line in the lounge, both leading to lounge-strikes.php,
+// until the player has seen it. `notice` is 1 until then and 0 after; strikes given before the
+// announcements existed have none and stay silent.
+// One notification per player, which reads lounge_strike_notice() whenever it is shown: a new
+// strike moves it back to the top rather than stacking another under it.
+function lounge_notify_strike($playerId) {
+	mysql_query('DELETE FROM `mknotifs` WHERE user="'. intval($playerId) .'" AND type="lounge_strike"');
+	mysql_query('INSERT INTO `mknotifs` SET type="lounge_strike", user="'. intval($playerId) .'", link=""');
+}
+
+function lounge_sql_strike_fields() {
+	$days = intval(lounge_setting('strike_expiry_days'));
+	return 'id, reason, `match`, created_at, cleared_reason, notice, ('. lounge_sql_active_strike() .') AS active,
+		(cleared_at > NOW() - INTERVAL '. intval(lounge_setting('ban_minutes')) .' MINUTE) AS in_last_ban,
+		'. ($days ? '(created_at + INTERVAL '. $days .' DAY)' : 'NULL') .' AS expires_at';
+}
+
+// A strike the player has not been told about yet, as it stands now: one lifted or expired
+// since is left out, and one the ban cleared only counts while that ban runs - not during a
+// later one, once the ban it started has been served.
+function lounge_strike_is_news($strike, $ban) {
+	if (!$strike['notice'])
+		return false;
+	if ($strike['active'])
+		return true;
+	return ($strike['cleared_reason'] === 'ban') && $strike['in_last_ban'] && $ban['until'];
+}
+
+function lounge_strike_notice($playerId) {
+	$res = mysql_query(
+		'SELECT '. lounge_sql_strike_fields() .' FROM `mklounge_strikes`
+		WHERE '. lounge_sql_player_strikes($playerId) .' AND notice=1
+		ORDER BY id'
+	);
+	$ban = lounge_player_ban($playerId);
+	$notice = array('id' => 0, 'strikes' => 0);
+	while ($row = mysql_fetch_array($res)) {
+		if (lounge_strike_is_news($row, $ban)) {
+			$notice['id'] = intval($row['id']);
+			$notice['strikes']++;
+		}
+	}
+	return $notice['strikes'] ? $notice : null;
+}
+
+// What the lounge says under a strike notice, so a player who does not know strikes learns
+// what they cost.
+function lounge_strike_warning() {
+	return intval(lounge_setting('strikes_before_ban'))
+		? t('lounge_strikes.warning')
+		: t('lounge_strikes.warning_no_ban');
+}
+
+// The player's strikes this season, the newest first, each with whether it is news to them.
+function lounge_strike_history($playerId) {
+	$res = mysql_query(
+		'SELECT '. lounge_sql_strike_fields() .' FROM `mklounge_strikes`
+		WHERE '. lounge_sql_player_strikes($playerId) .'
+		ORDER BY created_at DESC, id DESC'
+	);
+	$ban = lounge_player_ban($playerId);
+	$strikes = array();
+	while ($row = mysql_fetch_array($res)) {
+		$row['news'] = lounge_strike_is_news($row, $ban);
+		$strikes[] = $row;
+	}
+	$penalties = lounge_strike_mmr_penalties($playerId, array_column($strikes, 'match'));
+	foreach ($strikes as &$strike)
+		$strike['mmr_penalty'] = isset($penalties[$strike['match']]) ? $penalties[$strike['match']] : null;
+	unset($strike);
+	return $strikes;
+}
+
+// What the player lost on the mogis their strikes came from: the void or absence penalty on
+// their row, and whether staff gave it back. One per mogi, however many strikes it gave.
+function lounge_strike_mmr_penalties($playerId, $matchIds) {
+	$matchIds = array_filter(array_map('intval', $matchIds));
+	if (!$matchIds)
+		return array();
+	$res = mysql_query(
+		'SELECT `match`, mmr_penalty, mmr_adjust FROM `mklounge_match_players`
+		WHERE player="'. intval($playerId) .'" AND `match` IN ('. implode(',', array_unique($matchIds)) .')
+			AND mmr_penalty < 0'
+	);
+	$penalties = array();
+	while ($row = mysql_fetch_array($res)) {
+		$penalties[$row['match']] = array(
+			'amount' => (int) round($row['mmr_penalty']),
+			'refunded' => lounge_mmr_sql(floatval($row['mmr_adjust'])) === lounge_mmr_sql(-floatval($row['mmr_penalty']))
+		);
+	}
+	return $penalties;
+}
+
+// Up to the last strike the player was shown, so that one given in the meantime still is.
+function lounge_dismiss_strike_notice($playerId, $upToId) {
+	mysql_query(
+		'UPDATE `mklounge_strikes` SET notice=0
+		WHERE '. lounge_sql_player_strikes($playerId) .' AND notice=1 AND id<="'. intval($upToId) .'"'
+	);
 }
 
 // Clears the player's strikes that still count, the newest first when $limit is set, and
@@ -2246,12 +2429,20 @@ function lounge_add_strike($playerId, $reason, $refs = array(), $count = 1) {
 
 // Staff set the count directly: strikes they add are their own, and the ones they take off
 // are the newest, the likeliest to be the one disputed.
-function lounge_set_strike_count($playerId, $count, $staffId) {
-	$active = lounge_active_strike_count($playerId);
-	if ($count > $active)
-		lounge_insert_strikes($playerId, 'staff', $count - $active, null, null, $staffId);
-	elseif ($count < $active)
-		lounge_clear_strikes($playerId, 'staff', null, $active - $count);
+// The reasons a moderator can give a strike for: 'staff' is the unspecified one, then the ones
+// the lounge gives on its own and the offences of the rules that only the staff can judge.
+function lounge_staff_strike_reasons() {
+	return array('staff', 'no_show', 'disconnect', 'afk', 'targeting', 'team_play', 'lap_trolling', 'cheating');
+}
+
+function lounge_add_staff_strikes($playerId, $count, $staffId, $reason = 'staff') {
+	if (!in_array($reason, lounge_staff_strike_reasons()))
+		$reason = 'staff';
+	lounge_insert_strikes($playerId, $reason, $count, null, null, $staffId);
+}
+
+function lounge_lift_all_strikes($playerId) {
+	return lounge_clear_strikes($playerId, 'staff');
 }
 
 function lounge_lift_strike($playerId, $strikeId) {
@@ -2373,12 +2564,6 @@ function lounge_finish_match($queueId) {
 
 	lounge_apply_mmr_locked($matchId);
 	lounge_strike_major_absences($matchId, $queue['privgame_key']);
-	mysql_query(
-		'UPDATE `mklounge_players` p
-		INNER JOIN `mklounge_match_players` mp ON mp.player=p.player AND mp.`match`="'. $matchId .'"
-		SET p.wins=p.wins+1
-		WHERE p.season="'. LOUNGE_CURRENT_SEASON .'" AND mp.final_score IS NOT NULL AND mp.mmr_after>mp.mmr_before'
-	);
 
 	mysql_query('UPDATE `mklounge_matches` SET ended_at=NOW() WHERE id="'. $matchId .'"');
 	lounge_unlock_ratings();
@@ -2451,14 +2636,20 @@ function lounge_player_match_stats($playerIds = null) {
 		$filter = ' AND mp.player IN ('. implode(',', array_map('intval', $playerIds)) .')';
 	}
 	$stats = array();
+	// what the mogi itself moved, as its row in the match list shows it: the penalties and
+	// adjustments charged on top are left out, and a voided mogi moved nothing
+	$result = 'IF(m.cancelled_reason IS NULL AND mp.final_score IS NOT NULL,
+		FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before)
+			- IF(mp.mmr_after <= '. floatval(lounge_setting('mmr_min')) .', 0, ROUND(COALESCE(mp.mmr_penalty, 0)) + ROUND(COALESCE(mp.mmr_adjust, 0))),
+		NULL)';
 	$res = mysql_query(
 		'SELECT mp.player,
 			MIN(mp.place_after) AS best_place,
 			MAX(mp.place_after) AS worst_place,
 			GREATEST(MAX(mp.mmr_after), MAX(mp.mmr_before)) AS max_mmr,
 			LEAST(MIN(mp.mmr_after), MIN(mp.mmr_before)) AS min_mmr,
-			GREATEST(0, MAX(FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before))) AS max_gain,
-			LEAST(0, MIN(FLOOR(mp.mmr_after) - FLOOR(mp.mmr_before))) AS max_loss,
+			GREATEST(0, MAX('. $result .')) AS max_gain,
+			LEAST(0, MIN('. $result .')) AS max_loss,
 			MAX(mp.final_score) AS max_score,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(MAX(m.started_at)) AS last_played_ago,
 			UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(MIN(m.started_at)) AS first_played_ago
@@ -2601,11 +2792,10 @@ function lounge_recent_matches($limit = 10, $offset = 0, $forPlayerId = null) {
 			'name' => $row['nom'],
 			'score' => $score,
 			'position' => is_null($row['final_position']) ? null : intval($row['final_position']),
-			'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
 			'mmr_after' => is_null($row['mmr_after']) ? null : lounge_display_mmr($row['mmr_after']),
 			'place_after' => is_null($row['place_after']) ? null : intval($row['place_after']),
 			'charge' => lounge_cancellation_charge($row)
-		);
+		) + lounge_mmr_change_parts($row);
 		$team = (is_null($row['team']) || (intval($row['team']) < 0)) ? null : intval($row['team']);
 		if (is_null($team))
 			continue;
@@ -2759,12 +2949,7 @@ function lounge_match_payload($matchId) {
 			'position' => is_null($row['final_position']) ? null : intval($row['final_position']),
 			'mmr_before' => is_null($row['mmr_before']) ? null : lounge_display_mmr($row['mmr_before']),
 			'mmr_after' => is_null($row['mmr_after']) ? null : lounge_display_mmr($row['mmr_after']),
-			'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
-			'mmr_penalty' => is_null($row['mmr_penalty']) ? null : (int) round($row['mmr_penalty']),
-			'mmr_adjust' => is_null($row['mmr_adjust']) ? null : (int) round($row['mmr_adjust']),
 			'charge' => lounge_cancellation_charge($row),
-			// stopped by the floor, so the move is not the mogi's change plus its penalties
-			'mmr_floored' => !is_null($row['mmr_after']) && (floatval($row['mmr_after']) <= lounge_setting('mmr_min')),
 			// the starting rating staff can edit is shown on the mogi it applies to
 			'placement' => $row['first_rated'] ? (is_null($row['placement']) ? null : (int) round($row['placement'])) : null,
 			'first_rated' => (bool) $row['first_rated'],
@@ -2775,7 +2960,7 @@ function lounge_match_payload($matchId) {
 			'place_after' => is_null($row['place_after']) ? null : intval($row['place_after']),
 			'rank' => is_null($row['mmr_after']) ? null : lounge_rank_for_mmr(floatval($row['mmr_after'])),
 			'rank_move' => lounge_rank_move($row)
-		);
+		) + lounge_mmr_change_parts($row);
 		if (is_null($team))
 			continue;
 		if (!isset($teams[$team]))
@@ -2809,6 +2994,18 @@ function lounge_match_payload($matchId) {
 		'total' => $total,
 		'teams' => $teams,
 		'players' => $players
+	);
+}
+
+// A player's rating move on one mogi and what it is made of, so the mogi's own change can be
+// shown apart from the penalties and adjustments charged on top of it.
+function lounge_mmr_change_parts($row) {
+	return array(
+		'mmr_delta' => (is_null($row['mmr_delta']) || is_null($row['mmr_after'])) ? null : lounge_display_mmr_delta($row['mmr_before'], $row['mmr_after']),
+		'mmr_penalty' => is_null($row['mmr_penalty']) ? null : (int) round($row['mmr_penalty']),
+		'mmr_adjust' => is_null($row['mmr_adjust']) ? null : (int) round($row['mmr_adjust']),
+		// stopped by the floor, so the move is not the mogi's change plus its penalties
+		'mmr_floored' => !is_null($row['mmr_after']) && (floatval($row['mmr_after']) <= lounge_setting('mmr_min'))
 	);
 }
 
@@ -3205,7 +3402,8 @@ function lounge_apply_mmr_locked($matchId) {
 		);
 		mysql_query(
 			'UPDATE `mklounge_players`
-			SET mmr="'. lounge_mmr_sql($after) .'", peak_mmr=GREATEST(peak_mmr, "'. lounge_mmr_sql($after) .'")
+			SET mmr="'. lounge_mmr_sql($after) .'", peak_mmr=GREATEST(peak_mmr, "'. lounge_mmr_sql($after) .'")'.
+				(($deltas[$playerId] > 0) ? ', wins=wins+1' : '') .'
 			WHERE player="'. $playerId .'" AND season="'. LOUNGE_CURRENT_SEASON .'"'
 		);
 	}
@@ -3383,7 +3581,7 @@ function lounge_recompute_season() {
 			// a table rates every player on it, including one with no opponent left to beat
 			if ($match['rated'] && !is_null($row['final_score']) && is_null($row['mmr_penalty']))
 				$row['mmr_penalty'] = 0;
-			if ($match['rated'] && !is_null($row['final_score']) && ($after > $before))
+			if ($match['rated'] && !is_null($row['final_score']) && ($delta > 0))
 				$counters[$playerId][1]++;
 			$ratings[$playerId] = $after;
 			$peaks[$playerId] = max($peaks[$playerId], $after);
@@ -3538,8 +3736,10 @@ function lounge_update_queue_status($queueId) {
 }
 
 // A lineup that has gathered can no longer be dropped, so its members leave every other queue
-// they were waiting in. Not a drop of their doing: nothing is charged, and nothing is announced.
+// they were waiting in. Not a drop of their doing: nothing is charged. The other queues' tier
+// channels are told why once lounge_change_lineups() has committed.
 function lounge_commit_lineup($queueId) {
+	global $loungeReleased;
 	$released = array();
 	$res = mysql_query(
 		'SELECT o.queue, o.player FROM `mklounge_queue_members` m
@@ -3559,6 +3759,7 @@ function lounge_commit_lineup($queueId) {
 			lounge_log('queue_released', array('queue' => $otherId, 'player' => $playerId), array(
 				'reason' => 'mogi_gathered', 'for_queue' => intval($queueId)
 			));
+			$loungeReleased[$otherId][] = $playerId;
 		}
 	}
 	foreach ($released as $otherId => $_)
@@ -3650,10 +3851,20 @@ function lounge_drop_silent_players() {
 // The tier channel's list is the one players watch to know who they will play with, so a
 // member taken out for silence is announced like one who dropped.
 function lounge_announce_silent_drops($dropped) {
-	if (!$dropped)
+	lounge_announce_removals($dropped, '');
+}
+
+// A player taken out because another of their queues gathered would otherwise just vanish from
+// this one's list, so the reason is spelled out.
+function lounge_announce_released($released) {
+	lounge_announce_removals($released, ' (joined another mogi)');
+}
+
+function lounge_announce_removals($removed, $why) {
+	if (!$removed)
 		return;
 	require_once(__DIR__ .'/discord.php');
-	foreach ($dropped as $queueId => $playerIds) {
+	foreach ($removed as $queueId => $playerIds) {
 		$names = array();
 		$res = mysql_query('SELECT nom FROM `mkjoueurs` WHERE id IN ('. implode(',', array_map('intval', $playerIds)) .') ORDER BY nom');
 		while ($row = mysql_fetch_array($res))
@@ -3664,7 +3875,7 @@ function lounge_announce_silent_drops($dropped) {
 		$count = count($queue['members']);
 		lounge_discord_announce(
 			$queueId,
-			implode(', ', $names) .' '. ((count($names) > 1) ? 'have' : 'has') .' been removed from the mogi -- '. $count .' player'. (($count === 1) ? '' : 's')
+			implode(', ', $names) .' '. ((count($names) > 1) ? 'have' : 'has') .' been removed from the mogi'. $why .' -- '. $count .' player'. (($count === 1) ? '' : 's')
 		);
 	}
 }

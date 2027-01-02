@@ -179,7 +179,7 @@ function arme(ID, backwards, forwards) {
 				var demitour = oKart.demitours+1;
 				if (demitour >= lMap.checkpoint.length)
 					demitour = 0;
-				for (var i=0;i<lMap.airoutesmeta.cpu;i++) {
+				for (var i of getShellRouteIndices(lMap, "blue")) {
 					var aipoints = lMap.aipoints[i];
 					for (var j=0;j<aipoints.length;j++) {
 						var aipoint = aipoints[j];

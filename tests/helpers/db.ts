@@ -1,33 +1,36 @@
 import mysql from 'mysql2/promise';
+import { RUN } from './environment';
 
-// Direct DB access for test fixtures and cleanup. docker-compose.yml publishes
-// MariaDB on 8306 both locally and in CI, so tests can tidy up after themselves
-// without exposing a reset endpoint on the site.
-//
-// MKPC_-prefixed rather than the bare DB_HOST / DB_USER names, because this module
-// only ever issues DELETEs and those generic names are already in use for other
-// databases (see the migration rule in CLAUDE.md).
-//
-// Sibling worktrees share one MariaDB container while each gets its own web port,
-// and the cleanup scope is a name prefix rather than a checkout. The lounge specs and
-// sweeps queue behind one server-wide lock (see LOUNGE_SPEC_LOCK) for that reason; the
-// other fixtures are still cleaned up by whichever checkout sweeps first.
+// Direct access to the database of the run, for test fixtures and assertions.
 const config = {
-  host: process.env.MKPC_DB_HOST || '127.0.0.1',
-  port: Number(process.env.MKPC_DB_PORT || 8306),
-  user: process.env.MKPC_DB_USER || 'mkpc_user',
-  password: process.env.MKPC_DB_PASSWORD || 'mkpc_pwd',
-  database: process.env.MKPC_DB_NAME || 'mkpc',
+  host: process.env.MKPC_DB_HOST,
+  port: Number(process.env.MKPC_DB_PORT),
+  user: process.env.MKPC_DB_USER,
+  password: process.env.MKPC_DB_PASSWORD,
+  database: process.env.MKPC_DB_NAME,
   multipleStatements: false,
 };
 
-// A fresh connection per call: cleanup runs a handful of times per file, and a
-// pool would keep the Playwright process alive after the last test.
-export async function sql(query: string, params: any[] = []): Promise<any> {
+// The server must bear the name of the run, which tests/throwaway/compose.yml gives it. It is
+// not in the data, so importing or copying a database cannot make it pass for a throwaway one.
+async function connect() {
+  if (!RUN) throw new Error('The tests have no database of their own. Run them with: npm test');
   const conn = await mysql.createConnection(config);
+  const [[server]]: any = await conn.query('SELECT @@hostname AS name');
+  if (server.name !== RUN) {
+    await conn.end();
+    throw new Error(`The database on ${config.host}:${config.port} is not the throwaway one of this run, refusing to use it. Run the tests with: npm test`);
+  }
+  return conn;
+}
+
+// A fresh connection per call: a pool would keep the Playwright process alive after
+// the last test.
+export async function sql(query: string, params: any[] = []): Promise<any> {
+  const conn = await connect();
   try {
     // query() rather than execute(): prepared statements cannot expand an array
-    // into an IN (?) list, which the cleanups use to delete a batch of ids.
+    // into an IN (?) list, which the helpers use to select a batch of ids.
     const [rows] = await conn.query(query, params);
     return rows;
   } finally {
@@ -40,7 +43,7 @@ export async function sql(query: string, params: any[] = []): Promise<any> {
 // requests, and checks nothing was written before letting go: the windows those locks close
 // are milliseconds wide, so requests merely fired together would almost never land in one.
 export async function holdLock(name: string, waitSeconds: number = 10): Promise<() => Promise<void>> {
-  const conn = await mysql.createConnection(config);
+  const conn = await connect();
   const [[row]]: any = await conn.query('SELECT GET_LOCK(?, ?) AS got', [name, waitSeconds]);
   if (Number(row.got) !== 1) {
     await conn.end();

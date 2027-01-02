@@ -317,8 +317,10 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 							});
 						}
 					}
-					if (isOnline && isRanked && !shareLink.key)
-						openLoungeOverlay({ perso: strPlayer[0] });
+					if (isOnline && isRanked && !shareLink.key) {
+						openLoungeOverlay({ perso: strPlayer[0], joinTier: loungeJoinTier });
+						loungeJoinTier = null;
+					}
 					else if (isOnline) {
 						var shownOptions = {};
 						var autoAcceptedRules = {
@@ -1154,7 +1156,7 @@ function selectPlayerScreen(IdJ,newP,nbSels,additionalOptions) {
 				oTable.appendChild(oTr);
 			}
 
-			if ((course == "VS") && !isOnline && knockoutAvailable) {
+			if ((course == "VS") && !isOnline) {
 				var oTr = document.createElement("tr");
 				var oTd = document.createElement("td");
 				oTd.setAttribute("colspan", 2);

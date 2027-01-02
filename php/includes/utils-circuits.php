@@ -107,7 +107,16 @@ function sortCmp3($res1,$res2) {
 	if ($res) return $res;
 	return $res2['id']-$res1['id'];
 }
-function nextRaces($sql,$begin,$end,$params) {
+function isSortIndexSlow($end,$nbMatches,$params) {
+	if (empty($params['nom']) && empty($params['auteur']))
+		return false;
+	// The sort index is read one row at a time until $end matches are found:
+	// past ~1/4 of the table, scanning it all and sorting the matches is faster
+	return $nbMatches < 4*$end;
+}
+function nextRaces($sql,$begin,$end,$params,$nbMatches) {
+	if (isSortIndexSlow($end,$nbMatches,$params))
+		$sql = preg_replace('# FROM (\w+) #', ' FROM $1 IGNORE INDEX FOR ORDER BY (publication_date,pscore,tscore) ', $sql, 1);
 	return listRaces(toSQLSort($sql,$params) .' LIMIT '. $begin.','.($end-$begin));
 }
 function scoreCmp($res1,$res2) {
@@ -186,7 +195,7 @@ function listCreations($page,$nbByType,$weightsByType,$aCircuits,$params=array()
 		foreach ($aCircuits as $i=>$aCircuit) {
 			if (empty($pType))
 				$params['type'] = $i;
-			$aList = nextRaces($aCircuit,$nbsToLoadBegin[$i],$nbsToLoadEnd[$i],$params);
+			$aList = nextRaces($aCircuit,$nbsToLoadBegin[$i],$nbsToLoadEnd[$i],$params,$nbByType[$i]);
 			$creationsList['tracks'] = array_merge($creationsList['tracks'], $aList);
 			if (isset($aList[0])) {
 				$aType = $aList[0]['category'];

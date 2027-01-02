@@ -29,5 +29,11 @@ $response = array(
 // the other tiers are still open to a player until one of their lineups has gathered
 if ($queue['status'] === 'open')
 	$response['tiers'] = lounge_tiers_for($playerState['mmr']);
+if (isset($_POST['lastmsg'])) {
+	require_once('../../includes/lounge/chat.php');
+	// the id only applies to the conversation it was read in, which may not be the one shown now
+	$isSameChat = isset($_POST['chat']) && (intval($_POST['chat']) === intval($queue['id']));
+	$response['chat'] = lounge_chat_payload($queue['id'], $id, $isSameChat ? intval($_POST['lastmsg']) : 0);
+}
 echo json_encode($response);
 mysql_close();

@@ -595,7 +595,8 @@ include('../includes/menu.php');
 					</div>
 					<?php
 				}
-				$getAwards = mysql_query('SELECT a.name,a.link,p.value FROM mkawarded p INNER JOIN mkawards a ON p.award=a.id WHERE p.user="'. $profileId .'" ORDER BY a.ordering DESC');
+				require_once('../includes/utils-awards.php');
+				$getAwards = mysql_query('SELECT '. awardTextSql('a.name') .' AS name,a.link,'. awardTextSql('p.value') .' AS value FROM mkawarded p INNER JOIN mkawards a ON p.award=a.id WHERE p.user="'. $profileId .'" ORDER BY a.ordering DESC');
 				while ($award = mysql_fetch_array($getAwards)) {
 					$oneData = true;
 					?>
