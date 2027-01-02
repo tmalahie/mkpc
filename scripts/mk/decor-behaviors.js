@@ -1519,6 +1519,9 @@ var decorBehaviors = {
 		movable:true,
 		rotatable:true,
 		dodgable:true,
+		heading:function(decorData) {
+			return decorData[4];
+		},
 		preinit:function(decorsData) {
 			for (var i=0;i<decorsData.length;i++) {
 				var decorData = decorsData[i];

@@ -195,12 +195,11 @@ function canMoveTo(iX,iY,iZ, iI,iJ, iP, iZ0) {
 	if (lMap.decor) {
 		for (var type in lMap.decor) {
 			var decorBehavior = decorBehaviors[type];
-			var hitboxSize = decorBehavior.hitbox||DEFAULT_DECOR_HITBOX;
 			var hitboxHeight = decorBehavior.hitboxH||DEFAULT_DECOR_HITBOX_H;
 			for (var i=0;i<lMap.decor[type].length;i++) {
 				var oBox = lMap.decor[type][i];
-				if (nX > oBox[0]-hitboxSize && nX < oBox[0]+hitboxSize && nY > oBox[1]-hitboxSize && nY < oBox[1]+hitboxSize && (Math.abs((oBox[3]?oBox[3]:0)-iZ)<hitboxHeight)) {
-					if ((oBox[3] == undefined) && (iX > oBox[0]-hitboxSize) && (iX < oBox[0]+hitboxSize) && (iY > oBox[1]-hitboxSize) && (iY < oBox[1]+hitboxSize))
+				if (pointInDecorHitbox(decorBehavior, oBox, nX,nY) && (Math.abs((oBox[3]?oBox[3]:0)-iZ)<hitboxHeight)) {
+					if ((oBox[3] == undefined) && pointInDecorHitbox(decorBehavior, oBox, iX,iY))
 						continue;
 					if (decorBehavior.shouldCollide && !decorBehavior.shouldCollide(oBox))
 						continue;
@@ -380,28 +379,8 @@ function getHorizontality(iX,iY,iZ, iI,iJ, options) {
 		for (var type in lMap.decor) {
 			for (var i=0;i<lMap.decor[type].length;i++) {
 				var oBox = lMap.decor[type][i];
-				var hitboxSize = decorBehaviors[type].hitbox||DEFAULT_DECOR_HITBOX;
-				var lines = [{
-					"x1" : oBox[0]-hitboxSize,
-					"y1" : oBox[1]-hitboxSize,
-					"x2" : oBox[0]+hitboxSize,
-					"y2" : oBox[1]-hitboxSize
-				},{
-					"x1" : oBox[0]-hitboxSize,
-					"y1" : oBox[1]-hitboxSize,
-					"x2" : oBox[0]-hitboxSize,
-					"y2" : oBox[1]+hitboxSize
-				},{
-					"x1" : oBox[0]-hitboxSize,
-					"y1" : oBox[1]+hitboxSize,
-					"x2" : oBox[0]+hitboxSize,
-					"y2" : oBox[1]+hitboxSize
-				},{
-					"x1" : oBox[0]+hitboxSize,
-					"y1" : oBox[1]-hitboxSize,
-					"x2" : oBox[0]+hitboxSize,
-					"y2" : oBox[1]+hitboxSize
-				}];
+				var decorBehavior = decorBehaviors[type];
+				var lines = getDecorHitboxLines(decorBehavior, oBox[0],oBox[1], getDecorHitboxRotation(decorBehavior, oBox), 1);
 				var colLine = getLineHorizontality(iX,iY, nX,nY, lines);
 				if (colLine && (colLine.t < nearCol.t))
 					nearCol = colLine;

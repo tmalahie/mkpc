@@ -135,6 +135,44 @@ function updateCustomDecorSprites(decorData, res, sizeRatio) {
 		decorData[2][j].z += z;
 	}
 }
+function applyCustomDecorOptions(decorBehavior, options) {
+	if (options.hitbox === 0)
+		decorBehavior.transparent = true;
+	else if (options.hitbox === 1)
+		delete decorBehavior.transparent;
+
+	if (options.hitboxW != null) {
+		decorBehavior.hitboxW = options.hitboxW;
+		decorBehavior.hitbox = decorBehavior.hitboxW/2;
+	}
+	if (options.hitboxL != null)
+		decorBehavior.hitboxL = options.hitboxL;
+
+	if (options.spin === 1 && !decorBehavior.spin)
+		decorBehavior.spin = 20;
+	else if (options.spin === 0)
+		delete decorBehavior.spin;
+
+	if (options.unbreaking === 1) {
+		decorBehavior.unbreaking = true;
+		delete decorBehavior.breaking;
+	}
+	else if (options.unbreaking === 0)
+		delete decorBehavior.unbreaking;
+
+	if (options.breaking === 1) {
+		decorBehavior.breaking = true;
+		delete decorBehavior.unbreaking;
+	}
+	else if (options.breaking === 0)
+		delete decorBehavior.breaking;
+
+	if (options.items) {
+		decorBehavior.damagingItems = {};
+		for (var i=0;i<options.items.length;i++)
+			decorBehavior.damagingItems[options.items[i]] = true;
+	}
+}
 function initCustomDecorsSprites(lMap) {
 	if (!lMap.decor) return;
 	setTimeout(function() {
@@ -184,6 +222,7 @@ function moveDecor() {
 				for (var i=0;i<decor.length;i++) {
 					lDecorPos[type][i].x = decor[i][0];
 					lDecorPos[type][i].y = decor[i][1];
+					lDecorPos[type][i].rotation = getDecorHitboxRotation(decorBehaviors[type], decor[i]);
 					lDecorPos[type][i].vX = lDecorPos[type][i].x - lDecorPos[type][i].aX;
 					lDecorPos[type][i].vY = lDecorPos[type][i].y - lDecorPos[type][i].aY;
 				}
@@ -289,6 +328,53 @@ function isBreakingItem(decorBehavior) {
 	if (decorBehavior.damagingItems.billball && collisionPlayer.billball) return true;
 	if (decorBehavior.damagingItems.etoile && collisionPlayer.etoile) return true;
 	if (decorBehavior.damagingItems.champi && collisionPlayer.champi && collisionPlayer.champiType === CHAMPI_TYPE_ITEM) return true;
+}
+// A decor collides as a square of ±hitbox around its centre. A custom decor can set a length (hitboxL)
+// to get a hitboxW×hitboxL rectangle instead, its length along the heading of a decor that turns.
+function getDecorHitboxHalfWidth(decorBehavior) {
+	return decorBehavior.hitbox||DEFAULT_DECOR_HITBOX;
+}
+function getDecorHitboxHalfLength(decorBehavior) {
+	return decorBehavior.hitboxL ? decorBehavior.hitboxL/2 : getDecorHitboxHalfWidth(decorBehavior);
+}
+function getDecorHitboxRotation(decorBehavior, decorData) {
+	return (decorBehavior.hitboxL && decorBehavior.heading) ? decorBehavior.heading(decorData) : 0;
+}
+function pointInDecorHitbox(decorBehavior, decorData, x,y) {
+	var hw = getDecorHitboxHalfWidth(decorBehavior), hl = getDecorHitboxHalfLength(decorBehavior);
+	var rotation = getDecorHitboxRotation(decorBehavior, decorData);
+	if (!rotation)
+		return (x > decorData[0]-hw && x < decorData[0]+hw && y > decorData[1]-hl && y < decorData[1]+hl);
+	var theta = rotation*Math.PI/180;
+	var uX = Math.sin(theta), uY = Math.cos(theta);
+	var dX = x-decorData[0], dY = y-decorData[1];
+	return (Math.abs(dX*uY - dY*uX) < hw) && (Math.abs(dX*uX + dY*uY) < hl);
+}
+function getDecorHitboxLines(decorBehavior, x,y, rotation, margin) {
+	var hw = getDecorHitboxHalfWidth(decorBehavior)*margin, hl = getDecorHitboxHalfLength(decorBehavior)*margin;
+	var uX = 0, uY = 1;
+	if (rotation) {
+		var theta = rotation*Math.PI/180;
+		uX = Math.sin(theta);
+		uY = Math.cos(theta);
+	}
+	var aX = uY, aY = -uX;
+	return [
+		getDecorHitboxLine(x,y, hw,hl, aX,aY, uX,uY, -1,-1, 1,-1),
+		getDecorHitboxLine(x,y, hw,hl, aX,aY, uX,uY, -1,-1, -1,1),
+		getDecorHitboxLine(x,y, hw,hl, aX,aY, uX,uY, -1,1, 1,1),
+		getDecorHitboxLine(x,y, hw,hl, aX,aY, uX,uY, 1,-1, 1,1)
+	];
+}
+function getDecorHitboxLine(x,y, hw,hl, aX,aY, uX,uY, s1,t1, s2,t2) {
+	return {
+		x1: x + s1*hw*aX + t1*hl*uX,
+		y1: y + s1*hw*aY + t1*hl*uY,
+		x2: x + s2*hw*aX + t2*hl*uX,
+		y2: y + s2*hw*aY + t2*hl*uY,
+		dx: (s2-s1)*hw*aX + (t2-t1)*hl*uX,
+		dy: (s2-s1)*hw*aY + (t2-t1)*hl*uY
+	};
 }
 function handleDecorHit(i,type, lMap) {
 	collisionDecorHit = true;

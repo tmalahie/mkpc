@@ -620,9 +620,17 @@ a.map-icon-disable:hover {
     display: block;
 }
 
-#hitbox-size-label #hitbox-in {
+#hitbox-size-label #hitbox-in, #hitbox-size-label #hitbox-length-in {
     width: 36px;
     margin-left: 3px;
+}
+
+#hitbox-size-label > label {
+    display: block;
+}
+
+#hitbox-size-label:not(.rectangle) .hitbox-rectangle-only, #hitbox-size-label.rectangle .hitbox-square-only {
+    display: none;
 }
 
 #hitbox-preview {
