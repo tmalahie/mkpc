@@ -120,6 +120,7 @@ include('../includes/o_online.php');
 						<?php
 						$selectedItems = isset($decorOptionsValue->items) ? $decorOptionsValue->items : null;
 						$hitboxW = isset($decorOptionsValue->hitboxW) ? $decorOptionsValue->hitboxW : null;
+						$hitboxL = isset($decorOptionsValue->hitboxL) ? $decorOptionsValue->hitboxL : null;
 						?>
 						<label>
 							<input type="checkbox" id="items-cb" onclick="handleItemsChange()"<?php
@@ -148,12 +149,29 @@ include('../includes/o_online.php');
 								?> />
 								<?php echo $language ? 'Custom hitbox size' : 'Hitbox custom...'; ?>
 							</label>
-							<label id="hitbox-size-label" class="<?php echo $hitboxW !== null ? 'show' : ''; ?>">
-								<?php echo $language ? 'Hitbox size:' : 'Taille hitbox :'; ?>
-								<input type="number" name="hitboxW" id="hitbox-in" onfocus="showHitboxPreview()" onchange="handleHitboxChange()" value="<?php
-									echo $hitboxW !== null ? $hitboxW : 10;
-								?>" /> px
-							</label>
+							<div id="hitbox-size-label" class="<?php echo $hitboxW !== null ? 'show' : ''; echo $hitboxL !== null ? ' rectangle' : ''; ?>">
+								<label>
+									<span class="hitbox-square-only"><?php echo $language ? 'Hitbox size:' : 'Taille hitbox :'; ?></span>
+									<span class="hitbox-rectangle-only"><?php echo $language ? 'Width:' : 'Largeur :'; ?></span>
+									<input type="number" name="hitboxW" id="hitbox-in" onfocus="showHitboxPreview()" oninput="handleHitboxChange()" value="<?php
+										echo $hitboxW !== null ? $hitboxW : 10;
+									?>" /> px
+								</label>
+								<label class="hitbox-rectangle-only">
+									<?php echo $language ? 'Length:' : 'Longueur :'; ?>
+									<input type="number" name="hitboxL" id="hitbox-length-in" onfocus="showHitboxPreview()" oninput="handleHitboxChange()" value="<?php
+										echo $hitboxL !== null ? $hitboxL : 20;
+									?>" /> px
+								</label>
+								<label>
+									<input type="checkbox" name="hitbox-rect-cb" onclick="toggleHitboxRectangle(this.checked)"<?php
+									if ($hitboxL !== null)
+										echo ' checked="checked"';
+									?> />
+									<?php echo $language ? 'Rectangular hitbox' : 'Hitbox rectangulaire'; ?>
+									<a class="option-form-help" href="javascript:showHelp('<?php echo addslashes($language ? "The hitbox gets a width and a length. On a bus, the length follows the direction it drives in. On other decors, the length is vertical on the minimap." : "La hitbox a une largeur et une longueur. Sur un bus, la longueur suit son sens de marche. Sur les autres décors, la longueur est verticale sur la mini-map."); ?>')">[?]</a>
+								</label>
+							</div>
 						</div>
 					</div>
 					<div class="option-form-submit">
@@ -283,6 +301,17 @@ include('../includes/o_online.php');
 		}
 	}
 
+	function toggleHitboxRectangle(checked) {
+		var $hitboxSizeLabel = document.querySelector('#hitbox-size-label');
+		if (checked) {
+			$hitboxSizeLabel.classList.add('rectangle');
+			document.getElementById('hitbox-length-in').select();
+		}
+		else
+			$hitboxSizeLabel.classList.remove('rectangle');
+		showHitboxPreview();
+	}
+
 	function showHitboxPreview() {
 		var $hitboxPreview = document.querySelector('#hitbox-preview');
 		$hitboxPreview.style.display = 'block';
@@ -294,13 +323,16 @@ include('../includes/o_online.php');
 		var $hitboxPreview = document.querySelector('#hitbox-preview');
 		var $hitboxIn = document.querySelector('#hitbox-in');
 		var hitboxW = $hitboxIn.value;
+		var hitboxL = hitboxW;
+		if (document.querySelector('input[name="hitbox-rect-cb"]').checked)
+			hitboxL = document.querySelector('#hitbox-length-in').value;
 		var decorX = $icDecorPreview.offsetLeft, decorY = $icDecorPreview.offsetTop;
 		var decorW = $icDecorPreview.offsetWidth, decorH = $icDecorPreview.offsetHeight;
 		var borderSize = 2;
 		$hitboxPreview.style.left = Math.floor(decorX + decorW/2 - hitboxW/2 - borderSize) + 'px';
-		$hitboxPreview.style.top = Math.floor(decorY + decorH/2 - hitboxW/2 - borderSize) + 'px';
+		$hitboxPreview.style.top = Math.floor(decorY + decorH/2 - hitboxL/2 - borderSize) + 'px';
 		$hitboxPreview.style.width = hitboxW + 'px';
-		$hitboxPreview.style.height = hitboxW + 'px';
+		$hitboxPreview.style.height = hitboxL + 'px';
 	}
 
 	var $checkboxInd = document.querySelectorAll('.option-form-group input[type="checkbox"]');

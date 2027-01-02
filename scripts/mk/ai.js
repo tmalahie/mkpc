@@ -444,19 +444,12 @@ function ai(oKart) {
 			if (!isCup) {
 				var lDecorPos = decorPos[collisionLap];
 				for (var type in lDecorPos) {
-					var hitboxSize = decorBehaviors[type].hitbox||DEFAULT_DECOR_HITBOX;
-					hitboxSize *= 1.1;
 					for (var i=0;i<lDecorPos[type].length;i++) {
 						var iDecor = lDecorPos[type][i];
-						var decorLines = [
-							[iDecor.x-hitboxSize,iDecor.y-hitboxSize,hitboxSize*2,0],
-							[iDecor.x-hitboxSize,iDecor.y-hitboxSize,0,hitboxSize*2],
-							[iDecor.x-hitboxSize,iDecor.y+hitboxSize,hitboxSize*2,0],
-							[iDecor.x+hitboxSize,iDecor.y-hitboxSize,0,hitboxSize*2]
-						];
+						var decorLines = getDecorHitboxLines(decorBehaviors[type], iDecor.x,iDecor.y, iDecor.rotation, 1.1);
 						var uX = vX-iDecor.vX, uY = vY-iDecor.vY;
 						for (var j=0;j<decorLines.length;j++) {
-							var decorLine = decorLines[j];
+							var decorLine = [decorLines[j].x1,decorLines[j].y1,decorLines[j].dx,decorLines[j].dy];
 							var inter = secants(oX,oY,oX+uX*decorT,oY+uY*decorT,decorLine[0],decorLine[1],decorLine[0]+decorLine[2],decorLine[1]+decorLine[3]);
 							if (inter && (inter[0] < minT)) {
 								minDecor = {
