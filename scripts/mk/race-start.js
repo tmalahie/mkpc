@@ -741,42 +741,8 @@ function startGame() {
 								decorBehavior.hitboxH = hitboxConst + (hitboxHeight-hitboxConst)*sizeRatio.h;
 							}
 						}
-						if (res.options) {
-							if (res.options.hitbox === 0)
-								decorBehavior.transparent = true;
-							else if (res.options.hitbox === 1)
-								delete decorBehavior.transparent;
-							
-							if (res.options.hitboxW != null) {
-								decorBehavior.hitboxW = res.options.hitboxW;
-								decorBehavior.hitbox = decorBehavior.hitboxW/2;
-							}
-
-							if (res.options.spin === 1 && !decorBehavior.spin)
-								decorBehavior.spin = 20;
-							else if (res.options.spin === 0)
-								delete decorBehavior.spin;
-
-							if (res.options.unbreaking === 1) {
-								decorBehavior.unbreaking = true;
-								delete decorBehavior.breaking;
-							}
-							else if (res.options.unbreaking === 0)
-								delete decorBehavior.unbreaking;
-
-							if (res.options.breaking === 1) {
-								decorBehavior.breaking = true;
-								delete decorBehavior.unbreaking;
-							}
-							else if (res.options.breaking === 0)
-								delete decorBehavior.breaking;
-
-							if (res.options.items) {
-								decorBehavior.damagingItems = {};
-								for (var i=0;i<res.options.items.length;i++)
-									decorBehavior.damagingItems[res.options.items[i]] = true;
-							}
-						}
+						if (res.options)
+							applyCustomDecorOptions(decorBehavior, res.options);
 						if (decorBehavior.initcustom) {
 							decorBehavior.ctx.extra = res.extra;
 							setTimeout(function() {

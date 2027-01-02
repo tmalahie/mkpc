@@ -135,6 +135,42 @@ function updateCustomDecorSprites(decorData, res, sizeRatio) {
 		decorData[2][j].z += z;
 	}
 }
+function applyCustomDecorOptions(decorBehavior, options) {
+	if (options.hitbox === 0)
+		decorBehavior.transparent = true;
+	else if (options.hitbox === 1)
+		delete decorBehavior.transparent;
+
+	if (options.hitboxW != null) {
+		decorBehavior.hitboxW = options.hitboxW;
+		decorBehavior.hitbox = decorBehavior.hitboxW/2;
+	}
+
+	if (options.spin === 1 && !decorBehavior.spin)
+		decorBehavior.spin = 20;
+	else if (options.spin === 0)
+		delete decorBehavior.spin;
+
+	if (options.unbreaking === 1) {
+		decorBehavior.unbreaking = true;
+		delete decorBehavior.breaking;
+	}
+	else if (options.unbreaking === 0)
+		delete decorBehavior.unbreaking;
+
+	if (options.breaking === 1) {
+		decorBehavior.breaking = true;
+		delete decorBehavior.unbreaking;
+	}
+	else if (options.breaking === 0)
+		delete decorBehavior.breaking;
+
+	if (options.items) {
+		decorBehavior.damagingItems = {};
+		for (var i=0;i<options.items.length;i++)
+			decorBehavior.damagingItems[options.items[i]] = true;
+	}
+}
 function initCustomDecorsSprites(lMap) {
 	if (!lMap.decor) return;
 	setTimeout(function() {
