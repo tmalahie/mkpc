@@ -1,5 +1,5 @@
 /*
- * Dev-only tools for the game runtime (scripts/mk.js), for the console and Playwright.
+ * Dev-only tools for the game runtime (scripts/mk/), for the console and Playwright.
  *
  * php/includes/mk/main.php loads this file, and sets MK_DEV = true, on every host
  * except production. Nothing here ships: the production bundle is minified with
