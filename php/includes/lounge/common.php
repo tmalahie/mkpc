@@ -727,6 +727,21 @@ function lounge_access_requirements() {
 	);
 }
 
+// The entry criteria next to where the player stands on each, so a player who cannot queue
+// can be told what is missing.
+function lounge_access_progress($playerId) {
+	$row = mysql_fetch_array(mysql_query(
+		'SELECT j.pts_vs, DATEDIFF(NOW(), p.sub_date) AS account_age
+		FROM `mkjoueurs` j LEFT JOIN `mkprofiles` p ON p.id=j.id
+		WHERE j.id="'. intval($playerId) .'"'
+	));
+	return array(
+		'requirements' => lounge_access_requirements(),
+		'vs_points' => $row ? intval($row['pts_vs']) : 0,
+		'account_age_days' => ($row && !is_null($row['account_age'])) ? intval($row['account_age']) : null
+	);
+}
+
 // Lineups a given player could actually walk into: the entry criteria, then the tier's own
 // MMR band. Tier All has no band, so it shows to every eligible player including one who has
 // never queued. A lineup the player is already standing in is not an invitation.

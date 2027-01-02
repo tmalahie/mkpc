@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { sql } from './helpers/db';
 import { cleanupLoungeQueues, createLoungeBots, loungeBotName, loungeBotPattern, serializeLoungeSpec, LOUNGE_BOT_PASSWORD } from './helpers/lounge';
 import { BASE_URL } from './helpers/environment';
+import { expectNoOverlap } from './helpers/layout';
 
 // Inviting a member to a ranked queue from the online chat's "Invite online" menu. Serial
 // because the two players join real tier queues, which every lounge spec shares.
@@ -78,6 +79,7 @@ test('a ranked invitation takes both players to the character screen, then into 
 	await expect(rows.nth(2)).toContainText('Race');
 	const ranked = menu.locator('.coranked');
 	await expect(ranked.locator(':scope > .copts')).toHaveText('600 MMR');
+	await expect(ranked).toHaveClass(/coavailable/);
 
 	await ranked.hover();
 	const tiers = ranked.locator('.cotiers > div');
@@ -121,6 +123,25 @@ test('a ranked invitation takes both players to the character screen, then into 
 	expect(await sql(`SELECT * FROM mkinvitations WHERE demandeur = ?`, [inviter])).toEqual([]);
 });
 
+// The rows follow their content, so the menus are checked with the widest values players have.
+test('the invite menus stay side by side with 5-digit points', async ({ browser }) => {
+	await sql(`UPDATE mkjoueurs SET pts_vs = 40205, pts_battle = 13603 WHERE id IN (?)`, [[inviter, invitee]]);
+	await sql(`UPDATE mklounge_players SET mmr = 1234 WHERE player IN (?) AND season = 1`, [[inviter, invitee]]);
+	const inviterPage = await loggedIn(browser, 1, '0');
+	await loggedIn(browser, 2);
+	const menu = await openInviteMenu(inviterPage, loungeBotName(TAG, 2));
+	const ranked = menu.locator('.coranked');
+	await expect(ranked.locator(':scope > .copts')).toHaveText('1234 MMR');
+	await expect(menu).toContainText('40205 pts');
+	const firstMenu = inviterPage.locator('.cotxtmenu');
+	await expectNoOverlap(firstMenu, menu);
+	await ranked.hover();
+	const tiers = ranked.locator('.cotiers');
+	await expect(tiers).toBeVisible();
+	await expectNoOverlap(tiers, menu);
+	await expectNoOverlap(tiers, firstMenu);
+});
+
 test('an invitation to a tier one of the players cannot queue in is refused by the server', async ({ browser }) => {
 	const inviterPage = await loggedIn(browser, 1);
 	const [tierA]: any = await sql(`SELECT id FROM mklounge_tiers WHERE code = 'A'`);
@@ -129,21 +150,61 @@ test('an invitation to a tier one of the players cannot queue in is refused by t
 	expect(await sql(`SELECT * FROM mkinvitations WHERE demandeur = ?`, [inviter])).toEqual([]);
 });
 
-test('a player who cannot play ranked is greyed out, and an inviter who cannot is offered no ranked', async ({ browser }) => {
-	await sql(`UPDATE mkjoueurs SET pts_vs = 0 WHERE id = ?`, [invitee]);
+test('a player who cannot play ranked is greyed out, and an inviter who cannot is shown what they miss', async ({ browser }) => {
+	await sql(`INSERT INTO mklounge_settings (name, value) VALUES ('min_vs_points', 5000), ('min_account_age_days', 7)`);
+	await sql(`UPDATE mkjoueurs SET pts_vs = 1200 WHERE id = ?`, [invitee]);
+	await sql(`UPDATE mkprofiles SET sub_date = NOW() - INTERVAL 2 DAY WHERE id = ?`, [invitee]);
 	const inviterPage = await loggedIn(browser, 1);
 	const inviteePage = await loggedIn(browser, 2, '0');
 	const menu = await openInviteMenu(inviterPage, loungeBotName(TAG, 2));
 	const ranked = menu.locator('.coranked');
 	await expect(ranked).toHaveAttribute('title', 'This player cannot play ranked.');
 	await expect(ranked).toHaveClass(/codisabled/);
+	await expect(ranked).not.toHaveClass(/coavailable/);
 	await expect(ranked.locator(':scope > .copts')).toHaveText('');
 	await ranked.click();
 	await expect(ranked.locator('.cotiers')).toBeHidden();
 
 	const menu2 = await openInviteMenu(inviteePage, loungeBotName(TAG, 1));
-	await expect(menu2.locator(':scope > div').first()).toContainText('Bataille');
-	await expect(menu2.locator('.coranked')).toHaveCount(0);
+	const locked = menu2.locator('.coranked');
+	await expect(menu2.locator(':scope > div').first()).toContainText('Classé');
+	await expect(locked).toHaveClass(/codisabled/);
+	const requirements = locked.locator('.coreqs > div');
+	await expect(requirements).toHaveText([
+		'Le mode classé ne vous est pas encore accessible. Conditions\u00a0:',
+		'5000+ pts en mode en ligne VS - vous en avez 1200',
+		'un compte d\'au moins 7 jours - le vôtre a 2 jours',
+		'Pour plus d\'infos sur le mode classé, cliquez ici.',
+	]);
+	await expect(locked.locator('.coreqs')).toBeHidden();
+	await locked.hover();
+	await expect(locked.locator('.coreqs')).toBeVisible();
+	// nothing is sent from the greyed row
+	await requirements.nth(1).click();
+	await expect(menu2).toBeVisible();
+});
+
+test('an inviter banned from ranked is told until when', async ({ browser }) => {
+	await sql(`UPDATE mklounge_players SET banned_until = '2099-01-01 12:00:00' WHERE player = ? AND season = 1`, [inviter]);
+	const inviterPage = await loggedIn(browser, 1);
+	await loggedIn(browser, 2);
+	const menu = await openInviteMenu(inviterPage, loungeBotName(TAG, 2));
+	const ranked = menu.locator('.coranked');
+	const requirements = ranked.locator('.coreqs > div');
+	await expect(requirements).toHaveText([
+		'Ranked mode isn\'t open to you yet.',
+		'You are banned from ranked until 2099-01-01 12:00:00',
+		'For more info about ranked mode, click here.',
+	]);
+	// a tap opens and closes it on a touch screen
+	await ranked.click();
+	await expect(ranked).toHaveClass(/coopen/);
+	await ranked.click();
+	await expect(ranked).not.toHaveClass(/coopen/);
+	await ranked.hover();
+	await ranked.locator('.coreqs a').click();
+	await expect(inviterPage).toHaveURL(/lounge\.php\?tab=howitworks$/);
+	await expect(inviterPage.locator('[data-panel="howitworks"]')).toBeVisible();
 });
 
 test('an invited player who has not accepted the lounge rules joins once they have', async ({ browser }) => {

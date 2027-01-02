@@ -90,7 +90,7 @@ function o_rankedinvite(memberID, onSent) {
 	o_ranked.appendChild(o_tiers);
 	o_ranked.onclick = function(e) {
 		e.stopPropagation();
-		if (!o_ranked.classList.contains("codisabled"))
+		if (o_tiers.firstChild)
 			o_ranked.classList.toggle("coopen");
 	};
 	o_xhr("lounge/invite-tiers.php", "player="+ memberID, function(reponse) {
@@ -99,6 +99,12 @@ function o_rankedinvite(memberID, onSent) {
 			res = JSON.parse(reponse);
 		}
 		catch (e) {
+			return true;
+		}
+		if (res.inviter_access) {
+			o_mmr.innerHTML = "";
+			if (!o_rankedrequirements(o_tiers, res.inviter_access))
+				o_ranked.parentNode.removeChild(o_ranked);
 			return true;
 		}
 		if (!res.tiers)
@@ -110,6 +116,7 @@ function o_rankedinvite(memberID, onSent) {
 		}
 		o_mmr.innerHTML = res.mmr +" MMR";
 		o_ranked.classList.remove("codisabled");
+		o_ranked.classList.add("coavailable");
 		for (var i=0;i<res.tiers.length;i++) {
 			var tier = res.tiers[i];
 			var o_tier = document.createElement("div");
@@ -141,6 +148,60 @@ function o_rankedinvite(memberID, onSent) {
 		return true;
 	});
 	return o_ranked;
+}
+// What an inviter who cannot play ranked is missing. Says whether there was anything to tell.
+function o_rankedrequirements(o_panel, access) {
+	o_panel.className = "coreqs";
+	var o_title = document.createElement("div");
+	o_title.textContent = o_language ? "Ranked mode isn't open to you yet.":"Le mode classé ne vous est pas encore accessible.";
+	o_panel.appendChild(o_title);
+	var reasons = 0;
+	function addRow(text, className) {
+		var o_row = document.createElement("div");
+		o_row.className = className;
+		o_row.textContent = text;
+		o_panel.appendChild(o_row);
+		reasons++;
+	}
+	function daysOld(days) {
+		if (o_language)
+			return days +" day"+ (days > 1 ? "s":"") +" old";
+		return days +" jour"+ (days > 1 ? "s":"");
+	}
+	var req = access.requirements;
+	var age = access.account_age_days;
+	var missingPoints = req.min_vs_points && (access.vs_points < req.min_vs_points);
+	var missingAge = req.min_account_age_days && (age !== null) && (age < req.min_account_age_days);
+	if (missingPoints || missingAge)
+		o_title.textContent += o_language ? " Requirements:":" Conditions\u00a0:";
+	if (missingPoints) {
+		addRow(o_language
+			? req.min_vs_points +"+ pts in online VS mode - you have "+ access.vs_points
+			: req.min_vs_points +"+ pts en mode en ligne VS - vous en avez "+ access.vs_points
+		, "coreqitem");
+	}
+	if (missingAge) {
+		addRow(o_language
+			? "an account at least "+ daysOld(req.min_account_age_days) +" - yours is "+ daysOld(age)
+			: "un compte d'au moins "+ daysOld(req.min_account_age_days) +" - le vôtre a "+ daysOld(age)
+		, "coreqitem");
+	}
+	if (access.error === "site_banned")
+		addRow(o_language ? "Your account is banned.":"Votre compte est banni.", "");
+	if (access.banned_permanently)
+		addRow(o_language ? "You are permanently banned from ranked.":"Vous êtes banni définitivement du classé.", "");
+	else if (access.banned_until)
+		addRow((o_language ? "You are banned from ranked until ":"Vous êtes banni du classé jusqu'au ") + access.banned_until, "");
+	var o_more = document.createElement("div");
+	o_more.className = "coreqsmore";
+	o_more.appendChild(document.createTextNode(o_language ? "For more info about ranked mode, click ":"Pour plus d'infos sur le mode classé, cliquez "));
+	var o_link = document.createElement("a");
+	o_link.href = "lounge.php?tab=howitworks";
+	o_link.textContent = o_language ? "here":"ici";
+	o_more.appendChild(o_link);
+	o_more.appendChild(document.createTextNode("."));
+	o_panel.appendChild(o_more);
+	return reasons > 0;
 }
 
 function o_initdataset(o_div) {
@@ -281,7 +342,7 @@ function o_refreshtable() {
 									o_ctxtmenu2 = document.createElement("div");
 									o_ctxtmenu2.className = "cotxtmenu2";
 									o_ctxtmenu2.style.top = (o_ctxtmenu_y+30) +"px";
-									if (o_canPlayRanked)
+									if (o_rankedOpen)
 										o_ctxtmenu2.appendChild(o_rankedinvite(memberID, removeCtxtMenu));
 									var o_invitebattle = document.createElement("div");
 									o_invitebattle.innerHTML = o_language ? "Battle":"Bataille";
@@ -1092,7 +1153,7 @@ function o_getLanguage() {
 var o_loaded = false;
 var o_pseudo, o_language = +o_getLanguage();
 var o_online, o_active, oListJoueurs = new Array(), oDemandes = new Array(), oReponses = new Array(), oConvs = new Array(), oIgnores = new Array(), oLastActivities = {};
-var o_canPlayRanked = false;
+var o_rankedOpen = false;
 var o_handler;
 function o_loadOnline() {
 	if (o_loaded)
@@ -1148,7 +1209,7 @@ function o_loadOnline() {
 				});
 			}
 			oIgnores = oPseudoInfos[5];
-			o_canPlayRanked = !!oPseudoInfos[6];
+			o_rankedOpen = !!oPseudoInfos[6];
 			o_xhr("coreload.php", "", function(reponse) {
 				if (reponse) {
 					var oJoueursInfos;

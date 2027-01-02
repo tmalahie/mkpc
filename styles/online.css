@@ -74,7 +74,7 @@
 }
 #coliste .cotxtmenu2 {
 	position: absolute;
-	left: -120px;
+	right: calc(100% - 11px);
 	background-color: white;
 	border: solid 1px black;
 	text-align: left;
@@ -121,9 +121,79 @@
 	display: block;
 }
 @media (hover: hover) {
-	.cotxtmenu2 .coranked:not(.codisabled):hover > .cotiers {
+	.cotxtmenu2 .coranked:hover > .cotiers:not(:empty) {
 		display: block;
 	}
+}
+.cotxtmenu2 .coavailable {
+	background-color: #FFC533;
+}
+.cotxtmenu2 .coavailable:hover {
+	background-color: #FFAE1A;
+}
+.cotxtmenu2 .coavailable > .copts {
+	color: #5C4200;
+}
+.cotxtmenu2 .coreqs {
+	display: none;
+	position: absolute;
+	right: calc(100% + 8px);
+	top: 50%;
+	transform: translateY(-50%);
+	z-index: 1;
+	width: max-content;
+	max-width: 320px;
+	padding: 6px 10px;
+	border-radius: 4px;
+	background-color: #333;
+	box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+	color: white;
+	font-size: 0.75em;
+	line-height: 1.35;
+	white-space: normal;
+	cursor: default;
+}
+.cotxtmenu2 .coreqs::after {
+	content: "";
+	position: absolute;
+	left: 100%;
+	top: 50%;
+	margin-top: -6px;
+	border: solid 6px transparent;
+	border-left-color: #333;
+}
+.cotxtmenu2 .coopen > .coreqs {
+	display: block;
+}
+@media (hover: hover) {
+	.cotxtmenu2 .coranked:hover > .coreqs {
+		display: block;
+	}
+}
+.cotxtmenu2 .coreqs::before {
+	content: "";
+	position: absolute;
+	left: 100%;
+	top: 0;
+	bottom: 0;
+	width: 10px;
+}
+.cotxtmenu2 .coreqitem {
+	padding-left: 10px;
+	text-indent: -10px;
+}
+.cotxtmenu2 .coreqitem::before {
+	content: "\2022\00a0";
+}
+.cotxtmenu2 .coreqsmore {
+	margin-top: 4px;
+}
+#coliste .cotxtmenu2 .coreqsmore a {
+	color: #FFC533;
+}
+#coliste .cotxtmenu2 .coreqsmore a:hover {
+	color: #FFC533;
+	text-decoration: underline;
 }
 .cotiers > div {
 	min-width: 130px;
@@ -149,6 +219,31 @@
 		right: -1px;
 		top: 100%;
 		z-index: 1;
+	}
+}
+/* no room on the left for the requirements: they show below the row */
+@media screen and (max-width: 700px) {
+	.cotxtmenu2 .coreqs {
+		right: auto;
+		left: 4px;
+		top: calc(100% + 8px);
+		transform: none;
+	}
+	.cotxtmenu2 .coreqs::before {
+		left: 0;
+		right: 0;
+		top: auto;
+		bottom: 100%;
+		width: auto;
+		height: 10px;
+	}
+	.cotxtmenu2 .coreqs::after {
+		left: 16px;
+		top: auto;
+		bottom: 100%;
+		margin-top: 0;
+		border-left-color: transparent;
+		border-bottom-color: #333;
 	}
 }
 #cotable .coselectable {
