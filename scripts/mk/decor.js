@@ -435,7 +435,6 @@ function touche_asset(aPosX,aPosY,aPosZ, iX,iY) {
 		}
 	}
 
-
 	{
 		var key = "flowers";
 		if (lMap[key]) {

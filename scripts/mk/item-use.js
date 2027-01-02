@@ -315,7 +315,7 @@ function arme(ID, backwards, forwards) {
 				if (kartIsPlayer(oKart)) {
 					switch (newItem) {
 					case "champior":
-						var $img = document.getElementById("roulette"+ID).getElementsByTagName("img")[0];
+						var $img = itemHudElements[ID].roulettes[0].itemImg;
 						var t = 0;
 						function rescale() {
 							t++;

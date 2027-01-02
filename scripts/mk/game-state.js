@@ -39,6 +39,7 @@ if (!pause) {
 }
 
 var strPlayer = new Array();
+var timerElements = [];
 var oMap;
 var lMaps, pMaps;
 var iDificulty = (cupOpts && cupOpts.gp && cupOpts.gp.difficulty != null) ? (4 + cupOpts.gp.difficulty * 0.5) : 5, iTeamPlay = selectedTeams, fSelectedClass, bSelectedMirror;

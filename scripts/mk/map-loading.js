@@ -66,6 +66,7 @@ function loadMap() {
 		var shadowShift2 = Math.round(iScreenScale/4) +"px";
 		oTemps.style.textShadow = "-"+shadowShift2+" 0 black, 0 "+shadowShift2+" black, "+shadowShift2+" 0 black, 0 -"+shadowShift2+" black, -"+shadowShift+" -"+shadowShift+" black, -"+shadowShift+" "+shadowShift+" black, "+shadowShift+" -"+shadowShift+" black, "+shadowShift+" "+shadowShift+" black";
 		hudScreen.appendChild(oTemps);
+		timerElements[i] = oTemps;
 
 		var oCompteur = document.createElement("div");
 		oCompteur.id = "compteur"+i;
@@ -104,10 +105,16 @@ function loadMap() {
 			oObjet.style.height = Math.round(iScreenScale * 18/3) +"px";
 			oObjet.style.visibility = "visible";
 		}
-		var oRoulette = document.createElement("div");
-		oRoulette.id = "roulette"+i;
-		oRoulette.className = "itemChamber";
-		oObjet.appendChild(oRoulette);
+		var oMainRoulette = document.createElement("div");
+		oMainRoulette.id = "roulette"+i;
+		oMainRoulette.className = "itemChamber";
+		var oItemImg = document.createElement("img");
+		oItemImg.className = "pixelated";
+		oItemImg.style.display = "none";
+		oItemImg.style.height = Math.round(iScreenScale*4) +"px";
+		oMainRoulette.appendChild(oItemImg);
+		oMainRoulette.itemImg = oItemImg;
+		oObjet.appendChild(oMainRoulette);
 		var oCountdown = document.createElement("div");
 		oCountdown.id = "countdown"+i;
 		oCountdown.style.position = "absolute";
@@ -130,10 +137,16 @@ function loadMap() {
 			oReserve.style.height = Math.round(iScreenScale * 18/5) +"px";
 			oReserve.style.visibility = "hidden";
 		}
-		var oRoulette = document.createElement("div");
-		oRoulette.id = "roulette2"+i;
-		oRoulette.className = "itemChamber";
-		oReserve.appendChild(oRoulette);
+		var oReserveRoulette = document.createElement("div");
+		oReserveRoulette.id = "roulette2"+i;
+		oReserveRoulette.className = "itemChamber";
+		var oItemImg = document.createElement("img");
+		oItemImg.className = "pixelated";
+		oItemImg.style.display = "none";
+		oItemImg.style.height = Math.round(iScreenScale*2.5) +"px";
+		oReserveRoulette.appendChild(oItemImg);
+		oReserveRoulette.itemImg = oItemImg;
+		oReserve.appendChild(oReserveRoulette);
 		hudScreen.appendChild(oReserve);
 
 		var lakitu = document.createElement("div");
@@ -205,6 +218,20 @@ function loadMap() {
 		$mkScreen.appendChild(hudScreen);
 
 		hudScreens[i] = hudScreen;
+		var rTurner = oScroller.getElementsByTagName("div")[0];
+		var rTurner2 = oScroller2.getElementsByTagName("div")[0];
+		rTurner.dataset = rTurner.dataset || {};
+		rTurner2.dataset = rTurner2.dataset || {};
+		rTurner.dataset.h = oScroller.getElementsByClassName("aObjet").length * Math.round(iScreenScale*4);
+		rTurner2.dataset.h = oScroller2.getElementsByClassName("aObjet").length * Math.round(iScreenScale*2.5);
+		itemHudElements[i] = {
+			roulettes: [oMainRoulette, oReserveRoulette],
+			scrollers: [oScroller, oScroller2],
+			turners: [rTurner, rTurner2],
+			objet: oObjet,
+			reserve: oReserve,
+			countdown: oCountdown
+		};
 
 		if (onlineSpectatorId) {
 			oTemps.style.display = "none";

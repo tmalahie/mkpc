@@ -2,6 +2,7 @@ function interruptGame() {
 	pause = true;
 	clearInterval(cycleHandler);
 	cycleHandler = null;
+	stopRenderLoop();
 }
 function reprendre(debug) {
 	if(pause) {

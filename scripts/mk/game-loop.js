@@ -2,11 +2,40 @@ var cycleHandler;
 function cycle() {
 	cycleHandler = setInterval(runOneFrame,SPF);
 	runOneFrame();
+	startRenderLoop();
+}
+
+function onAnimationFrame(now) {
+	rAFId = requestAnimationFrame(onAnimationFrame);
+	if (!currentState) return;
+
+	var tFrame = Math.min((now - stateTime) / SPF, 1);
+	if (tFrame * nbFrames >= renderedFrames) {
+		lastRenderTime = performance.now();
+		renderFrame(tFrame);
+		renderedFrames++;
+	}
+}
+
+function startRenderLoop() {
+	stateTime = performance.now();
+	renderedFrames = 0;
+	if (rAFId) cancelAnimationFrame(rAFId);
+	rAFId = requestAnimationFrame(onAnimationFrame);
+}
+
+function stopRenderLoop() {
+	if (rAFId) {
+		cancelAnimationFrame(rAFId);
+		rAFId = null;
+	}
 }
 var decorPos = [];
 var lastErrorTs = 0;
 function runOneFrame() {
 	try {
+		resetRenderClock();
+
 		handleGamepadEvents();
 		if (!timeTrialMode()) {
 			for (var i=0;i<aKarts.length;i++)
@@ -86,6 +115,7 @@ function runOneFrame() {
 		}
 		moveItems();
 		moveDecor();
+
 		if (oSpecCam)
 			oSpecCam.move();
 		if (!oPlayers[0].cpu && !oPlayers[0].loose)
@@ -93,7 +123,9 @@ function runOneFrame() {
 		if (refreshDatas)
 			syncOnline();
 		handleAudio();
-		render();
+		showRaceTimer(timer*SPF*((aKarts[0] && aKarts[0].autoplay) ? 67 : 1));
+
+		updateState();
 	}
 	catch (e) {
 		console.error(e);

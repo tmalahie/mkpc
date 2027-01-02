@@ -8,7 +8,6 @@ function move(getId, triggered) {
 	var lMap = getCurrentLMap(collisionLap);
 	if ((getId<strPlayer.length)) {
 		if ((!oKart.cpu || oKart.autoplay) && !finishing) {
-			showRaceTimer(timer * SPF * (oKart.autoplay ? 67 : 1));
 			if (!getId)
 				timer++;
 
@@ -569,17 +568,12 @@ function move(getId, triggered) {
 				if (shouldPlaySound(oKart) && !oKart.rouletteSound)
 					oKart.rouletteSound = playSoundEffect("musics/events/roulette.mp3");
 				if (kartIsPlayer(oKart)) {
-					var prefix = oRoulettesPrefixes[oSlotId];
-					var rScroller = document.getElementById("scroller"+prefix+getId);
-					var rTurner = rScroller.getElementsByTagName("div")[0];
-					var rHeight = rTurner.offsetHeight;
+					var rTurner = itemHudElements[getId].turners[oSlotId];
+					var rHeight = +rTurner.dataset.h;
 					var rSize = iScreenScale*7;
-					if (!rTurner.dataset)
-						rTurner.dataset = {};
-					rTurner.dataset.h = rHeight;
 					rTurner.dataset.s = rSize;
 					rTurner.dataset.v = oSlotId ? 1.2 : 2;
-					document.getElementById("scroller"+prefix+getId).getElementsByTagName("div")[0].style.top = -Math.floor(Math.random()*rHeight) +"px";
+					rTurner.style.top = -Math.floor(Math.random()*rHeight) +"px";
 					updateObjHud(getId);
 					clLocalVars.itemsGot = true;
 

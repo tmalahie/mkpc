@@ -921,7 +921,7 @@ function startGame() {
 	setTimeout(function() {
 		if (oPlanDiv) oPlanDiv.style.opacity = "";
 		if (oPlanDiv2) oPlanDiv2.style.opacity = "";
-		render();
+		updateState(); resetRenderClock(); renderFrame(1);
 	}, 300);
 
 	if (bMusic && !onlineSpectatorState) {
@@ -1601,7 +1601,7 @@ function startGame() {
 						moveDecor();
 						oPlayers[0].cpu = true;
 						setTimeout((timer != iTrajet.length) ? revoir : function(){var oKart=aKarts[0];var tours=oKart.tours,demitours=oKart.demitours;oKart.tours=oMap.tours+1;oKart.demitours=0;handleCpChange(tours,demitours,0);oKart.aipoint=0;oKart.changeView=180;oKart.maxspeed=5.7;oKart.speed=5.7;oKart.tourne=0;oKart.stopDrifting();oKart.stopStunt();if($speedometers[0])$speedometers[0].style.display="none";document.onkeyup=undefined;document.getElementById("infos0").style.display="";var firstButton = document.getElementById("infos0").getElementsByTagName("input")[0];if (firstButton)firstButton.focus();timerMS=iRecord;showTimer(timerMS);if(bMusic||iSfx){startEndMusic()}cycle()},SPF);
-						render();
+						updateState(); resetRenderClock(); renderFrame(1);
 					}
 					for (i=0;i<aKarts.length;i++) {
 						aKarts[i].cpu = true;

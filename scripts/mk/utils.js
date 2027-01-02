@@ -19,18 +19,15 @@ function hasKeys(obj) {
 	return false;
 }
 function timeStr(timeMS) {
-	var timeMins = Math.floor(timeMS/60000);
-	timeMS -= timeMins*60000;
-	timeMins += "";
-	var timeSecs = Math.floor(timeMS/1000);
-	timeMS -= timeSecs*1000;
-	timeSecs += "";
-	if (timeSecs.length < 2)
-		timeSecs = "0"+ timeSecs;
-	timeMS += "";
-	while (timeMS.length < 3)
-		timeMS = "0"+ timeMS;
-	return timeMins +"'"+ timeSecs +"&quot;"+ timeMS;
+	var timeMins = Math.floor(timeMS / 60000);
+	var timeSecs = Math.floor((timeMS % 60000) / 1000);
+	var timeMs = timeMS % 1000;
+	var sMins = timeMins + "";
+	var sSecs = timeSecs < 10 ? "0" + timeSecs : "" + timeSecs;
+	if (timeMs < 10) timeMs = "00" + timeMs;
+	else if (timeMs < 100) timeMs = "0" + timeMs;
+	else timeMs = "" + timeMs;
+	return sMins + "'" + sSecs + '"' + timeMs;
 }
 
 function toLanguage(english, french) {

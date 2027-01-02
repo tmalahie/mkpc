@@ -238,10 +238,9 @@ function resetScreen() {
 
 	var prevScreenBlur = 0;
 	nbFrames = iFps;
-	frameHandlers = new Array(nbFrames);
 	var frameSettings = getFrameSettings(gameSettings);
 	interpolateFn = frameSettings.frameint;
-	prevScreenDelay = frameSettings.framerad + (bLegacyEngine ? 0 : 1);
+	prevScreenDelay = frameSettings.framerad;
 	prevScreenBlur = frameSettings.frameblur;
 	prevScreenOpacity = frameSettings.frameopacity;
 	prevScreenFade = frameSettings.framefade;
@@ -423,12 +422,10 @@ function getFrameSettings(currentSettings) {
 		}
 	}
 
-	var defaultframerad = Math.floor(iFps/2);
-	var framerad = (currentSettings.framerad >= 0) ? +currentSettings.framerad : defaultframerad;
+	var framerad = +currentSettings.framerad || 0;
 	return {
 		frameint: frameint,
 		framerad: framerad,
-		defaultframerad: defaultframerad,
 		frameblur: currentSettings.frameblur || "1",
 		frameopacity: (currentSettings.frameopacity >= 0) ? +currentSettings.frameopacity : 0.39/(framerad+1),
 		framefade: (currentSettings.framefade >= 0) ? +currentSettings.framefade : 1

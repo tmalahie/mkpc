@@ -30,7 +30,6 @@ function handleLapChange(prevLapId,lapId, getId,prevId) {
 			since: 0
 		};
 	}
-	clearPendingFrames();
 	hideLapSprites(lMap, sID);
 	var pMap = pMaps[lapId];
 	if (pMap) {

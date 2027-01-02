@@ -130,8 +130,9 @@ document.onkeydown = function(e) {
 	}
 	if (onlineSpectatorId) {
 		var res = handleSpectatorInput(e);
-		if (res === false)
-			render();
+		if (res === false) {
+			updateState(); resetRenderClock(); renderFrame(1);
+		}
 		return res;
 	}
 	var gameAction = getGameAction(e);

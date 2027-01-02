@@ -751,7 +751,7 @@ function editCommands(options) {
 		function applyMotionToggle() {
 			$controlSettingMotion.style.display = currentSettings.framerad != 0 ? "block" : "none";
 		}
-		var currentFrameRad = frameSettings.framerad || frameSettings.defaultframerad;
+		var currentFrameRad = frameSettings.framerad || Math.floor(iFps/2);
 		{
 			var $controlSetting = document.createElement("label");
 			$controlSetting.style.display = "inline-block";
